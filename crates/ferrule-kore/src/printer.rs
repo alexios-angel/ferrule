@@ -1,0 +1,160 @@
+//! Prints the tree in [`crate::syntax`] as KORE text.
+
+use crate::syntax::{File, Module, Pattern, PatternId, Patterns, Sentence, SentenceKind, Sort};
+use std::fmt::{self, Display, Formatter, Write};
+
+/// Writes text in quotes, with escapes for everything but printable ASCII.
+pub(crate) fn write_string(out: &mut impl Write, text: &str) -> fmt::Result {
+    out.write_char('"')?;
+    for character in text.chars() {
+        match character {
+            '"' => out.write_str("\\\"")?,
+            '\\' => out.write_str("\\\\")?,
+            '\n' => out.write_str("\\n")?,
+            '\r' => out.write_str("\\r")?,
+            '\t' => out.write_str("\\t")?,
+            '\u{c}' => out.write_str("\\f")?,
+            ' '..='~' => out.write_char(character)?,
+            '\0'..='\u{ff}' => write!(out, "\\x{:02x}", u32::from(character))?,
+            '\0'..='\u{ffff}' => write!(out, "\\u{:04x}", u32::from(character))?,
+            _ => write!(out, "\\U{:08x}", u32::from(character))?,
+        }
+    }
+    out.write_char('"')
+}
+
+/// Writes items with commas in between.
+fn write_list<T: Display>(f: &mut Formatter, items: impl IntoIterator<Item = T>) -> fmt::Result {
+    for (index, item) in items.into_iter().enumerate() {
+        let comma = if index > 0 { ", " } else { "" };
+        write!(f, "{comma}{item}")?;
+    }
+    Ok(())
+}
+
+impl Display for Sort<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name)?;
+        if let Some(args) = &self.args {
+            f.write_char('{')?;
+            write_list(f, args)?;
+            f.write_char('}')?;
+        }
+        Ok(())
+    }
+}
+
+/// A pattern together with the table it is in, so that it can be printed.
+struct Printed<'p, 'a>(&'p Patterns<'a>, PatternId);
+
+/// What is still to be printed.
+enum Work {
+    Pattern(PatternId),
+    Text(&'static str),
+}
+
+impl Display for Printed<'_, '_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let mut pending = vec![Work::Pattern(self.1)];
+        while let Some(work) = pending.pop() {
+            match work {
+                Work::Text(text) => f.write_str(text)?,
+                Work::Pattern(id) => write_start(f, self.0.get(id), &mut pending)?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Writes a pattern up to its arguments, and leaves those in `pending`.
+fn write_start(f: &mut Formatter, pattern: &Pattern, pending: &mut Vec<Work>) -> fmt::Result {
+    match pattern {
+        Pattern::Variable { name, sort } => write!(f, "{name}:{sort}"),
+        Pattern::String(text) => write_string(f, text),
+        Pattern::Application { symbol, sorts, args } => {
+            write!(f, "{symbol}{{")?;
+            write_list(f, sorts)?;
+            pending.push(Work::Text(")"));
+            for (index, &arg) in args.iter().enumerate().rev() {
+                let before = if index > 0 { ", " } else { "" };
+                pending.extend([Work::Pattern(arg), Work::Text(before)]);
+            }
+            f.write_str("}(")
+        }
+    }
+}
+
+impl Patterns<'_> {
+    /// A pattern as KORE text.
+    pub fn print(&self, id: PatternId) -> impl Display {
+        Printed(self, id)
+    }
+
+    fn attributes(&self, f: &mut Formatter, attributes: &[PatternId]) -> fmt::Result {
+        f.write_char('[')?;
+        write_list(f, attributes.iter().map(|&id| self.print(id)))?;
+        f.write_char(']')
+    }
+}
+
+impl Display for File<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        self.patterns.attributes(f, &self.attributes)?;
+        writeln!(f)?;
+        for module in &self.modules {
+            writeln!(f)?;
+            self.write_module(f, module)?;
+        }
+        Ok(())
+    }
+}
+
+impl File<'_> {
+    fn write_module(&self, f: &mut Formatter, module: &Module) -> fmt::Result {
+        writeln!(f, "module {}", module.name)?;
+        for sentence in &module.sentences {
+            f.write_str("  ")?;
+            self.write_sentence(f, sentence)?;
+            writeln!(f)?;
+        }
+        f.write_str("endmodule ")?;
+        self.patterns.attributes(f, &module.attributes)?;
+        writeln!(f)
+    }
+
+    fn write_sentence(&self, f: &mut Formatter, sentence: &Sentence) -> fmt::Result {
+        let prefix = |hooked: &bool| if *hooked { "hooked-" } else { "" };
+        match &sentence.kind {
+            SentenceKind::Import(module) => write!(f, "import {module}")?,
+            SentenceKind::Sort { hooked, name, parameters } => {
+                write!(f, "{}sort {name}", prefix(hooked))?;
+                write_parameters(f, parameters)?;
+            }
+            SentenceKind::Symbol { hooked, name, parameters, args, result, alias } => {
+                let keyword = if alias.is_some() { "alias" } else { "symbol" };
+                write!(f, "{}{keyword} {name}", prefix(hooked))?;
+                write_parameters(f, parameters)?;
+                f.write_char('(')?;
+                write_list(f, args)?;
+                write!(f, ") : {result}")?;
+                if let Some((left, right)) = alias {
+                    let (left, right) = (self.patterns.print(*left), self.patterns.print(*right));
+                    write!(f, " where {left} := {right}")?;
+                }
+            }
+            SentenceKind::Axiom { claim, parameters, pattern } => {
+                f.write_str(if *claim { "claim" } else { "axiom" })?;
+                write_parameters(f, parameters)?;
+                write!(f, " {}", self.patterns.print(*pattern))?;
+            }
+        }
+        f.write_char(' ')?;
+        self.patterns.attributes(f, &sentence.attributes)
+    }
+}
+
+fn write_parameters(f: &mut Formatter, parameters: &[&str]) -> fmt::Result {
+    f.write_char('{')?;
+    write_list(f, parameters)?;
+    f.write_char('}')
+}
