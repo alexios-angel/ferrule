@@ -19,6 +19,9 @@ proptest = "1.12"
 unsafe_code = "forbid"
 missing_docs = "warn"
 
+[workspace.lints.clippy]
+too_many_lines = "warn"
+
 [profile.release]
 debug = "line-tables-only"
 
