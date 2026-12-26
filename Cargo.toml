@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0 WITH LLVM-exception"
+publish = false
+
+[workspace.dependencies]
+ferrule-term = { path = "crates/ferrule-term" }
+hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
+num-bigint = "0.5"
+proptest = "1.12"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[profile.release]
+debug = "line-tables-only"
+
+# The tests compute a lot, and a little optimisation makes them several times faster.
+[profile.dev]
+opt-level = 1
