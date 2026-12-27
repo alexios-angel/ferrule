@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 /// The number of a value in [`Values`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub(crate) struct ValueId(pub(crate) u32);
+pub struct ValueId(pub u32);
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Node {
@@ -34,10 +34,12 @@ struct Value {
 
 /// All values of one question.
 #[derive(Default)]
-pub(crate) struct Values {
+pub struct Values {
     values: Vec<Value>,
     /// What each request has given.
     made: HashMap<(u32, Node), ValueId>,
+    /// Values by how they are written, before any simplification.
+    plain: HashMap<(u32, Node), ValueId>,
     by_form: HashMap<Arc<Polynomial>, ValueId>,
     /// Where the operations of the table find their arguments.
     scratch: Store,
@@ -51,7 +53,8 @@ impl Values {
         &self.values[value.0 as usize].node
     }
 
-    pub(crate) fn width(&self, value: ValueId) -> u32 {
+    /// How many bits a value has.
+    pub fn width(&self, value: ValueId) -> u32 {
         self.values[value.0 as usize].width
     }
 
@@ -59,7 +62,8 @@ impl Values {
         &self.values[value.0 as usize].polynomial
     }
 
-    pub(crate) fn as_number(&self, value: ValueId) -> Option<&BigUint> {
+    /// The number that a value is, if it is known.
+    pub fn as_number(&self, value: ValueId) -> Option<&BigUint> {
         match self.node(value) {
             Node::Number(number) => Some(number),
             _ => None,
@@ -67,29 +71,34 @@ impl Values {
     }
 
     /// Every value that was made so far.
-    pub(crate) fn all(&self) -> impl Iterator<Item = ValueId> + use<> {
+    pub fn all(&self) -> impl Iterator<Item = ValueId> + use<> {
         (0..u32::try_from(self.values.len()).expect("they have numbers")).map(ValueId)
     }
 
-    pub(crate) fn number(&mut self, width: u32, number: &BigUint) -> ValueId {
+    /// A number.
+    pub fn number(&mut self, width: u32, number: &BigUint) -> ValueId {
         let node = Node::Number(number & ones(width));
         let polynomial = Polynomial::number(width, number);
         self.add(width, node, Some(polynomial), None)
     }
 
-    pub(crate) fn small(&mut self, width: u32, number: u64) -> ValueId {
+    /// A small number.
+    pub fn small(&mut self, width: u32, number: u64) -> ValueId {
         self.number(width, &number.into())
     }
 
-    pub(crate) fn bool(&mut self, value: bool) -> ValueId {
+    /// One bit that is 1 for true.
+    pub fn bool(&mut self, value: bool) -> ValueId {
         self.small(1, value.into())
     }
 
-    pub(crate) fn input(&mut self, name: &str, width: u32) -> ValueId {
+    /// An unknown value.
+    pub fn input(&mut self, name: &str, width: u32) -> ValueId {
         self.add(width, Node::Input(name.into()), None, None)
     }
 
-    pub(crate) fn byte(&mut self, memory: &Arc<str>, address: ValueId) -> ValueId {
+    /// An unknown byte of a memory.
+    pub fn byte(&mut self, memory: &Arc<str>, address: ValueId) -> ValueId {
         self.add(8, Node::Byte(Arc::clone(memory), address), None, None)
     }
 
@@ -102,13 +111,13 @@ impl Values {
         joined: Option<Joined>,
     ) -> ValueId {
         let request = (width, node);
-        if let Some(&value) = self.made.get(&request) {
+        if let Some(&value) = self.plain.get(&request) {
             return value;
         }
         let id = ValueId(u32::try_from(self.values.len()).expect("the memory limit comes first"));
         let polynomial = Arc::new(polynomial.unwrap_or_else(|| Polynomial::atom(width, id)));
         if let Some(&value) = self.by_form.get(&polynomial) {
-            self.made.insert(request, value);
+            self.plain.insert(request, value);
             return value;
         }
         let joined = Arc::new(joined.unwrap_or_else(|| match &request.1 {
@@ -118,7 +127,7 @@ impl Values {
         }));
         self.by_form.insert(Arc::clone(&polynomial), id);
         self.values.push(Value { width, node: request.1.clone(), polynomial, joined });
-        self.made.insert(request, id);
+        self.plain.insert(request, id);
         id
     }
 
@@ -149,13 +158,14 @@ impl Values {
             Op::Sext => self.extend_sign(width, args[0]),
             Op::Ite => self.choose(width, args[0], args[1], args[2]),
             Op::Udiv | Op::Urem => self.divide(op, width, args[0], args[1]),
+            Op::Sdiv => self.divide_signed(args[0], args[1]),
             Op::Srem => self.remainder(op, Op::Sdiv, width, args[0], args[1]),
             _ => self.keep(op, width, args),
         }
     }
 
     /// The value as it is, without a normal form of its own.
-    fn keep(&mut self, op: Op, width: u32, args: &[ValueId]) -> ValueId {
+    pub(crate) fn keep(&mut self, op: Op, width: u32, args: &[ValueId]) -> ValueId {
         self.add(width, Node::Op(op, args.into()), None, None)
     }
 
@@ -202,48 +212,57 @@ impl Values {
 
 /// Short names for the operations that the rules below use.
 impl Values {
-    pub(crate) fn plus(&mut self, a: ValueId, b: ValueId) -> ValueId {
+    /// The sum.
+    pub fn plus(&mut self, a: ValueId, b: ValueId) -> ValueId {
         self.apply(Op::Add, self.width(a), &[a, b])
     }
 
-    pub(crate) fn minus(&mut self, a: ValueId, b: ValueId) -> ValueId {
+    /// The difference.
+    pub fn minus(&mut self, a: ValueId, b: ValueId) -> ValueId {
         let width = self.width(a);
         let factor = self.number(width, &ones(width));
         let negative = self.apply(Op::Mul, width, &[factor, b]);
         self.plus(a, negative)
     }
 
-    pub(crate) fn not(&mut self, a: ValueId) -> ValueId {
+    /// All bits turned round.
+    pub fn not(&mut self, a: ValueId) -> ValueId {
         self.apply(Op::Not, self.width(a), &[a])
     }
 
-    pub(crate) fn and(&mut self, a: ValueId, b: ValueId) -> ValueId {
+    /// The bits that are 1 in both.
+    pub fn and(&mut self, a: ValueId, b: ValueId) -> ValueId {
         self.apply(Op::And, self.width(a), &[a, b])
     }
 
-    pub(crate) fn or(&mut self, a: ValueId, b: ValueId) -> ValueId {
+    /// The bits that are 1 in one of them.
+    pub fn or(&mut self, a: ValueId, b: ValueId) -> ValueId {
         self.apply(Op::Or, self.width(a), &[a, b])
     }
 
-    pub(crate) fn equal(&mut self, a: ValueId, b: ValueId) -> ValueId {
+    /// Whether two values are equal.
+    pub fn equal(&mut self, a: ValueId, b: ValueId) -> ValueId {
         self.apply(Op::Eq, 1, &[a, b])
     }
 
-    pub(crate) fn part(&mut self, value: ValueId, low: u32, width: u32) -> ValueId {
+    /// Some of the bits, from bit `low` on.
+    pub fn part(&mut self, value: ValueId, low: u32, width: u32) -> ValueId {
         self.apply(Op::Slice(low), width, &[value])
     }
 
-    pub(crate) fn join(&mut self, parts: &[ValueId]) -> ValueId {
+    /// Values side by side, the most significant one first.
+    pub fn join(&mut self, parts: &[ValueId]) -> ValueId {
         let width = parts.iter().map(|&part| self.width(part)).sum();
         self.apply(Op::Concat, width, parts)
     }
 
-    pub(crate) fn if_else(&mut self, condition: ValueId, a: ValueId, b: ValueId) -> ValueId {
+    /// One of two values.
+    pub fn if_else(&mut self, condition: ValueId, a: ValueId, b: ValueId) -> ValueId {
         self.apply(Op::Ite, self.width(a), &[condition, a, b])
     }
 
     /// Makes a value wider with zeros in front, or cuts it off.
-    pub(crate) fn resize(&mut self, value: ValueId, width: u32) -> ValueId {
+    pub fn resize(&mut self, value: ValueId, width: u32) -> ValueId {
         let own = self.width(value);
         if width <= own {
             return self.part(value, 0, width);
@@ -253,7 +272,7 @@ impl Values {
     }
 
     /// The same with copies of the sign.
-    pub(crate) fn resize_signed(&mut self, value: ValueId, width: u32) -> ValueId {
+    pub fn resize_signed(&mut self, value: ValueId, width: u32) -> ValueId {
         if width <= self.width(value) {
             return self.part(value, 0, width);
         }
@@ -261,7 +280,7 @@ impl Values {
     }
 
     /// Whether one value is somewhere inside another.
-    pub(crate) fn contains(&self, value: ValueId, part: ValueId) -> bool {
+    pub fn contains(&self, value: ValueId, part: ValueId) -> bool {
         let mut open = vec![value];
         let mut seen = std::collections::HashSet::new();
         while let Some(next) = open.pop() {
@@ -283,7 +302,7 @@ impl Values {
     }
 
     /// The arguments, if the value was made by this operation.
-    fn args_of(&self, value: ValueId, op: Op) -> Option<&[ValueId]> {
+    pub(crate) fn args_of(&self, value: ValueId, op: Op) -> Option<&[ValueId]> {
         match self.node(value) {
             Node::Op(own, args) if *own == op => Some(args),
             _ => None,
@@ -298,7 +317,7 @@ impl Values {
     }
 
     /// How many bits at the front are certainly 0.
-    fn leading_zeros(&self, value: ValueId) -> u32 {
+    pub(crate) fn leading_zeros(&self, value: ValueId) -> u32 {
         let of_number = |value: ValueId| {
             let bits = self.as_number(value).map(BigUint::bits)?;
             Some(self.width(value) - u32::try_from(bits).expect("it has at most the width"))
@@ -509,7 +528,10 @@ impl Values {
             if op == Op::Urem {
                 return self.remainder(op, Op::Udiv, width, value, by);
             }
-            return self.keep(op, width, &[value, by]);
+            return match self.as_number(by).filter(|by| **by != BigUint::ZERO).cloned() {
+                Some(by) => self.divide_by_number(value, &by),
+                None => self.keep(op, width, &[value, by]),
+            };
         };
         let power = u32::try_from(power - 1).expect("it is smaller than the width");
         match op {
@@ -566,11 +588,7 @@ impl Values {
 impl Values {
     /// If a value is this number, some of its parts are numbers as well. Gives each with its number,
     /// the value itself first. Other values can have the same parts, such as one that is wider.
-    pub(crate) fn known_parts(
-        &mut self,
-        value: ValueId,
-        number: ValueId,
-    ) -> Vec<(ValueId, ValueId)> {
+    pub fn known_parts(&mut self, value: ValueId, number: ValueId) -> Vec<(ValueId, ValueId)> {
         let mut known = vec![(value, number)];
         let mut at = 0;
         while let Some(&(value, number)) = known.get(at) {
@@ -601,15 +619,7 @@ impl Values {
         match op {
             Op::Slice(more) => self.part(args[0], low + more, width),
             Op::Concat => self.slice_parts(width, &args, low),
-            Op::Sext => {
-                let own = self.width(args[0]);
-                if low + width <= own {
-                    return self.part(args[0], low, width);
-                }
-                let start = low.min(own - 1);
-                let rest = self.part(args[0], start, own - start);
-                self.resize_signed(rest, width)
-            }
+            Op::Sext => self.slice_extended(width, args[0], low),
             Op::And | Op::Or | Op::Xor | Op::Not => {
                 let args: Vec<ValueId> =
                     args.iter().map(|&arg| self.part(arg, low, width)).collect();
@@ -623,8 +633,27 @@ impl Values {
                 let (a, b) = (self.part(args[1], low, width), self.part(args[2], low, width));
                 self.if_else(args[0], a, b)
             }
-            _ => self.keep(Op::Slice(low), width, &[value]),
+            Op::Udiv | Op::Sdiv if low == 0 => {
+                let narrow = self.narrow_division(op, &args, width);
+                narrow.unwrap_or_else(|| self.keep(Op::Slice(low), width, &[value]))
+            }
+            Op::Urem | Op::Srem if low == 0 => self.narrow_remainder(op, &args, width),
+            _ => match self.quotient_in(width, value, low) {
+                Some(quotient) => quotient,
+                None => self.keep(Op::Slice(low), width, &[value]),
+            },
         }
+    }
+
+    /// Some bits of a number that was made wider with its sign.
+    fn slice_extended(&mut self, width: u32, inside: ValueId, low: u32) -> ValueId {
+        let own = self.width(inside);
+        if low + width <= own {
+            return self.part(inside, low, width);
+        }
+        let start = low.min(own - 1);
+        let rest = self.part(inside, start, own - start);
+        self.resize_signed(rest, width)
     }
 
     /// `&` can have more than two arguments inside.
@@ -726,8 +755,18 @@ impl Values {
             let (a, b) = (self.resize_signed(a, width), self.resize_signed(b, width));
             return self.if_else(condition, a, b);
         }
+        if let Some(sum) = self.extend_sum(width, value) {
+            return sum;
+        }
         let inside = self.args_of(value, Op::Sext).map_or(value, |args| args[0]);
-        self.keep(Op::Sext, width, &[inside])
+        if self.width(inside) > 1 {
+            return self.keep(Op::Sext, width, &[inside]);
+        }
+        // Copies of a single bit are 0 or -1, so they are the same as minus that bit.
+        let bit = self.resize(inside, width);
+        let mut negative = Polynomial::new(width);
+        negative.add_all(&Arc::clone(self.polynomial(bit)), &ones(width));
+        self.add(width, Node::Op(Op::Sext, [inside].into()), Some(negative), None)
     }
 }
 
@@ -880,7 +919,7 @@ impl Values {
     }
 
     /// An equality as a value and what it is equal to. There is none if no value stands alone.
-    pub(crate) fn solve(&mut self, condition: ValueId) -> Option<(ValueId, ValueId)> {
+    pub fn solve(&mut self, condition: ValueId) -> Option<(ValueId, ValueId)> {
         let &[a, b] = self.args_of(condition, Op::Eq)? else { return None };
         let width = self.width(a);
         let mut difference = Polynomial::clone(self.polynomial(a));
@@ -946,22 +985,11 @@ impl Values {
         if self.leading_zeros(a) > 0 && self.leading_zeros(b) > 0 {
             return self.apply(Op::Ult, 1, &[a, b]);
         }
-        let own = |value: ValueId| match self.args_of(value, Op::Sext) {
-            Some(args) => self.width(args[0]),
-            None => self.as_number(value).map_or(width, |number| signed_width(number, width)),
-        };
-        let narrow = own(a).max(own(b));
+        let narrow = self.signed_bits(a).max(self.signed_bits(b));
         if narrow < width {
             let (a, b) = (self.part(a, 0, narrow), self.part(b, 0, narrow));
             return self.apply(Op::Slt, 1, &[a, b]);
         }
         self.keep(Op::Slt, 1, &[a, b])
     }
-}
-
-/// How many bits a number needs with its sign.
-fn signed_width(number: &BigUint, width: u32) -> u32 {
-    let negative = number.bit(u64::from(width) - 1);
-    let rest = if negative { ones(width) ^ number } else { number.clone() };
-    u32::try_from(rest.bits()).expect("it has at most the width") + 1
 }

@@ -268,3 +268,31 @@ file = "crates/ferrule-symbolic/src/hooks.rs"
 old = "            self.values.and(is_odd, is_nan)"
 new = "            let _ = is_nan;\n            is_odd"
 test = "test -p ferrule-symbolic --test questions"
+
+[[break]]
+why = "a product that is off for the largest numbers counts as a division"
+file = "crates/ferrule-symbolic/src/division.rs"
+old = "(excess * ones(width) < whole).then_some(divisor)"
+new = "(excess * ones(width - 1) < whole).then_some(divisor)"
+test = "test -p ferrule-symbolic --lib division_tests"
+
+[[break]]
+why = "a product that is off for the smallest number counts as a division with signs"
+file = "crates/ferrule-symbolic/src/division.rs"
+old = "&& excess << (width - 1) <= whole;"
+new = "&& excess << (width - 2) <= whole;"
+test = "test -p ferrule-symbolic --lib division_tests"
+
+[[break]]
+why = "a division loses its highest bit"
+file = "crates/ferrule-symbolic/src/division.rs"
+old = "let most = bits(&(ones(width) / by));"
+new = "let most = bits(&(ones(width) / by)).max(2) - 1;"
+test = "test -p ferrule-symbolic --lib division_tests"
+
+[[break]]
+why = "a sum of numbers with signs gets a range that is too small"
+file = "crates/ferrule-symbolic/src/division.rs"
+old = "            most += range.1;"
+new = "            most = most.max(range.1);"
+test = "test -p ferrule-symbolic --lib division_tests::wider"

@@ -141,7 +141,7 @@ fn pointers() {
 }
 
 /// True, but Z3 needs too many steps to find that out.
-const TWO_DIVISIONS: &str = "uint64 f(uint64 a) { return a / 3 / 5 == a / 15; }";
+const TWO_REMAINDERS: &str = "uint64 f(uint64 a) { return a % 15 % 5 == a % 5; }";
 
 /// Whether a program always returns something true, and which rules that relies on.
 fn with_rule(rule: &str, program: &str) -> (Result<Always, String>, usize) {
@@ -156,19 +156,19 @@ fn with_rule(rule: &str, program: &str) -> (Result<Always, String>, usize) {
 fn simplification_rules_are_proved_or_trusted() {
     let rule = |rest: &str| {
         format!(
-            "rule (A /uBits B) /uBits C => A /uBits (B *Bits C)
-             requires B ==Bits 3p64 andBool C ==Bits 5p64 {rest}\n"
+            "rule (A %uBits B) %uBits C => A %uBits C
+             requires B ==Bits 15p64 andBool C ==Bits 5p64 {rest}\n"
         )
     };
     // Z3 can't do it alone, nor can it prove the rule. So the author has to vouch for it.
-    let (answer, trusted) = with_rule("", TWO_DIVISIONS);
+    let (answer, trusted) = with_rule("", TWO_REMAINDERS);
     assert!(answer.unwrap_err().contains("Z3 has reached its limit"));
     assert_eq!(trusted, 0);
-    let (answer, trusted) = with_rule(&rule("[simplification]"), TWO_DIVISIONS);
+    let (answer, trusted) = with_rule(&rule("[simplification]"), TWO_REMAINDERS);
     let reason = answer.unwrap_err();
     assert!(reason.contains("tree.k:") && reason.contains("Z3 has reached its limit"), "{reason}");
     assert_eq!(trusted, 0);
-    assert_eq!(with_rule(&rule("[simplification, trusted]"), TWO_DIVISIONS), (Ok(Always::Yes), 1));
+    assert_eq!(with_rule(&rule("[simplification, trusted]"), TWO_REMAINDERS), (Ok(Always::Yes), 1));
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn a_rule_that_is_not_right_gives_no_answer() {
     let (answer, _) = with_rule(undefined, program);
     assert!(answer.unwrap_err().ends_with("one of its sides may have no value"));
     let unsupported = "rule zeros(M:Map) => zeros(.Map) [simplification, trusted]\n";
-    let (answer, _) = with_rule(unsupported, TWO_DIVISIONS);
+    let (answer, _) = with_rule(unsupported, TWO_REMAINDERS);
     let reason = answer.unwrap_err();
     assert!(reason.contains("isn't supported: it uses"), "{reason}");
 }

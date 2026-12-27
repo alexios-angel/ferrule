@@ -13,7 +13,7 @@ import ferrule
 from ferrule import Always, Definition, GaveUp, Limits, NotAlways, Summary, Values
 
 # True, but Z3 needs too many steps to find that out.
-HARD = "uint64 f(uint64 a) { return a / 3 / 5 == a / 15; }"
+HARD = "uint64 f(uint64 a) { return a % 15 % 5 == a % 5; }"
 
 
 @pytest.fixture(scope="module")
@@ -137,8 +137,8 @@ def test_questions_are_saved(tmp_path: Path, c: Definition) -> None:
 MORE = """requires "{tree}"
 module MORE
   imports TREE
-  rule (A /uBits B) /uBits C => A /uBits (B *Bits C)
-    requires B ==Bits 3p64 andBool C ==Bits 5p64 [{attributes}]
+  rule (A %uBits B) %uBits C => A %uBits C
+    requires B ==Bits 15p64 andBool C ==Bits 5p64 [{attributes}]
 endmodule
 """
 
