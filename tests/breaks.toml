@@ -450,3 +450,10 @@ file = "crates/ferrule-prove/src/numbers.rs"
 old = "\"(<= $0 $1)\""
 new = "\"(< $0 $1)\""
 test = "test -p ferrule-prove --lib"
+
+[[break]]
+why = "an unknown value can't be of a sort that only shares something with its own"
+file = "crates/ferrule-engine/src/machine.rs"
+old = "&& definition.have_common_subsort(wanted, sort)"
+new = "&& definition.is_subsort(wanted, sort)"
+test = "test -p ferrule-engine --test small"

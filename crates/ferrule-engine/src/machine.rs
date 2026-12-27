@@ -478,9 +478,9 @@ impl Machine<'_> {
         if definition.is_subsort(sort, wanted) {
             return Ok(true);
         }
-        // An unknown of a larger sort may turn out to be of the smaller one.
+        // An unknown may turn out to be of any sort below its own.
         if matches!(self.store.view(term), View::Unknown { .. })
-            && definition.is_subsort(wanted, sort)
+            && definition.have_common_subsort(wanted, sort)
         {
             return Err(Stop::Unknown(term));
         }

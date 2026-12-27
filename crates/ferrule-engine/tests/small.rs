@@ -384,6 +384,36 @@ fn cells_that_every_rule_keeps_are_there_again_at_the_end() {
     }
 }
 
+/// `Key` is below both `Word` and `Name`, and `Other` shares nothing with them.
+const SORTS: &str = r"
+  sort SortWord{} []
+  sort SortName{} []
+  sort SortKey{} []
+  sort SortOther{} []
+  axiom{R} \top{R}() [subsort{SortKey{}, SortWord{}}()]
+  axiom{R} \top{R}() [subsort{SortKey{}, SortName{}}()]
+  axiom{R} \top{R}() [subsort{SortWord{}, SortKItem{}}()]
+  axiom{R} \top{R}() [subsort{SortName{}, SortKItem{}}()]
+  axiom{R} \top{R}() [subsort{SortOther{}, SortKItem{}}()]
+  symbol box{}(SortKItem{}) : SortState{} [constructor{}()]
+";
+
+/// A value of one sort can be of another one too, if there is something that belongs to both.
+#[test]
+fn an_unknown_may_belong_to_a_sort_that_shares_something_with_its_own() {
+    let boxed = |sort: &str| format!("box{{}}(inj{{{sort}{{}}, SortKItem{{}}}}(VarX:{sort}{{}}))");
+    let rule = rewrite(&boxed("SortWord"), "coin{}()", ALWAYS, "");
+    let text = format!("[]\nmodule TEST\n{SIGNATURE}{SORTS}{rule}endmodule []\n");
+    let engine = Engine::new(Definition::from_kore("sorts.kore", &text).unwrap()).unwrap();
+    let steps = |own: &str| {
+        let store = &mut Store::above(Arc::clone(&engine.definition().store));
+        let start = engine.definition().parse_term(store, "test", &boxed(own)).unwrap();
+        engine.run(store, start, 9, Limits::default(), &mut || false).map(|run| run.steps)
+    };
+    assert_eq!([steps("SortWord"), steps("SortKey"), steps("SortOther")], [Ok(1), Ok(1), Ok(0)]);
+    assert!(matches!(steps("SortName"), Err(Stop::Unknown(_))));
+}
+
 #[test]
 fn a_run_can_start_with_a_program_or_with_a_whole_configuration() {
     let engine = engine();

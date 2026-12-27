@@ -214,6 +214,11 @@ impl Definition {
         is_member(&self.sort(large).members, small)
     }
 
+    /// Whether some sort belongs to both of these. Then a term of the one can be of the other.
+    pub fn have_common_subsort(&self, a: SortId, b: SortId) -> bool {
+        self.sort(a).members.iter().zip(&self.sort(b).members).any(|(a, b)| a & b != 0)
+    }
+
     /// The first configuration for values such as `("PGM", program)`: a call of the definition's
     /// initializer, which is still to be computed. A definition without one gives nothing.
     pub fn start(&self, store: &mut Store, values: &[(&str, TermId)]) -> Option<TermId> {
