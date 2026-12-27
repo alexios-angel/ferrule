@@ -14,6 +14,7 @@ pub(crate) struct Attributes<'f, 'a> {
 const USED: &[&str] = &[
     "anywhere",
     "concat",
+    "concrete",
     "element",
     "function",
     "hook",
@@ -24,9 +25,11 @@ const USED: &[&str] = &[
     "owise",
     "priority",
     "simplification",
+    "symbolic",
     "subsort",
     "symbol-overload",
     "topCellInitializer",
+    "trusted",
     "unit",
 ];
 
@@ -38,7 +41,6 @@ const FACTS: &[&str] = &["assoc", "comm", "constructor", "functional", "idem", "
 const WITHOUT_EFFECT: &[&str] = &[
     "UNIQUE'Unds'ID",
     "cell",
-    "concrete",
     "cool",
     "cool-like",
     "freshGenerator",

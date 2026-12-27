@@ -66,6 +66,8 @@ const KNOWN: &[(&str, &[Sentences])] = &[
     ("priority", &[Rule]),
     ("simplification", &[Rule]),
     ("stream", &[Cell, Rule]),
+    ("symbolic", &[Rule]),
+    ("trusted", &[Rule]),
     // What a cell means.
     ("exit", &[Cell]),
     ("initial", &[Cell]),

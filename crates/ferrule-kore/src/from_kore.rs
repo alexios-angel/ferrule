@@ -48,6 +48,15 @@ impl<'a> Converter<'_, '_, 'a> {
         done.remove(&root).ok_or_else(|| (root, "a string isn't a term".to_owned()))
     }
 
+    /// The variables that an attribute such as `concrete{}(VarX:SortInt{})` names, if it is there.
+    pub(crate) fn variables(
+        &mut self,
+        names: Option<&[PatternId]>,
+    ) -> Result<Option<Vec<TermId>>, Problem> {
+        let Some(names) = names else { return Ok(None) };
+        names.iter().map(|&id| Ok(self.convert(id)?.term)).collect::<Result<_, _>>().map(Some)
+    }
+
     /// Converts one pattern whose arguments are done. The string in `\dv` isn't a term itself.
     fn node(
         &mut self,

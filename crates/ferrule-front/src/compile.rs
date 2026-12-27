@@ -85,6 +85,42 @@ fn check_variables(typed: &Typed) -> Result<(), String> {
     }
 }
 
+/// Some attributes only have a meaning on a simplification rule, and others have none there.
+fn check_simplification(typed: &Typed, attributes: &Attributes) -> Result<(), Problem> {
+    let Some(place) = attributes.place("simplification") else {
+        let wrong =
+            ["concrete", "symbolic", "trusted"].into_iter().find(|name| attributes.has(name));
+        return match wrong {
+            Some(name) => {
+                let place = attributes.place(name).unwrap_or_default();
+                problem(place, format!("'{name}' is only for a simplification rule"))
+            }
+            None => Ok(()),
+        };
+    };
+    if let Some(name) =
+        ["priority", "owise", "anywhere"].into_iter().find(|name| attributes.has(name))
+    {
+        let place = attributes.place(name).unwrap_or_default();
+        return problem(place, format!("a simplification rule can't have '{name}'"));
+    }
+    if typed.ensures.is_some() {
+        return problem(place, "'ensures' isn't supported on a simplification rule");
+    }
+    if attributes.text("simplification").is_some_and(|text| !text.is_empty()) {
+        attributes.number("simplification")?;
+    }
+    let known = typed.body.clone().side(Side::Left).names();
+    for kind in ["concrete", "symbolic"] {
+        let unknown = attributes.names(kind).find(|&name| !known.iter().any(|own| **own == *name));
+        if let Some(name) = unknown {
+            let place = attributes.place(kind).unwrap_or_default();
+            return problem(place, format!("the variable '{name}' isn't on the left side"));
+        }
+    }
+    Ok(())
+}
+
 struct Compiler<'s> {
     sources: &'s mut Sources,
     modules: Modules,
@@ -383,23 +419,29 @@ impl<'s> Compiler<'s> {
 
     fn rule(&self, sentence: Parsed) -> Result<Rule, Problem> {
         let Parsed { place, label, attributes, typed, .. } = sentence;
-        if let Some(place) = attributes.place("simplification") {
-            return problem(place, "simplification rules aren't supported yet");
-        }
         if !typed.body.has_rewrite() {
             return problem(place, "a rule needs '=>'");
         }
         check_variables(&typed).map_err(|message| (place, message))?;
+        check_simplification(&typed, &attributes)?;
         let kind = match typed.body.clone().side(Side::Left) {
             _ if attributes.has("macro") => RuleKind::Macro,
             _ if attributes.has("anywhere") => RuleKind::Equation,
             Term::Apply(symbol, _, _) => match self.language.symbol(symbol).role {
+                Role::Function | Role::Total if attributes.has("simplification") => {
+                    RuleKind::Simplification
+                }
                 Role::Macro => RuleKind::Macro,
                 Role::Function | Role::Total => RuleKind::Equation,
                 Role::Constructor => RuleKind::Step,
             },
             _ => RuleKind::Step,
         };
+        if let Some(place) = attributes.place("simplification")
+            && kind != RuleKind::Simplification
+        {
+            return problem(place, "a simplification rule is about a call of a function");
+        }
         Ok(Rule {
             place,
             kind,
@@ -409,6 +451,7 @@ impl<'s> Compiler<'s> {
             priority: attributes.number("priority")?,
             owise: attributes.has("owise"),
             label,
+            attributes,
         })
     }
 

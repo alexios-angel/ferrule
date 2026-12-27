@@ -146,6 +146,7 @@ impl Emitter<'_> {
             (RuleKind::Equation, Term::Apply(symbol, same, args)) => {
                 self.equation(rule, (*symbol, *same), args, &right)?
             }
+            (RuleKind::Simplification, _) => self.simplification(rule, &left, &right)?,
             _ => self.step(rule, &left, &right)?,
         };
         text.push_str(&self.attributes(rule, sources));
@@ -161,6 +162,17 @@ impl Emitter<'_> {
         let ensures = self.condition(&sort, rule.ensures.as_ref())?;
         Ok(format!(
             "axiom{{}} \\rewrites{{{sort}}}(\\and{{{sort}}}({left},{requires}),\\and{{{sort}}}({right},{ensures}))"
+        ))
+    }
+
+    /// Its left side can have calls inside, so the patterns stay in their places.
+    fn simplification(&self, rule: &Rule, left: &Term, right: &Term) -> Result<String> {
+        let top = left.sort(self.language);
+        let sort = self.sort(top);
+        let (left, right) = (self.term(left, top)?, self.term(right, top)?);
+        let requires = self.condition("R", rule.requires.as_ref())?;
+        Ok(format!(
+            "axiom{{R}} \\implies{{R}}({requires},\\equals{{{sort},R}}({left},\\and{{{sort}}}({right},\\top{{{sort}}}())))"
         ))
     }
 
@@ -216,11 +228,37 @@ impl Emitter<'_> {
         {
             list.push("anywhere{}()".to_owned());
         }
+        if rule.kind == RuleKind::Simplification {
+            self.simplification_attributes(rule, &left, &mut list);
+        }
         let (name, line, column) = sources.locate(rule.place);
         let start = "org'Stop'kframework'Stop'attributes'Stop'";
         list.push(format!("{start}Location{{}}(\"Location({line},{column},{line},{column})\")"));
         list.push(format!("{start}Source{{}}({})", quote(&format!("Source({name})"))));
         format!(" [{}]", list.join(","))
+    }
+
+    fn simplification_attributes(&self, rule: &Rule, left: &Term, list: &mut Vec<String>) {
+        let order = match rule.attributes.text("simplification") {
+            Some(number) if !number.is_empty() => quote(number),
+            _ => String::new(),
+        };
+        list.push(format!("simplification{{}}({order})"));
+        if rule.attributes.has("trusted") {
+            list.push("trusted{}()".to_owned());
+        }
+        for name in ["concrete", "symbolic"].into_iter().filter(|name| rule.attributes.has(name)) {
+            let wanted: Vec<&str> = rule.attributes.names(name).collect();
+            let mut variables = BTreeSet::new();
+            left.visit(&mut |term| match term {
+                Term::Variable(own, sort) if wanted.contains(&&**own) => {
+                    variables.insert(self.variable(own, *sort));
+                }
+                _ => {}
+            });
+            let variables: Vec<String> = variables.into_iter().collect();
+            list.push(format!("{name}{{}}({})", variables.join(",")));
+        }
     }
 
     fn declare_sorts(&self, text: &mut String) {

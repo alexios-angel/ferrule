@@ -151,6 +151,13 @@ pub struct Rule {
     pub label: Option<String>,
     /// Where the author wrote it. A rule that K has added is only in the KORE text.
     pub origin: Origin,
+    /// A simplification rule only fits if these variables are known. All of them, if the list is
+    /// empty.
+    pub concrete: Option<Vec<TermId>>,
+    /// The same for variables that aren't known.
+    pub symbolic: Option<Vec<TermId>>,
+    /// The author vouches for a simplification rule, so it is used without a proof.
+    pub trusted: bool,
 }
 
 /// When a rule is tried.

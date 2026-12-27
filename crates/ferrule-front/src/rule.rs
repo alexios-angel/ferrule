@@ -1,5 +1,6 @@
 //! Rules, and the ones that `strict` and contexts stand for.
 
+use crate::attributes::Attributes;
 use crate::language::{Kind, Language, Production, Role, SortId, Symbol, SymbolId, sorts_in};
 use crate::source::{Place, Problem, problem};
 use crate::term::{Side, Term};
@@ -13,6 +14,8 @@ pub(crate) enum RuleKind {
     Equation,
     /// It is applied before anything runs.
     Macro,
+    /// It is only used with unknown values.
+    Simplification,
 }
 
 #[derive(Clone, Debug)]
@@ -25,6 +28,8 @@ pub(crate) struct Rule {
     pub(crate) priority: Option<i32>,
     pub(crate) owise: bool,
     pub(crate) label: Option<String>,
+    /// As they were written.
+    pub(crate) attributes: Attributes,
 }
 
 impl Rule {
@@ -38,6 +43,7 @@ impl Rule {
             priority: None,
             owise: false,
             label: None,
+            attributes: Attributes::default(),
         }
     }
 }

@@ -14,8 +14,28 @@ fn test_module(lines: &str) -> Result<Compiled, String> {
 const REFUSED: &[(&str, &str)] = &[
     ("rule 1 => 2 [cool]", "test.k:3:14: the attribute 'cool' isn't supported on a rule"),
     ("claim 1 => 2", "test.k:3:7: a claim isn't supported yet"),
-    ("rule 1 => 2 [simplification]", "test.k:3:14: simplification rules aren't supported yet"),
-    ("rule 1 => 2 [trusted]", "test.k:3:14: the attribute 'trusted' isn't supported on a rule"),
+    (
+        "rule 1 => 2 [simplification]",
+        "test.k:3:14: a simplification rule is about a call of a function",
+    ),
+    ("rule 1 => 2 [trusted]", "test.k:3:14: 'trusted' is only for a simplification rule"),
+    (
+        "rule A:Int +Int 0 => A [concrete]",
+        "test.k:3:25: 'concrete' is only for a simplification rule",
+    ),
+    (
+        "rule A:Int +Int 0 => A [simplification, priority(3)]",
+        "test.k:3:41: a simplification rule can't have 'priority'",
+    ),
+    (
+        "rule A:Int +Int 0 => A ensures A >Int 3 [simplification]",
+        "test.k:3:42: 'ensures' isn't supported on a simplification rule",
+    ),
+    ("rule A:Int +Int 0 => A [simplification(x)]", "test.k:3:25: 'simplification' needs a number"),
+    (
+        "rule A:Int +Int 0 => A [simplification, concrete(B)]",
+        "test.k:3:41: the variable 'B' isn't on the left side",
+    ),
     ("rule 1 => 2 [priority(high)]", "test.k:3:14: 'priority' needs a number"),
     ("rule foo(1) => 2", "test.k:3:6: 'foo' isn't known here"),
     ("rule 1 => X:Foo", "test.k:3:12: unknown sort in ':Foo'"),

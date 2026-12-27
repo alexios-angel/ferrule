@@ -448,7 +448,7 @@ impl<'f, 'a> Loader<'f, 'a> {
         let right = converter.convert(axiom.right)?.term;
         converter.replaced = arguments;
         let left = converter.convert(axiom.left)?.term;
-        let attributes = self.attributes(&sentence.attributes);
+        let attributes = Attributes { patterns: &self.syntax.patterns, list: &sentence.attributes };
         Ok(Rule {
             kind: axiom.kind,
             left,
@@ -458,6 +458,9 @@ impl<'f, 'a> Loader<'f, 'a> {
             priority: priority(attributes).map_err(|message| (axiom.left, message))?,
             label: attributes.text("label").map(str::to_owned),
             origin,
+            concrete: converter.variables(attributes.find("concrete"))?,
+            symbolic: converter.variables(attributes.find("symbolic"))?,
+            trusted: attributes.has("trusted"),
         })
     }
 
@@ -475,7 +478,7 @@ impl<'f, 'a> Loader<'f, 'a> {
 
 /// Rules with a lower number are tried first.
 fn priority(attributes: Attributes) -> Result<u32, String> {
-    match attributes.text("priority") {
+    match attributes.text("priority").or(attributes.text("simplification")) {
         Some(written) => written.parse().map_err(|_| "the priority isn't a number".to_owned()),
         None if attributes.has("owise") => Ok(OWISE_PRIORITY),
         None => Ok(DEFAULT_PRIORITY),
