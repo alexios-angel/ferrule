@@ -487,7 +487,60 @@ impl Machine<'_> {
         Ok(false)
     }
 
+    /// An operation on a map or a list of which something isn't known. If that can't be computed, the
+    /// run stops because of the term `unknown`.
+    fn part(
+        &mut self,
+        hook: &'static str,
+        args: &[TermId],
+        unknown: TermId,
+    ) -> Result<TermId, Stop> {
+        let Some(unknowns) = self.unknowns.as_mut() else { return Err(Stop::Unknown(unknown)) };
+        let sort = self.engine.definition().sort_of(self.store, args[0]);
+        let names = self.engine.names();
+        let mut call = Call { store: self.store, args, sort, width: 0, names };
+        unknowns.part(hook, &mut call).map_err(|_| Stop::Unknown(unknown))
+    }
+
+    /// Whether a map or a list, of which something isn't known, has this size. If `hook` says so, it
+    /// may also be larger.
+    fn compare_size(
+        &mut self,
+        [size, compare]: [&'static str; 2],
+        term: TermId,
+        wanted: usize,
+    ) -> Result<bool, Stop> {
+        let size = self.part(size, &[term], term)?;
+        let wanted = i64::try_from(wanted).expect("a pattern is short");
+        let wanted = self.store.small_int(wanted);
+        Ok(self.part(compare, &[size, wanted], term)? == TermId::TRUE)
+    }
+
+    /// Whether this is an unknown list, set or map.
+    fn is_unknown(&self, term: TermId) -> bool {
+        matches!(self.store.view(term), View::Unknown { .. })
+    }
+
+    /// Like `items`, for a list that isn't known.
+    fn unknown_items(&mut self, list: TermId, shape: Shape, to: Register) -> Result<bool, Stop> {
+        let (front, back) = (i64::from(shape.front), i64::from(shape.back));
+        let compare = if shape.exact { "INT.eq" } else { "INT.ge" };
+        let wanted = shape.front as usize + shape.back as usize;
+        if !self.compare_size(["LIST.size", compare], list, wanted)? {
+            return Ok(false);
+        }
+        for (place, to) in (0..front).chain(-back..0).zip(to..) {
+            let place = self.store.small_int(place);
+            let item = self.part("LIST.get", &[list, place], list)?;
+            self.set(to, item);
+        }
+        Ok(true)
+    }
+
     fn items(&mut self, list: Register, shape: Shape, to: Register) -> Result<bool, Stop> {
+        if self.is_unknown(self.get(list)) {
+            return self.unknown_items(self.get(list), shape, to);
+        }
         let View::List { items, .. } = self.known(list)? else { return Ok(false) };
         let (length, front, back) = (items.len(), shape.front as usize, shape.back as usize);
         if length < front + back || (shape.exact && length != front + back) {
@@ -509,7 +562,10 @@ impl Machine<'_> {
         })
     }
 
-    fn has_size(&self, map: Register, size: u32) -> Result<bool, Stop> {
+    fn has_size(&mut self, map: Register, size: u32) -> Result<bool, Stop> {
+        if self.is_unknown(self.get(map)) {
+            return self.compare_size(["MAP.size", "INT.eq"], self.get(map), size as usize);
+        }
         let Some(collection) = self.collection(map)? else { return Ok(false) };
         // Two unknown items may turn out to be the same one, so a set can still get smaller. The
         // keys of a map are known to be different.
@@ -524,16 +580,36 @@ impl Machine<'_> {
         Ok(collection.size == size)
     }
 
+    /// Like `lookup`, for a map or a key that isn't known.
+    fn unknown_lookup(
+        &mut self,
+        [map, key]: [TermId; 2],
+        to: Register,
+        unknown: TermId,
+    ) -> Result<bool, Stop> {
+        let found = self.part("MAP.in_keys", &[key, map], unknown)? == TermId::TRUE;
+        if found {
+            let value = self.part("MAP.lookup", &[map, key], unknown)?;
+            self.set(to, value);
+        }
+        Ok(found)
+    }
+
     fn lookup(&mut self, map: Register, key: Register, to: Register) -> Result<bool, Stop> {
+        if self.is_unknown(self.get(map)) {
+            let (map, key) = (self.get(map), self.get(key));
+            let unknown = if self.store.has_unknowns(key) { key } else { map };
+            return self.unknown_lookup([map, key], to, unknown);
+        }
         let Some(collection) = self.collection(map)? else { return Ok(false) };
         let key = self.get(key);
         let Some(value) = self.store.get(collection, key) else {
             // An unknown key could be any other, so "it isn't there" would be a guess.
             if collection.size > 0 && self.store.has_unknowns(key) {
-                return Err(Stop::Unknown(key));
+                return self.unknown_lookup([self.get(map), key], to, key);
             }
             if self.store.has_unknown_keys(collection) {
-                return Err(Stop::Unknown(self.get(map)));
+                return self.unknown_lookup([self.get(map), key], to, self.get(map));
             }
             return Ok(false);
         };
@@ -594,6 +670,11 @@ impl Machine<'_> {
 
     /// The items of a list that a pattern didn't take.
     fn middle(&mut self, list: Register, shape: Shape) -> Result<TermId, Stop> {
+        let term = self.get(list);
+        if self.is_unknown(term) {
+            let ends = [shape.front, shape.back].map(|end| self.store.small_int(end.into()));
+            return self.part("LIST.range", &[term, ends[0], ends[1]], term);
+        }
         let View::List { sort, items } = self.known(list)? else {
             unreachable!("`Items` has checked that this is a list")
         };
@@ -603,9 +684,14 @@ impl Machine<'_> {
 
     fn list(&mut self, sort: SortId, count: u32, lists: u64) -> Result<(), Stop> {
         let start = self.stack.len() - count as usize;
+        let is_list = |place: usize| lists >> (count as usize - 1 - place) & 1 != 0;
+        let unknown = |(place, &part): (usize, &TermId)| is_list(place) && self.is_unknown(part);
+        if self.stack[start..].iter().enumerate().any(unknown) {
+            return self.join(sort, start, is_list);
+        }
         let mut items = Vec::with_capacity(count as usize);
         for (place, &part) in self.stack[start..].iter().enumerate() {
-            if lists >> (count as usize - 1 - place) & 1 == 0 {
+            if !is_list(place) {
                 items.push(part);
                 continue;
             }
@@ -616,6 +702,22 @@ impl Machine<'_> {
         }
         self.stack.truncate(start);
         let list = self.store.list(sort, &items);
+        self.stack.push(list);
+        Ok(())
+    }
+
+    /// Puts the parts of a list together, some of which aren't known.
+    fn join(
+        &mut self,
+        sort: SortId,
+        start: usize,
+        is_list: impl Fn(usize) -> bool,
+    ) -> Result<(), Stop> {
+        let mut list = self.store.list(sort, &[]);
+        for (place, part) in self.stack.split_off(start).into_iter().enumerate() {
+            let next = if is_list(place) { part } else { self.store.list(sort, &[part]) };
+            list = self.part("LIST.concat", &[list, next], part)?;
+        }
         self.stack.push(list);
         Ok(())
     }
@@ -636,15 +738,23 @@ impl Machine<'_> {
     }
 
     fn insert(&mut self, fresh: bool) -> Result<(), Stop> {
-        let (value, key) = (self.pop(), self.pop());
-        let map = self.pop_collection()?;
-        if fresh {
-            if self.store.get(map, key).is_some() {
+        let (value, key, term) = (self.pop(), self.pop(), self.pop());
+        let map = match self.store.view(term) {
+            View::Map(map) if fresh && self.store.get(map, key).is_some() => {
                 // Two maps with a common key can't be put together.
                 return Err(Stop::Undefined(key));
             }
-            self.certainly_new(map, key)?;
-        }
+            View::Map(map) if !fresh || self.certainly_new(map, key).is_ok() => map,
+            view => {
+                let unknown = if matches!(view, View::Map(_)) { key } else { term };
+                if fresh && self.part("MAP.in_keys", &[key, term], unknown)? == TermId::TRUE {
+                    return Err(Stop::Undefined(key));
+                }
+                let map = self.part("MAP.update", &[term, key, value], unknown)?;
+                self.stack.push(map);
+                return Ok(());
+            }
+        };
         let map = self.store.insert_entry(map, key, value);
         self.stack.push(map);
         Ok(())
@@ -671,6 +781,12 @@ impl Machine<'_> {
     fn remove(&mut self) -> Result<(), Stop> {
         let key = self.pop();
         let term = *self.stack.last().expect("the compiler puts a collection there first");
+        if self.is_unknown(term) {
+            let rest = self.part("MAP.remove", &[term, key], term)?;
+            self.pop();
+            self.stack.push(rest);
+            return Ok(());
+        }
         let collection = self.pop_collection()?;
         let rest = match self.store.view(term) {
             View::Set(_) => self.store.remove_item(collection, key),

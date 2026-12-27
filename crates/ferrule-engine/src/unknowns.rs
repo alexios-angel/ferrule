@@ -1,6 +1,6 @@
 //! How a run goes on when it meets values that aren't known.
 
-use ferrule_builtins::{Call, Outcome};
+use ferrule_builtins::{Call, Outcome, Problem};
 use ferrule_term::{Store, TermId};
 
 /// Computes with unknown values. Without it, a run stops at the first operation on one.
@@ -8,6 +8,12 @@ pub trait Unknowns {
     /// Computes the operation `hook`, some of whose arguments are unknown. The result can be a new
     /// unknown.
     fn apply(&mut self, hook: &'static str, call: &mut Call) -> Outcome;
+
+    /// The same for an operation that a rule does on a map or a list by matching it, or by putting it
+    /// together.
+    fn part(&mut self, _hook: &'static str, _call: &mut Call) -> Outcome {
+        Err(Problem::Unknown)
+    }
 
     /// A step is complete: whatever was computed for it was needed.
     fn stepped(&mut self) {}
