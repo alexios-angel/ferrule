@@ -26,6 +26,7 @@ mod engine;
 mod expression;
 mod machine;
 mod outline;
+mod replay;
 mod rows;
 mod tree;
 mod unknowns;

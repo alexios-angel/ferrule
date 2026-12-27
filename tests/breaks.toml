@@ -459,6 +459,69 @@ new = "&& definition.is_subsort(wanted, sort)"
 test = "test -p ferrule-engine --test small"
 
 [[break]]
+why = "a replayed sum wraps around"
+file = "crates/ferrule-engine/src/replay/record.rs"
+old = "Operation::Add => a.checked_add(b),"
+new = "Operation::Add => Some(a.wrapping_add(b)),"
+test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "a replayed round counts one rule for each step"
+file = "crates/ferrule-engine/src/replay.rs"
+old = "self.applied += applied;"
+new = "self.applied += 1;"
+test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "looking for a place to stop at takes a step too many"
+file = "crates/ferrule-engine/src/replay.rs"
+old = "if steps == most || !self.step(machine, configuration)? {"
+new = "if !self.step(machine, configuration)? {"
+test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "terms that a cleanup has thrown away are used again"
+file = "crates/ferrule-engine/src/replay/code.rs"
+old = "        self.memos.fill(Memo::NOTHING);\n"
+new = ""
+test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "a value that waits in a register never gets into its map"
+file = "crates/ferrule-engine/src/replay.rs"
+old = "entries.iter().zip(&words[place + 1..]).fold("
+new = "entries.iter().take(0).zip(&words[place + 1..]).fold("
+test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "a value waits in a register although another key may be the same"
+file = "crates/ferrule-engine/src/replay/collections.rs"
+old = "                && !written.iter().any(|&other| self.is_same(store, key, other))\n"
+new = ""
+test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "a recording forgets what it has depended on"
+file = "crates/ferrule-engine/src/replay/record.rs"
+old = "depends &= a != b;"
+new = "depends = false;"
+test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "a recording takes what another one has read for its own"
+file = "crates/ferrule-engine/src/replay/collections.rs"
+old = ".filter(|&it| self.is_needed(it))"
+new = ".filter(|_| true)"
+test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "a call without a result is replayed as if there was one"
+file = "crates/ferrule-engine/src/replay/code.rs"
+old = "                    Err(_) => return Some(otherwise),"
+new = "                    Err(_) => return None,"
+test = "test -p ferrule-engine --lib"
+
+[[break]]
 why = "a multiplication that takes minutes is started"
 file = "crates/ferrule-builtins/src/int.rs"
 old = "    check_size(bits(call.int(0)?) + bits(call.int(1)?))?;\n"

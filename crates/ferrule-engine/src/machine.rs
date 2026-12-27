@@ -5,6 +5,7 @@
 
 use crate::code::{Code, Function, Instruction, Pc, Register, Shape, Table};
 use crate::engine::{Engine, Limit, Limits, Stop};
+use crate::replay::Left;
 use crate::unknowns::Unknowns;
 use ferrule_builtins::{Builtin, Call, Outcome, Problem};
 use ferrule_term::{Collection, SortId, Store, SymbolId, TermId, View};
@@ -39,7 +40,7 @@ pub(crate) struct Machine<'a> {
     pub(crate) applied: u64,
     limits: Limits,
     deadline: Option<Instant>,
-    interrupted: &'a mut dyn FnMut() -> bool,
+    pub(crate) interrupted: &'a mut dyn FnMut() -> bool,
     /// How to compute with unknown values, if that is wanted.
     unknowns: Option<&'a mut dyn Unknowns>,
     /// The first arguments of an "and" or an "or" that aren't known, while the second is computed.
@@ -909,7 +910,30 @@ impl<'a> Machine<'a> {
         }
     }
 
-    fn check_limits(&mut self) -> Result<(), Stop> {
+    pub(crate) fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// How many steps this run may still take.
+    pub(crate) fn left(&self) -> Left {
+        let applied = self.limits.steps.saturating_sub(self.applied);
+        Left { steps: self.most_depth - self.depth, applied }
+    }
+
+    /// Takes over a configuration from another store.
+    pub(crate) fn take(&mut self, store: &Store, configuration: TermId) -> TermId {
+        let mut configuration = [configuration];
+        self.store.import(store, &mut configuration);
+        configuration[0]
+    }
+
+    /// Counts steps that were taken elsewhere.
+    pub(crate) fn pass(&mut self, before: Left, after: Left) {
+        self.depth += before.steps - after.steps;
+        self.applied += before.applied - after.applied;
+    }
+
+    pub(crate) fn check_limits(&mut self) -> Result<(), Stop> {
         let own = self.stack.len() * size_of::<TermId>() + self.frames.len() * size_of::<Frame>();
         if self.store.bytes_used() + own > self.limits.memory {
             return Err(Stop::Limit(Limit::Memory));

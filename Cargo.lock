@@ -393,6 +393,7 @@ dependencies = [
 name = "ferrule-front"
 version = "0.1.0"
 dependencies = [
+ "ferrule-builtins",
  "ferrule-engine",
  "ferrule-kore",
  "ferrule-term",

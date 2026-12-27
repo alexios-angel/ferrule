@@ -4,6 +4,7 @@ use crate::code::{Code, Instruction};
 use crate::compile::{Compiler, Refusal, name};
 use crate::expression::{Expression, Finished};
 use crate::machine::{End, Machine};
+use crate::replay::Replay;
 use crate::tree::Goal;
 use crate::unknowns::{Partial, Pause, Unknowns};
 use ferrule_kore::{Definition, SortKind};
@@ -246,12 +247,24 @@ impl Engine {
         if depth == 0 {
             return Ok(Run { term, steps: 0, finished: false });
         }
-        machine.most_depth = depth;
-        let end = machine.rewrite(term)?;
-        let End::Configuration { term, finished } = end else {
-            unreachable!("only a search ends in another way")
-        };
-        Ok(Run { term, steps: machine.depth, finished })
+        let mut replay =
+            Replay::new(self, configuration).filter(|_| !machine.store.has_unknowns(term));
+        let mut term = term;
+        loop {
+            machine.most_depth = replay.as_ref().map_or(depth, |replay| depth.min(replay.next()));
+            let end = machine.rewrite(term)?;
+            let End::Configuration { term: last, finished } = end else {
+                unreachable!("only a search ends in another way")
+            };
+            term = last;
+            if let Some(replay) = replay.as_mut().filter(|_| !finished && machine.depth < depth) {
+                machine.most_depth = depth;
+                term = replay.go_on(&mut machine, term)?;
+            }
+            if finished || machine.depth == depth {
+                return Ok(Run { term, steps: machine.depth, finished });
+            }
+        }
     }
 
     /// Like [`Engine::evaluate`], but with unknown values.

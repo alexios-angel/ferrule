@@ -77,6 +77,15 @@ impl Store {
         pairs(items).find(|entry| entry.0 == key).map(|entry| entry.1)
     }
 
+    /// Some key of a map, or some item of a set, unless it is empty.
+    pub fn first_key(&self, map: Collection) -> Option<TermId> {
+        let mut node = (map.size > 0).then_some(map.root)?;
+        while let Content::Branch { entries: 0, items, .. } = self.content(node) {
+            node = items[0];
+        }
+        self.content(node).children().first().copied()
+    }
+
     /// Whether there is an unknown anywhere inside a key of a map, or an item of a set.
     pub fn has_unknown_keys(&self, map: Collection) -> bool {
         // Most collections have no unknown at all, and that takes no search.
