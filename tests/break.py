@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TREE = ROOT / "target/broken/tree"
-SKIPPED = {".git", ".venv", "target"}
+SKIPPED = {".git", ".venv", "scratch", "target"}
 # A break can make a test run for ever.
 MINUTES = 10
 
