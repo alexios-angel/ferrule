@@ -80,6 +80,14 @@ impl Store {
         unreachable!("a tree consists of branches and buckets")
     }
 
+    /// Whether there is an unknown anywhere inside a key of a map, or an item of a set.
+    pub fn has_unknown_keys(&self, map: Collection) -> bool {
+        // Most collections have no unknown at all, and that takes no search.
+        map.size > 0
+            && self.has_unknowns(map.root)
+            && self.entries(map).iter().any(|&(key, _)| self.has_unknowns(key))
+    }
+
     /// The set with this item added.
     pub fn insert_item(&mut self, set: Collection, item: TermId) -> TermId {
         let set = self.insert(set, item, item);
@@ -102,6 +110,28 @@ impl Store {
     pub fn remove_entry(&mut self, map: Collection, key: TermId) -> TermId {
         let map = self.remove(map, key);
         self.add(Content::Term(View::Map(map)))
+    }
+
+    /// Everything that is in either of two sets.
+    pub fn union(&mut self, a: Collection, b: Collection) -> TermId {
+        let (small, large) = if a.size < b.size { (a, b) } else { (b, a) };
+        let items = self.items(small);
+        let set = items.into_iter().fold(large, |set, item| self.insert(set, item, item));
+        self.add(Content::Term(View::Set(set)))
+    }
+
+    /// A map with the entries of another one added, which win where both have a key.
+    pub fn update(&mut self, map: Collection, with: Collection) -> TermId {
+        let entries = self.entries(with);
+        let map = entries.into_iter().fold(map, |map, (key, value)| self.insert(map, key, value));
+        self.add(Content::Term(View::Map(map)))
+    }
+
+    /// Two maps put together, or nothing if they share a key.
+    pub fn join(&mut self, a: Collection, b: Collection) -> Option<TermId> {
+        let (small, large) = if a.size < b.size { (a, b) } else { (b, a) };
+        let shared = self.entries(small).iter().any(|&(key, _)| self.get(large, key).is_some());
+        (!shared).then(|| self.update(large, small))
     }
 
     /// The entries of a map, in an order that depends on the keys only.
@@ -328,6 +358,40 @@ mod tests {
             prop_assert_eq!(build(&mut store, &forwards), map);
             prop_assert_eq!(build(&mut store, &backwards), map);
         }
+
+        #[test]
+        fn whole_maps_are_put_together_like_their_entries(
+            a in prop::collection::btree_map(0i64..9, 0i64..3, 0..6),
+            b in prop::collection::btree_map(0i64..9, 0i64..3, 0..6),
+        ) {
+            let store = &mut Store::new();
+            let mut build = |map: &BTreeMap<i64, i64>| {
+                let entries: Vec<_> = map.iter().map(|(&key, &value)| (key, value)).collect();
+                build(store, &entries)
+            };
+            let mut both = a.clone();
+            both.extend(&b);
+            let (both, map_a, map_b) = (build(&both), build(&a), build(&b));
+            let (map_a, map_b) = (collection(store, map_a), collection(store, map_b));
+            prop_assert_eq!(store.update(map_a, map_b), both);
+            let shared = a.keys().any(|key| b.contains_key(key));
+            prop_assert_eq!(store.join(map_a, map_b), (!shared).then_some(both));
+        }
+    }
+
+    #[test]
+    fn unknown_keys_are_found_and_unknown_values_are_not() {
+        let store = &mut Store::new();
+        let (one, unknown) = (store.small_int(1), store.unknown(MAP, "X", 0));
+        let inside = store.list(MAP, &[one, unknown]);
+        let empty = store.empty_map(MAP);
+        assert!(!store.has_unknown_keys(collection(store, empty)));
+        for (key, value, wanted) in
+            [(one, one, false), (one, unknown, false), (unknown, one, true), (inside, one, true)]
+        {
+            let map = store.insert_entry(collection(store, empty), key, value);
+            assert_eq!(store.has_unknown_keys(collection(store, map)), wanted);
+        }
     }
 
     #[test]
@@ -344,6 +408,9 @@ mod tests {
         assert_eq!(store.insert_item(as_set(&store, both), one), both);
         assert!(store.contains(as_set(&store, both), two));
         assert_eq!(store.items(as_set(&store, both)).len(), 2);
+        let second = store.insert_item(as_set(&store, set), two);
+        assert_eq!(store.union(as_set(&store, first), as_set(&store, second)), both);
+        assert_eq!(store.union(as_set(&store, both), as_set(&store, first)), both);
         assert_eq!(store.remove_item(as_set(&store, both), two), first);
         assert_eq!(store.remove_item(as_set(&store, first), one), set);
     }
