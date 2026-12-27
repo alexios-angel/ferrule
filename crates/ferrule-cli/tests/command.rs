@@ -1,0 +1,67 @@
+//! Runs the program as a person would, and looks at what it prints.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+/// A file that `tests/k/record.py` has written, or that it was given.
+fn recorded(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/k").join(name)
+}
+
+fn ferrule() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_ferrule"))
+}
+
+fn output(command: &mut Command) -> (String, String, Option<i32>) {
+    let Output { status, stdout, stderr } = command.output().unwrap();
+    (String::from_utf8(stdout).unwrap(), String::from_utf8(stderr).unwrap(), status.code())
+}
+
+/// Runs one of the programs in the IMP language from the start that K has given it.
+fn imp(command: &str, program: &str, options: &[&str]) -> (String, String, Option<i32>) {
+    let start = recorded(&format!("imp/results/{program}.start.kore"));
+    let definition = recorded("imp/definition.kore");
+    output(ferrule().arg(command).args([definition, start]).args(options))
+}
+
+#[test]
+fn it_prints_where_a_program_ends() {
+    let (answer, statistics, code) = imp("run", "sum.imp", &["--statistics"]);
+    assert_eq!(code, Some(0), "{statistics}");
+    assert!(answer.contains(r#"\dv{SortId{}}("sum")"#), "{answer}");
+    assert!(statistics.contains(" steps in "), "{statistics}");
+    let (ends, errors, code) = imp("search", "sum.imp", &[]);
+    assert_eq!((ends, errors.as_str(), code), (answer, "", Some(0)));
+}
+
+#[test]
+fn it_says_why_there_is_no_answer() {
+    let (answer, reason, code) = imp("run", "sum.imp", &["--steps", "10"]);
+    assert_eq!((answer.as_str(), code), ("", Some(1)));
+    assert_eq!(reason, "gave up: the limit on steps was reached\n");
+    let missing = output(ferrule().args(["run", "nowhere.kore", "nothing.kore"]));
+    assert!(missing.1.starts_with("nowhere.kore: "), "{}", missing.1);
+    assert_eq!(missing.2, Some(1));
+}
+
+#[test]
+fn a_wrong_call_is_explained() {
+    let (_, errors, code) = output(ferrule().arg("walk"));
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("Usage: ferrule"), "{errors}");
+    let (help, _, code) = output(ferrule().arg("--help"));
+    assert_eq!(code, Some(0));
+    assert!(help.contains("Runs programs with the rules of their language"), "{help}");
+}
+
+/// As in `ferrule run … | head -c 1`.
+#[test]
+fn it_does_not_mind_if_nobody_reads_on() {
+    let start = recorded("imp/results/sum.imp.start.kore");
+    let mut command = ferrule();
+    command.arg("run").args([recorded("imp/definition.kore"), start]);
+    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    drop(child.stdout.take());
+    let Output { status, stderr, .. } = child.wait_with_output().unwrap();
+    assert_eq!((status.code(), String::from_utf8(stderr).unwrap().as_str()), (Some(0), ""));
+}

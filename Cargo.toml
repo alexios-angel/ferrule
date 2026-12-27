@@ -10,7 +10,9 @@ license = "Apache-2.0 WITH LLVM-exception"
 publish = false
 
 [workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
 ferrule-builtins = { path = "crates/ferrule-builtins" }
+ferrule-engine = { path = "crates/ferrule-engine" }
 ferrule-kore = { path = "crates/ferrule-kore" }
 ferrule-term = { path = "crates/ferrule-term" }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
