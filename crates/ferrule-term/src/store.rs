@@ -493,6 +493,25 @@ impl Store {
         terms
     }
 
+    /// The same terms as `reachable`, found in one pass over the whole store. That is faster if many
+    /// of them are needed.
+    fn needed(&self, first: u32, roots: &[TermId]) -> impl Iterator<Item = TermId> {
+        let place = |term: TermId| term.0.checked_sub(first).map(|place| place as usize);
+        let mut needed = vec![false; self.len() - first as usize];
+        for place in roots.iter().copied().filter_map(place) {
+            needed[place] = true;
+        }
+        // A term is always made after its parts, so whoever needs a term comes later than it.
+        for next in (0..needed.len()).rev() {
+            let content = self.content(TermId(first + number(next)));
+            let parts = if needed[next] { content.children() } else { &[] };
+            for part in parts.iter().copied().filter_map(place) {
+                needed[part] = true;
+            }
+        }
+        (first..).zip(needed).filter(|&(_, needed)| needed).map(|(term, _)| TermId(term))
+    }
+
     /// Copies terms from another store on the same base.
     pub fn import(&mut self, from: &Store, roots: &mut [TermId]) {
         let mut copies = HashMap::new();
@@ -548,7 +567,7 @@ impl Store {
         let newer = number(kept).max(self.first);
         let older = (self.first..newer).map(TermId);
         // They are added in the same order as before, so the older ones end up in the same place.
-        for term in older.chain(self.reachable(newer, roots)) {
+        for term in older.chain(self.needed(newer, roots)) {
             let find = |child: TermId| copies[child.0.checked_sub(self.first)? as usize];
             let copy = fresh.copy(self.content(term), find);
             copies[(term.0 - self.first) as usize] = Some(copy);
