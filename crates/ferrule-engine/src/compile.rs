@@ -3,6 +3,7 @@
 use crate::code::{Code, Function, Instruction, Pc, Table};
 use crate::condition::{SortTests, tested_sort};
 use crate::expression::{Expression, Finished};
+use crate::outline::Outline;
 use crate::rows::Source;
 use crate::tree::{Goal, Tree};
 use ferrule_builtins::Builtin;
@@ -53,7 +54,7 @@ pub(crate) enum Part {
 pub(crate) struct Compiler<'d> {
     pub(crate) definition: &'d Definition,
     pub(crate) sort_tests: SortTests,
-    code: Code,
+    pub(crate) code: Code,
 }
 
 impl<'d> Compiler<'d> {
@@ -112,7 +113,18 @@ impl<'d> Compiler<'d> {
             let message = "a rewrite rule has to be about the whole configuration".to_owned();
             return Err(Refusal { origin: rule.origin.clone(), message });
         }
-        Tree::compile(self, rules, goal, &[sort], Instruction::Finished)
+        self.code.outline = match goal {
+            Goal::Step => Outline::common(definition, &self.code.ways, &rules, sort),
+            _ => Outline::any(sort),
+        };
+        let sorts = self.code.outline.sorts();
+        Tree::compile(self, rules, goal, &sorts, Instruction::Finished)
+    }
+
+    /// The parts of one side of a rewrite rule that are inside the outline.
+    pub(crate) fn parts(&self, side: TermId) -> Vec<TermId> {
+        let parts = self.code.outline.take_apart(&self.definition.store, side);
+        parts.expect("the outline was made from these rules")
     }
 
     /// The place of the next instruction.

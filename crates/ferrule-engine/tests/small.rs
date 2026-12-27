@@ -324,6 +324,43 @@ fn a_run_ends_at_the_depth_or_when_no_rule_fits() {
     assert_eq!(run(4), Run { term: zero, steps: 3, finished: true });
 }
 
+/// Two cells, one inside the other, that hold a number and a total.
+fn cells(number: &str, total: &str) -> String {
+    format!("outer{{}}(inner{{}}({number}), {total})")
+}
+
+/// Adds up numbers in the total. Both sides of the only rule have the same cells outside, so the
+/// engine leaves those alone. Gives the last configuration and the number of steps.
+fn run_cells(start: &str, depth: u64) -> Result<(String, u64), Stop> {
+    let more = r"
+      sort SortInner{} []
+      symbol inner{}(SortInt{}) : SortInner{} [constructor{}()]
+      symbol outer{}(SortInner{}, SortInt{}) : SortState{} [constructor{}()]
+    ";
+    let added = format!("plus{{}}({N}, VarT:SortInt{{}})");
+    let rule = rewrite(&cells(N, "VarT:SortInt{}"), &cells(LESS, &added), POSITIVE, "");
+    let text = format!("[]\nmodule TEST\n{more}{SIGNATURE}{rule}endmodule []\n");
+    let engine = Engine::new(Definition::from_kore("cells.kore", &text).unwrap()).unwrap();
+    let store = &mut Store::above(Arc::clone(&engine.definition().store));
+    let start = engine.definition().parse_term(store, "test", start).unwrap();
+    let run = engine.run(store, start, depth, Limits::default(), &mut || false)?;
+    Ok((engine.definition().print(store, run.term).to_string(), run.steps))
+}
+
+#[test]
+fn cells_that_every_rule_keeps_are_there_again_at_the_end() {
+    let number = |value: i64| int(value).unwrap();
+    let start = cells(&number(3), &number(0));
+    assert_eq!(run_cells(&start, 2), Ok((cells(&number(1), &number(5)), 2)));
+    assert_eq!(run_cells(&start, 9), Ok((cells(&number(0), &number(6)), 3)));
+    // No rule is about this form, so nothing happens to it.
+    assert_eq!(run_cells("coin{}()", 9), Ok(("coin{}()".to_owned(), 0)));
+    // And here it isn't known whether one is.
+    for start in [cells(N, ZERO), format!("outer{{}}(VarI:SortInner{{}}, {ZERO})")] {
+        assert!(matches!(run_cells(&start, 9), Err(Stop::Unknown(_))), "{start}");
+    }
+}
+
 #[test]
 fn a_run_can_start_with_a_program_or_with_a_whole_configuration() {
     let engine = engine();

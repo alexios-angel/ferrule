@@ -6,6 +6,7 @@ mod condition;
 mod engine;
 mod expression;
 mod machine;
+mod outline;
 mod rows;
 mod tree;
 

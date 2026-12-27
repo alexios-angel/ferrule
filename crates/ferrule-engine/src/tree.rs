@@ -74,12 +74,12 @@ impl<'c, 'd> Tree<'c, 'd> {
         let mut rows = Vec::new();
         for (index, candidate) in tree.rules.rules.iter().enumerate() {
             let mut row = Row { rule: index, open: Vec::new(), found: Vec::new() };
-            let left = &candidate.rule.left;
-            let patterns = match (goal, tree.rules.view(*left)) {
-                (Goal::Function, View::App { args, .. }) => args,
-                _ => std::slice::from_ref(left),
+            let left = candidate.rule.left;
+            let patterns = match (goal, tree.rules.view(left)) {
+                (Goal::Function, View::App { args, .. }) => args.to_vec(),
+                _ => tree.compiler.parts(left),
             };
-            for ((term, &pattern), &sort) in (0..).zip(patterns).zip(sorts) {
+            for ((term, pattern), &sort) in (0..).zip(patterns).zip(sorts) {
                 tree.rules.expect(&mut row, term, pattern, sort)?;
             }
             rows.push(Rc::new(row));
@@ -395,15 +395,25 @@ impl<'c, 'd> Tree<'c, 'd> {
             self.compiler.emit(Instruction::Jump { to });
             return Ok(start);
         }
-        let right = self.compiler.emit(Instruction::Chosen);
-        self.expression(row, rule.right)?;
-        self.compiler.emit(match self.goal {
-            Goal::Function => Instruction::Return,
-            Goal::Step => Instruction::Step,
-            Goal::AllSteps => Instruction::Found { then: rest },
-        });
-        self.compiler.mark_tail_calls(right);
+        let right = self.right_side(row, rest)?;
         self.right_sides.insert(key, right);
+        Ok(start)
+    }
+
+    /// Builds what the rule gives. A search goes on at `rest` afterwards.
+    fn right_side(&mut self, row: &Row, rest: Pc) -> Result<Pc, Refusal> {
+        let right = self.rule(row).right;
+        let (parts, end) = match self.goal {
+            Goal::Function => (vec![right], Instruction::Return),
+            Goal::Step => (self.compiler.parts(right), Instruction::Step),
+            Goal::AllSteps => (self.compiler.parts(right), Instruction::Found { then: rest }),
+        };
+        let start = self.compiler.emit(Instruction::Chosen);
+        for part in parts {
+            self.expression(row, part)?;
+        }
+        self.compiler.emit(end);
+        self.compiler.mark_tail_calls(start);
         Ok(start)
     }
 }

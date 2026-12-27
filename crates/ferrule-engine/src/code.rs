@@ -6,6 +6,7 @@
 //! instruction.
 
 use crate::compile::Way;
+use crate::outline::Outline;
 use ferrule_builtins::Builtin;
 use ferrule_term::{SortId, SymbolId, TermId};
 
@@ -21,8 +22,10 @@ pub(crate) struct Code {
     pub(crate) instructions: Vec<Instruction>,
     pub(crate) tables: Vec<Table>,
     pub(crate) functions: Vec<Function>,
-    /// The rewrite rules, with the configuration in the first register.
+    /// The rewrite rules, with the parts of the configuration in the first registers.
     pub(crate) step: Function,
+    /// What is around those parts.
+    pub(crate) outline: Outline,
     /// How each symbol is computed.
     pub(crate) ways: Vec<Way>,
 }
@@ -180,7 +183,7 @@ pub(crate) enum Instruction {
     Chosen,
     /// The result of a function is on the stack.
     Return,
-    /// The next configuration is on the stack.
+    /// The parts of the next configuration are on the stack.
     Step,
     /// The next configuration is on the stack, and there may be others.
     Found {

@@ -21,6 +21,8 @@ pub(crate) struct Machine<'a> {
     stack: Vec<TermId>,
     /// Where the registers of the current function start.
     base: usize,
+    /// How many parts of the configuration the machine keeps.
+    parts: usize,
     frames: Vec<Frame<'a>>,
     choices: Vec<Choice>,
     /// The entries that the choices still have to try, keys and values in turn, last one first.
@@ -96,6 +98,7 @@ impl<'a> Machine<'a> {
             store,
             stack: Vec::new(),
             base: 0,
+            parts: 0,
             frames: Vec::new(),
             choices: Vec::new(),
             entries: Vec::new(),
@@ -133,8 +136,15 @@ impl<'a> Machine<'a> {
     /// Applies rewrite rules to a configuration.
     pub(crate) fn rewrite(&mut self, configuration: TermId) -> Result<End, Stop> {
         let Function { start, registers } = self.code.step;
-        self.stack.clear();
-        self.stack.push(configuration);
+        self.stack = match self.code.outline.take_apart(self.store, configuration) {
+            Ok(parts) => parts,
+            Err(part) if matches!(self.store.view(part), View::Unknown { .. }) => {
+                return Err(Stop::Unknown(part));
+            }
+            // Every rule wants a configuration of another form.
+            Err(_) => return Ok(End::Configuration { term: configuration, finished: true }),
+        };
+        self.parts = self.stack.len();
         self.stack.resize(registers as usize, TermId::FALSE);
         self.choices.clear();
         self.entries.clear();
@@ -253,12 +263,11 @@ impl<'a> Machine<'a> {
                 }
 
                 Instruction::Step => {
-                    let term = self.pop();
                     self.depth += 1;
+                    self.start_step()?;
                     if self.depth == self.most_depth {
-                        return Ok(End::Configuration { term, finished: false });
+                        return Ok(self.configuration(false));
                     }
-                    self.start_step(term)?;
                     pc = self.code.step.start;
                 }
                 Instruction::Found { then } => {
@@ -277,7 +286,7 @@ impl<'a> Machine<'a> {
                     if !found.is_empty() {
                         return Ok(End::Found(found));
                     }
-                    return Ok(End::Configuration { term: self.get(0), finished: true });
+                    return Ok(self.configuration(true));
                 }
             }
         }
@@ -640,15 +649,24 @@ impl<'a> Machine<'a> {
         Ok((code, next))
     }
 
-    fn start_step(&mut self, configuration: TermId) -> Result<(), Stop> {
+    /// Moves the parts of the next configuration to the first registers.
+    fn start_step(&mut self) -> Result<(), Stop> {
         self.drop_choices(0);
-        self.stack[0] = configuration;
+        let next = self.stack.len() - self.parts;
+        self.stack.copy_within(next.., 0);
+        self.stack.truncate(next);
         if self.store.bytes_used() >= self.collect_at {
             // Whatever the last step has left in the registers isn't needed any more.
-            self.stack[1..].fill(TermId::FALSE);
+            self.stack[self.parts..].fill(TermId::FALSE);
             self.collect()?;
         }
         Ok(())
+    }
+
+    /// Ends a run in the configuration whose parts are in the first registers.
+    fn configuration(&mut self, finished: bool) -> End {
+        let term = self.code.outline.build(self.store, &self.stack[..self.parts]);
+        End::Configuration { term, finished }
     }
 
     /// Throws away the terms that nothing needs any more, once there are enough of them.

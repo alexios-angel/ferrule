@@ -77,3 +77,17 @@ file = "crates/ferrule-engine/src/expression.rs"
 old = "if is_open || self.store.parts(term).iter().any(|part| open.contains(part)) {"
 new = "if is_open || matches!(self.store.view(term), View::App { args, .. } if args.iter().any(|part| open.contains(part))) {"
 test = "-p ferrule-engine --test small"
+
+[[break]]
+why = "the parts of a configuration change places when it is put together"
+file = "crates/ferrule-engine/src/outline.rs"
+old = "                    args.reverse();\n"
+new = ""
+test = "-p ferrule-engine --test small"
+
+[[break]]
+why = "an unknown cell counts as one that no rule fits"
+file = "crates/ferrule-engine/src/machine.rs"
+old = "Err(part) if matches!(self.store.view(part), View::Unknown { .. }) => {"
+new = "Err(part) if part == configuration && matches!(self.store.view(part), View::Unknown { .. }) => {"
+test = "-p ferrule-engine --test small"
