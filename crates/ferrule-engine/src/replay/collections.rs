@@ -330,7 +330,11 @@ impl Recording<'_> {
     ) -> Operand {
         let value = u32::try_from(place).expect("the holes are limited");
         if is_integer {
-            return self.as_term(store, Operand::Value(value));
+            let whole = self.as_term(store, Operand::Value(value));
+            // Whoever reads it can compute with it at once.
+            let form = Recording::term(store, self.int, value, false);
+            self.forms.insert(whole, form);
+            return whole;
         }
         let inside = self.sort_inside(sort).expect("it is a map");
         self.unknown(store, inside, value);
