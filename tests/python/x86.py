@@ -220,22 +220,29 @@ def arithmetic(lift: Lifter, name: str, operands: list[Operand]) -> None:
 
 
 def shift(lift: Lifter, name: str, operands: list[Operand]) -> None:
-    """`shl`, `shr`, `sar` and `rol`. Of the flags, only those that gcc reads are set."""
+    """`shl`, `shr` and `sar`. Of the flags, only those that gcc reads are set."""
     size = size_of(operands[:1])
     a = lift.read(operands[0], size)
     count = operands[1] if len(operands) > 1 else 1
     by = lift.make("INT_AND", 1, lift.read(count, 1), const(63 if size == 8 else 31, 1))
-    if name == "rol":
-        rest = lift.make("INT_SUB", 1, const(8 * size, 1), by)
-        high, low = lift.make("INT_LEFT", size, a, by), lift.make("INT_RIGHT", size, a, rest)
-        value = lift.make("INT_OR", size, high, low)
-    else:
-        op = {"shl": "INT_LEFT", "shr": "INT_RIGHT", "sar": "INT_SRIGHT"}[name]
-        value = lift.make(op, size, a, by)
+    op = {"shl": "INT_LEFT", "shr": "INT_RIGHT", "sar": "INT_SRIGHT"}[name]
+    value = lift.make(op, size, a, by)
     lift.write(operands[0], value)
     # With a constant count, the result decides these. Otherwise nobody reads them.
-    if name != "rol" and isinstance(count, int):
+    if isinstance(count, int):
         lift.signs(value)
+
+
+def rotate(lift: Lifter, name: str, operands: list[Operand]) -> None:
+    """`rol` and `ror`. gcc doesn't read their flags."""
+    size = size_of(operands[:1])
+    a = lift.read(operands[0], size)
+    count = operands[1] if len(operands) > 1 else 1
+    by = lift.make("INT_AND", 1, lift.read(count, 1), const(63 if size == 8 else 31, 1))
+    rest = lift.make("INT_SUB", 1, const(8 * size, 1), by)
+    left, right = (by, rest) if name == "rol" else (rest, by)
+    high, low = lift.make("INT_LEFT", size, a, left), lift.make("INT_RIGHT", size, a, right)
+    lift.write(operands[0], lift.make("INT_OR", size, high, low))
 
 
 def multiply(lift: Lifter, _: str, operands: list[Operand]) -> None:
@@ -285,6 +292,17 @@ def move(lift: Lifter, name: str, operands: list[Operand]) -> None:
         lift.write(operands[0], lift.make(extend, size, value))
     else:
         lift.write(operands[0], lift.read(operands[1], size))
+
+
+def reverse(lift: Lifter, _: str, operands: list[Operand]) -> None:
+    """`bswap`, which turns the order of the bytes round."""
+    size = size_of(operands)
+    value = lift.read(operands[0], size)
+    bytes_ = [lift.make("SUBPIECE", 1, value, const(index, 4)) for index in range(size)]
+    whole = bytes_[0]
+    for byte in bytes_[1:]:
+        whole = lift.make("PIECE", whole[2] + 1, whole, byte)
+    lift.write(operands[0], whole)
 
 
 def unary(lift: Lifter, name: str, operands: list[Operand]) -> None:
@@ -342,23 +360,35 @@ def floats(lift: Lifter, name: str, operands: list[Operand]) -> None:
         lift.ops.append((f"FLOAT_{op}", a, a, b))
 
 
+def larger(lift: Lifter, _: str, operands: list[Operand]) -> None:
+    """`maxsd`, which gives the second one unless the first one is larger."""
+    out = operands[0]
+    assert not isinstance(out, (Memory, int))
+    a, b = sized(out, 8), lift.read(operands[1], 8)
+    condition = lift.make("FLOAT_LESS", 1, b, a)
+    lift.ops += [("CBRANCH", const(2, 4), condition), ("COPY", a, b)]
+
+
 def nothing(lift: Lifter, name: str, operands: list[Operand]) -> None:
     """Padding."""
 
 
 INSTRUCTIONS: dict[str, Callable[[Lifter, str, list[Operand]], None]] = {
     **dict.fromkeys(["add", "sub", "cmp", "and", "or", "xor", "test"], arithmetic),
-    **dict.fromkeys(["shl", "shr", "sar", "rol"], shift),
+    **dict.fromkeys(["shl", "shr", "sar"], shift),
+    **dict.fromkeys(["rol", "ror"], rotate),
     **dict.fromkeys(["mov", "movabs", "lea", "movzx", "movsx", "movsxd", "movapd"], move),
     **dict.fromkeys(["mul", "imul"], multiply_wide),
     **dict.fromkeys(["div", "idiv"], divide),
     **dict.fromkeys(["neg", "not"], unary),
+    "bswap": reverse,
     **dict.fromkeys(["cdqe", "cdq", "cqo"], widen),
     **dict.fromkeys(["push", "pop", "leave", "ret"], stack),
     **dict.fromkeys(
         [f"{op}s{size}" for op in ("add", "sub", "mul", "div") for size in "sd"], floats
     ),
     **dict.fromkeys(["cvttsd2si", "cvtsi2sd"], floats),
+    "maxsd": larger,
     **dict.fromkeys(["nop", "xchg", "data16", "cs"], nothing),
 }
 

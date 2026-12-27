@@ -26,7 +26,7 @@ load_tree = cache(lambda language: Definition.builtin("tree", language=language)
 
 @pytest.fixture(scope="module")
 def pcode() -> Definition:
-    return Definition.builtin("pcode", division="traps")
+    return Definition.builtin("pcode", division="traps", conversion="smallest")
 
 
 def value(kind: str, bits: int) -> Data:
@@ -152,7 +152,7 @@ class Functions:
         addresses = {name: int(text.split()[0], 16) for name, text in machine.items()}
         self.names = {address: name for name, address in addresses.items()}
         callees = {addresses[n]: self.interface(ps, r) for n, (r, ps) in EXTERNS.items()}
-        externs = "".join(
+        self.externs = "".join(
             f"extern {addresses[name]} {result} {name}({', '.join(kinds)});\n"
             for name, (result, kinds) in EXTERNS.items()
         )
@@ -161,7 +161,7 @@ class Functions:
                 pcode: pcode.term(
                     x86.function(machine[name], self.interface(f.parameters, f.result), callees)
                 ),
-                tree: tree.parse(externs + f.text),
+                tree: tree.parse(self.externs + f.text),
             }
             for name, f in self.functions.items()
         }
@@ -237,4 +237,4 @@ def test_whole_functions(pcode: Definition, which: str) -> None:
         if shown != wanted:
             wrong.append((name, numbers, wanted, shown))
     assert not wrong, f"{len(wrong)}: {wrong[:5]}"
-    assert count == {"pcode": 894, "tree": 961}[which]
+    assert count == {"pcode": 1343, "tree": 1410}[which]

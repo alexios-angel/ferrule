@@ -99,3 +99,62 @@ int32 to_int(float64 a) { return (int32) a; }
 float64 from_int(int32 a, float64 b) { return a * b; }
 
 float32 single(float32 a, float32 b) { return a * a - b; }
+
+uint32 smaller(uint32 a, uint32 b) { if (b < a) return b; return a; }
+
+uint8 add_saturated(uint8 a, uint8 b) { uint32 s = a + b; if (s > 255) s = 255; return s; }
+
+uint32 swap_bytes(uint32 a) {
+  return a << 24 | (a & 65280) << 8 | (a >> 8 & 65280) | a >> 24;
+}
+
+void swap_by_xor(uint32* p) { p[0] ^= p[1]; p[1] ^= p[0]; p[0] ^= p[1]; }
+
+uint32 magnitude(int32 a) { uint32 m = a >> 31; return ((uint32) a ^ m) - m; }
+
+uint32 count_ones(uint32 a) {
+  a = a - (a >> 1 & 1431655765);
+  a = (a & 858993459) + (a >> 2 & 858993459);
+  return (a + (a >> 4) & 252645135) * 16843009 >> 24;
+}
+
+uint32 pack(uint8 a, uint8 b, uint16 c) { return (uint32) a << 24 | b << 16 | c; }
+
+int32 seventh(int32 a) { return a / 7; }
+
+uint32 weekday(uint32 a) { return a % 7; }
+
+bool is_leap_year(uint16 y) { return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0); }
+
+int32 grade(uint32 n) {
+  if (n >= 90) return 4;
+  if (n >= 80) return 3;
+  if (n >= 70) return 2;
+  return 0;
+}
+
+float64 larger(float64 a, float64 b) { if (a > b) return a; return b; }
+
+bool same_sign(int32 a, int32 b) { return (a ^ b) >= 0; }
+
+uint64 round_up(uint64 a) { return (a + 15) & ~(uint64) 15; }
+
+void move_point(int32* p, uint8 x) { if (p[2] == 3) { p[0] = x; p[1] = p[0] + 1; } }
+
+uint32 checksum(uint8* p) { return p[0] + p[1] * 3 + p[2] * 5; }
+
+int32 ask_if_positive(int32 a) { int32 r = 0; if (a > 0) r = ask(a); return r; }
+
+uint32 next_power(uint32 a) {
+  a--;
+  a |= a >> 1;
+  a |= a >> 2;
+  a |= a >> 4;
+  a |= a >> 8;
+  a |= a >> 16;
+  return a + 1;
+}
+
+uint32 half_sum(uint32 a, uint32 b) { return (a & b) + ((a ^ b) >> 1); }
+
+uint32 high_product(uint32 a, uint32 b) { return (uint64) a * b >> 32; }
