@@ -198,3 +198,32 @@ proptest! {
         });
     }
 }
+
+/// The module reads the text `x` in two ways, with one attribute on each.
+fn read_twice(first: &str, second: &str) -> Result<String, String> {
+    let compiled = test_module(&format!(
+        "syntax Pgm ::= Id \"!\" [symbol(one){first}]\n\
+         syntax Pgm ::= Id \"!\" [symbol(two){second}]"
+    ))?;
+    compiled.parse("program", "x !", Some("Pgm")).map_err(|error| error.to_string())
+}
+
+#[test]
+fn attributes_choose_between_two_readings() {
+    for (first, second, wanted) in [
+        (", avoid", "", Some("two")),
+        ("", ", avoid", Some("one")),
+        (", prefer", "", Some("one")),
+        ("", ", prefer", Some("two")),
+        ("", "", None),
+        (", avoid", ", avoid", None),
+    ] {
+        let read = read_twice(first, second);
+        match wanted {
+            Some(name) => assert!(read.clone().is_ok_and(|text| text.contains(name)), "{read:?}"),
+            None => {
+                assert!(read.clone().is_err_and(|text| text.contains("can be read as")), "{read:?}")
+            }
+        }
+    }
+}
