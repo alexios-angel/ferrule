@@ -7,9 +7,10 @@ Rust, with Python bindings.
 The name is *ferrum* (iron, for Rust) + *rule*.
 
 **What works today:** reading `.k` files, or what K has compiled, and running programs with them, from
-Python or from the command line, asking what a program without loops does for every input, and saying
-whether two such programs mean the same. Two definitions come with Ferrule: Ghidra's p-code, and a
-syntax tree for C, C++, Rust, Java and JavaScript. Proofs about loops are not there yet.
+Python or from the command line, asking what a program without loops does for every input, saying
+whether two programs mean the same, and proving claims about programs. Loops need a hint or a claim.
+Two definitions come with Ferrule: Ghidra's p-code, and a syntax tree for C, C++, Rust, Java and
+JavaScript.
 
 ## Use it from a decompiler
 
@@ -216,8 +217,56 @@ the same
 - `Definition.builtin("pcode", division="traps", conversion="smallest")` says what the processor does
   where p-code leaves it open. Without that, such a case is `GaveUp`.
 - An address or line that the program has for a place is in `answer.where`.
-- `matching=` takes hints for loops, but nothing uses them yet. A loop that goes on for a number of
-  rounds that isn't bounded gives `GaveUp`.
+
+### Compare loops
+
+A loop that ends after a few rounds is followed to its end. Any other one needs a hint that says where
+both programs are in the same round. In the tree, that is the line of the loop, given with `@`. In
+p-code, it is any address in the loop. Here a compiler has turned a loop that counts up into one that
+counts down:
+
+```python
+from ferrule import Match
+
+EBX, ZERO, ONE = ("register", 0x18, 4), ("const", 0, 4), ("const", 1, 4)
+IS_ZERO = ("register", 0x206, 1)
+down = {
+    0x2000: ("instruction", [("COPY", EAX, ZERO), ("COPY", EBX, EDI)], 0x2004),
+    0x2004: ("instruction", [("INT_EQUAL", IS_ZERO, EBX, ZERO)], 0x2006),
+    0x2006: ("instruction", [("CBRANCH", ("ram", 0x2010, 8), IS_ZERO)], 0x2008),
+    0x2008: ("instruction", [("INT_ADD", EAX, EAX, ESI)], 0x200A),
+    0x200A: ("instruction", [("INT_SUB", EBX, EBX, ONE)], 0x200C),
+    0x200C: ("instruction", [("BRANCH", ("ram", 0x2004, 8))], 0x2010),
+    0x2010: code[0x1003],
+}
+times = pcode.term(("function", 0x2000, down, interface, {}))
+up = """uint32 f(uint32 n, uint32 k) {
+  uint32 sum = 0;
+  @ 3 for (uint32 i = 0; i < n; i++) sum += k;
+  return sum;
+}"""
+hints = [Match(original=0x2004, proposed=3, variables={"sum": EAX})]
+print(equivalent(times, tree.parse(up), matching=hints).same)
+wrong = equivalent(times, tree.parse(up.replace("i = 0", "i = 1")), matching=hints)
+print(wrong.different, wrong.input.args[0])
+```
+
+```text
+True
+True ListItem(8p32) ListItem(4294967285p32)
+```
+
+`variables` says which variable is which register or stack slot, and can be left out: Ferrule finds out
+by itself what the values have to do with each other, and then proves it. So a wrong hint can only lead
+to `GaveUp`. That is also the answer if
+
+- the programs aren't in the same round at these places, such as a `while` against a `do` whose first
+  test is outside of the loop,
+- it takes a bound on a sum or a product to know that nothing overflows, or
+- an inner loop has no hint and goes on for thousands of rounds.
+
+Two programs that never end are the same if every round makes the same calls. If the original has no
+way to end at all, the answer is `GaveUp`.
 
 ### Check a rewrite rule
 
@@ -343,7 +392,8 @@ Write it as a `.k` file and load it with `Definition.from_k`, or give the file t
 [manual](https://kframework.org/docs/user_manual/) explains the notation. Import
 `observe.k` if the language should end like the two that come with Ferrule. Its comments say what else
 a language needs: `parameterWidths` for questions about every input and for `equivalent`, `stackFrame`
-if its functions have a frame of their own, and `ruleCases` for `check_rule`.
+if its functions have a frame of their own, `enter` and `valueOf` for hints about loops, and
+`ruleCases` for `check_rule`.
 
 To add one like C, C++ or Rust to the tree, give each row of `definitions/languages.k` one more column,
 and add its name to `LANGUAGES` in `crates/ferrule-py/src/builtin.rs`. Then let

@@ -20,13 +20,22 @@ FACTS = get_args(Fact.__value__)
 class Match:
     """A hint for a loop: the same point in both programs, each by its address or line.
 
+    In the tree, a loop is where its statement is, as in `@ 12 while (...)`, and in p-code, any
+    address in the loop will do. Both programs have to be in the same round there, with the same
+    calls made and the same bytes written.
+
     `variables` says which variable of the proposed program is which register or stack slot of the
-    original there. A wrong hint can only lead to "gave up".
+    original there, such as `{"i": pcode.register(0, 4)}`. Ferrule finds most of that out by itself.
+    A wrong hint can only lead to "gave up".
     """
 
     original: int
     proposed: int
     variables: Mapping[str, object] = field(default_factory=dict)
+
+
+type _Hint = tuple[int, int, tuple[tuple[Term, Term], ...], str]
+"""A `Match` with terms, and why its variables can't be used, if they can't."""
 
 
 class _TimedOut(Exception):
@@ -55,15 +64,14 @@ def equivalent(
     into the function's own stack frame. With `"null_unmapped"`, nothing can be read or written at
     address 0. `save_queries` is a folder that gets every question to Z3.
     """
-    # A loop that needs hints gives "gave up" so far, with hints and without.
-    del matching
     if unknown := set(assume) - set(FACTS):
         raise ValueError(f"there is no fact {min(unknown)!r}, only {', '.join(FACTS)}")
     facts = tuple(fact for fact in FACTS if fact in assume)
+    hints = tuple(_hint(match, original.definition, proposed.definition) for match in matching)
     if save_queries is not None:
-        return _compare(original, proposed, facts, limits, Path(save_queries))
+        return _compare(original, proposed, hints, facts, limits, Path(save_queries))
     try:
-        return _remembered(original, proposed, facts, limits)
+        return _remembered(original, proposed, hints, facts, limits)
     except _TimedOut as error:
         return error.answer
 
@@ -99,9 +107,28 @@ def check_rule(
         return error.answer
 
 
+def _hint(match: Match, original: Definition, proposed: Definition) -> _Hint:
+    try:
+        pairs = [
+            (_named(original, there), _named(proposed, name))
+            for name, there in match.variables.items()
+        ]
+    except (AttributeError, TypeError, ValueError, SyntaxError) as error:
+        # It is a wrong hint, and no reason to stop.
+        return match.original, match.proposed, (), str(error)
+    return match.original, match.proposed, tuple(pairs), ""
+
+
+def _named(definition: Definition, name: object) -> Term:
+    if isinstance(name, str):
+        return definition.parse(name, definition.valueOf.sorts[0])
+    return definition.term(name)
+
+
 def _compare(
     original: Term,
     proposed: Term,
+    hints: tuple[_Hint, ...],
     facts: tuple[str, ...],
     limits: Limits | None,
     save_queries: Path | None = None,
@@ -109,6 +136,7 @@ def _compare(
     answer = compare(
         original,
         proposed,
+        hints=hints,
         private_frame="private_frame" in facts,
         null_unmapped="null_unmapped" in facts,
         limits=limits,
@@ -125,9 +153,13 @@ def _or_timed_out(answer: Same | Different | GaveUp) -> Same | Different | GaveU
 
 @lru_cache(maxsize=4096)
 def _remembered(
-    original: Term, proposed: Term, facts: tuple[str, ...], limits: Limits | None
+    original: Term,
+    proposed: Term,
+    hints: tuple[_Hint, ...],
+    facts: tuple[str, ...],
+    limits: Limits | None,
 ) -> Same | Different | GaveUp:
-    return _or_timed_out(_compare(original, proposed, facts, limits))
+    return _or_timed_out(_compare(original, proposed, hints, facts, limits))
 
 
 @lru_cache(maxsize=4096)

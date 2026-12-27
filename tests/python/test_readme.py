@@ -15,7 +15,7 @@ def test_the_examples_run(
     monkeypatch.chdir(ROOT)
     exec("\n".join(examples), {})
     printed = capsys.readouterr().out.splitlines()
-    assert len(examples) == 8
+    assert len(examples) == 9
     assert printed == [
         "returned(11p32) returned(11p32)",
         'returned(2147483649p32) undefined("a signed overflow")',
@@ -30,6 +30,8 @@ def test_the_examples_run(
         "  original: ends with returned(1851545252p32) (at 0x1003)",
         '  proposed: ends with undefined("a signed overflow")',
         "the same",
+        "True",
+        "True ListItem(8p32) ListItem(4294967285p32)",
         "False {'A at call 1': '-624616135'}",
         "True",
         "True",

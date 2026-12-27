@@ -4,7 +4,7 @@ use crate::answers::{Settings, answer_type, solver, trusting};
 use crate::language::{Language, Terms};
 use crate::question::Signals;
 use crate::term::Term;
-use ferrule_check::{Did, Difference, Facts, Pair, Program, Rule, Verdict};
+use ferrule_check::{Did, Difference, Facts, Match, Pair, Program, Rule, Verdict};
 use ferrule_engine::Interrupted;
 use ferrule_symbolic::GaveUp;
 use ferrule_term::{Store, TermId, View};
@@ -17,25 +17,32 @@ use std::sync::Arc;
 
 answer_type!(CheckAnswer, "Same", "Different", "GaveUp");
 
+/// A hint for a loop: the place in each program, what has the same value there, and why that can't
+/// be used, if it can't.
+pub(crate) type Hint = (i64, i64, Vec<(Py<Term>, Py<Term>)>, String);
+
 /// Compares two programs, whose languages can differ.
 pub(crate) fn compare<'py>(
     py: Python<'py>,
     programs: [&Term; 2],
+    hints: &[Hint],
     facts: Facts,
     settings: &Settings,
 ) -> PyResult<Bound<'py, PyAny>> {
     let solver = solver(py)?;
-    let [original, proposed] = programs.map(|program| {
+    let [mut original, mut proposed] = programs.map(|program| {
         let language = &program.terms.language;
         let mut store = language.store();
         let term = program.copy_to(&mut store);
         Program { engine: &language.engine, store, term }
     });
+    let hinted = |hint| read_hint(hint, [&mut original.store, &mut proposed.store]);
+    let matching = hints.iter().map(hinted).collect();
     let mut pair = Pair {
         original,
         proposed,
         facts,
-        matching: Vec::new(),
+        matching,
         options: settings.options(&solver),
         trusted: Vec::new(),
         refused: None,
@@ -44,6 +51,16 @@ pub(crate) fn compare<'py>(
     let original = Terms::new(&programs[0].terms.language, pair.original.store);
     let proposed = Terms::new(&programs[1].terms.language, pair.proposed.store);
     to_python(py, &[&original, &proposed], answer, trusting(py, pair.trusted)?)
+}
+
+fn read_hint(
+    (original, proposed, variables, problem): &Hint,
+    [first, second]: [&mut Store; 2],
+) -> Match {
+    let terms =
+        variables.iter().map(|(a, b)| [a.get().copy_to(first), b.get().copy_to(second)]).collect();
+    let variables = if problem.is_empty() { Ok(terms) } else { Err(problem.clone()) };
+    Match { places: [*original, *proposed], variables }
 }
 
 /// Runs a question while other Python threads go on. Ctrl-C stops it.

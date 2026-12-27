@@ -368,6 +368,48 @@ new = "if self.facts.private_frame || true {"
 test = "pytest tests/python/test_equivalence.py -k callee"
 
 [[break]]
+why = "a loop isn't followed again when less is known about it"
+file = "crates/ferrule-check/src/loops.rs"
+old = "is_none_or(|old| !is_same_start(old, &start))"
+new = "is_none_or(|old| false && !is_same_start(old, &start))"
+test = "pytest tests/python/test_loops.py -k settled"
+
+[[break]]
+why = "a value counts as unchanged in a loop without a proof"
+file = "crates/ferrule-check/src/meeting/relations.rs"
+old = "if self.agree(&vec![seen[0]; seen.len()], seen)? {"
+new = "if self.agree(&vec![seen[0]; seen.len()], seen)? || true {"
+test = "pytest tests/python/test_loops.py -k settled"
+
+[[break]]
+why = "a condition holds in every round because it holds in one"
+file = "crates/ferrule-check/src/meeting/conditions.rs"
+old = "            if !self.always(sample, condition)? {"
+new = "            if sample == 0 && !self.always(sample, condition)? {"
+test = "pytest tests/python/test_loops.py -k settled"
+
+[[break]]
+why = "the calls in a loop give the same as those before it"
+file = "crates/ferrule-symbolic/src/run.rs"
+old = "&format!(\"r{tag}{call}\")"
+new = "&format!(\"r{call}\")"
+test = "pytest tests/python/test_loops.py -k settled"
+
+[[break]]
+why = "a pointer into the stack is forgotten to be one"
+file = "crates/ferrule-check/src/meeting/relations.rs"
+old = "if was_of_frame && !is_of_frame("
+new = "if false && was_of_frame && !is_of_frame("
+test = "pytest tests/python/test_loops.py -k settled"
+
+[[break]]
+why = "only the first way out of a round is followed"
+file = "crates/ferrule-check/src/loops.rs"
+old = "        for original in ends {"
+new = "        for original in ends.into_iter().take(1) {"
+test = "pytest tests/python/test_loops.py"
+
+[[break]]
 why = "a claim proves itself without a step"
 file = "crates/ferrule-prove/src/proof.rs"
 old = "        if state.has_moved\n"

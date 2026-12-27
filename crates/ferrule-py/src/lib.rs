@@ -29,17 +29,20 @@ mod _native {
     use super::term::Term;
 
     use super::answers::Settings;
-    use super::check::CheckAnswer;
+    use super::check::{CheckAnswer, Hint};
     use super::question::Limits;
     use std::path::PathBuf;
 
     /// Whether two programs mean the same. `ferrule.equivalent` remembers its answers.
+    // In Python, each of them has a name.
+    #[allow(clippy::too_many_arguments)]
     #[pyfunction]
-    #[pyo3(signature = (original, proposed, *, private_frame, null_unmapped, limits, save_queries))]
+    #[pyo3(signature = (original, proposed, *, hints, private_frame, null_unmapped, limits, save_queries))]
     fn compare<'py>(
         py: Python<'py>,
         original: &Term,
         proposed: &Term,
+        hints: Vec<Hint>,
         private_frame: bool,
         null_unmapped: bool,
         limits: Option<Limits>,
@@ -47,7 +50,7 @@ mod _native {
     ) -> PyResult<CheckAnswer<'py>> {
         let facts = ferrule_check::Facts { private_frame, null_unmapped };
         let settings = Settings { limits, save_queries };
-        super::check::compare(py, [original, proposed], facts, &settings).map(CheckAnswer)
+        super::check::compare(py, [original, proposed], &hints, facts, &settings).map(CheckAnswer)
     }
 
     /// Whether a rewrite rule is right. `ferrule.check_rule` remembers its answers.

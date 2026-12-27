@@ -3,6 +3,7 @@
 The part of Ferrule that is written in Rust.
 """
 
+from _typeshed import SupportsGetItem
 from collections.abc import Callable
 from ferrule._answers import Always, Different, GaveUp, NotAlways, Proved, Same, Summary, Values
 from ferrule._limits import Limits
@@ -234,7 +235,7 @@ def check(rule: Term, *, limits: Limits | None, save_queries: str | PathLike[str
     Whether a rewrite rule is right. `ferrule.check_rule` remembers its answers.
     """
 
-def compare(original: Term, proposed: Term, *, private_frame: bool, null_unmapped: bool, limits: Limits | None, save_queries: str | PathLike[str] | None) -> Same | Different | GaveUp:
+def compare(original: Term, proposed: Term, *, hints: SupportsGetItem[int, tuple[SupportsIndex, SupportsIndex, SupportsGetItem[int, tuple[Term, Term]], str]], private_frame: bool, null_unmapped: bool, limits: Limits | None, save_queries: str | PathLike[str] | None) -> Same | Different | GaveUp:
     """
     Whether two programs mean the same. `ferrule.equivalent` remembers its answers.
     """
