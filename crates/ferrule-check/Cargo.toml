@@ -14,8 +14,13 @@ ferrule-term.workspace = true
 num-bigint.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 ferrule-front.workspace = true
 ferrule-kore.workspace = true
+
+[[bench]]
+name = "answers"
+harness = false
 
 [lints]
 workspace = true

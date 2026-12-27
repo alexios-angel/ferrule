@@ -336,7 +336,9 @@ pre-commit install   # once
 ./check              # everything that CI checks
 tests/break.py       # breaks the code on purpose, and shows whether a test notices
 tests/wheel          # installs the wheel on its own and runs the examples above
-cargo bench -p ferrule-engine
+cargo bench -p ferrule-engine     # steps
+cargo bench -p ferrule-symbolic   # questions about every input
+cargo bench -p ferrule-check      # comparisons and rules
 ```
 
 `tests/k/speed.py` compares Ferrule's speed with the real K's. It needs podman.

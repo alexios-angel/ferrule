@@ -355,6 +355,7 @@ dependencies = [
 name = "ferrule-check"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "ferrule-engine",
  "ferrule-front",
  "ferrule-kore",
