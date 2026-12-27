@@ -527,3 +527,17 @@ file = "crates/ferrule-builtins/src/int.rs"
 old = "    check_size(bits(call.int(0)?) + bits(call.int(1)?))?;\n"
 new = ""
 test = "test -p ferrule-builtins --test operations"
+
+[[break]]
+why = "a term that is copied isn't looked for first"
+file = "crates/ferrule-term/src/store.rs"
+old = "store.find(&content, mark).unwrap_or_else(|| store.add_new(content, mark))"
+new = "store.add_new(content, mark)"
+test = "test -p ferrule-term --test store"
+
+[[break]]
+why = "a copied term gets the parts of its neighbour"
+file = "crates/ferrule-term/src/store.rs"
+old = "(own & (bit - 1)).count_ones()) as usize)"
+new = "(own & bit).count_ones()) as usize)"
+test = "test -p ferrule-term --test store"

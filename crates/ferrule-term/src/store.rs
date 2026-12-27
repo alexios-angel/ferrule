@@ -2,7 +2,7 @@
 
 use crate::content::{Collection, Content, UNKNOWN_INSIDE, Word, kind};
 use crate::{Bits, Int, SortId, SymbolId, TermId, View};
-use hashbrown::{HashMap, HashSet, HashTable};
+use hashbrown::{HashMap, HashTable};
 use num_bigint::{BigInt, BigUint};
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -275,9 +275,11 @@ impl Store {
     /// The number of the term with this content, which is added if it is new.
     pub(crate) fn add(&mut self, content: Content) -> TermId {
         let mark = self.mark_of(&content);
-        if let Some(term) = self.find(&content, mark) {
-            return term;
-        }
+        self.find(&content, mark).unwrap_or_else(|| self.add_new(content, mark))
+    }
+
+    /// The same for content that isn't there yet.
+    fn add_new(&mut self, content: Content, mark: u64) -> TermId {
         let place = number(self.nodes.len());
         let node = self.keep(content);
         self.nodes.push(node);
@@ -478,82 +480,48 @@ impl Store {
         }
     }
 
-    /// The terms from number `first` on that the roots are made of, each after its parts.
-    fn reachable(&self, first: u32, roots: &[TermId]) -> Vec<TermId> {
-        let mut seen = HashSet::new();
+    /// The terms from number `first` on that the roots are made of.
+    fn needed(&self, first: u32, roots: &[TermId]) -> Needed {
+        let mut needed = Needed::new(first, self.len());
         let mut pending = roots.to_vec();
         while let Some(term) = pending.pop() {
-            if term.0 >= first && seen.insert(term) {
+            if needed.add(term) {
                 pending.extend_from_slice(self.content(term).children());
             }
         }
-        // A term is always made after its parts, so its number is larger than theirs.
-        let mut terms: Vec<TermId> = seen.into_iter().collect();
-        terms.sort_unstable();
-        terms
-    }
-
-    /// The same terms as `reachable`, found in one pass over the whole store. That is faster if many
-    /// of them are needed.
-    fn needed(&self, first: u32, roots: &[TermId]) -> impl Iterator<Item = TermId> {
-        let place = |term: TermId| term.0.checked_sub(first).map(|place| place as usize);
-        let mut needed = vec![false; self.len() - first as usize];
-        for place in roots.iter().copied().filter_map(place) {
-            needed[place] = true;
-        }
-        // A term is always made after its parts, so whoever needs a term comes later than it.
-        for next in (0..needed.len()).rev() {
-            let content = self.content(TermId(first + number(next)));
-            let parts = if needed[next] { content.children() } else { &[] };
-            for part in parts.iter().copied().filter_map(place) {
-                needed[part] = true;
-            }
-        }
-        (first..).zip(needed).filter(|&(_, needed)| needed).map(|(term, _)| TermId(term))
+        needed.count();
+        needed
     }
 
     /// Copies terms from another store on the same base.
     pub fn import(&mut self, from: &Store, roots: &mut [TermId]) {
-        let mut copies = HashMap::new();
-        for term in from.reachable(from.first, roots) {
-            let copy = self.copy(from.content(term), |child| copies.get(&child).copied());
-            copies.insert(term, copy);
-        }
-        for root in roots {
-            *root = copies.get(root).copied().unwrap_or(*root);
-        }
+        self.copy_needed(from, from.first, roots, |store, content, mark| {
+            store.find(&content, mark).unwrap_or_else(|| store.add_new(content, mark))
+        });
     }
 
-    /// Adds content whose parts have other numbers here. `find` knows the numbers that changed.
-    fn copy(&mut self, content: Content, find: impl Fn(TermId) -> Option<TermId>) -> TermId {
-        let new = |child: &TermId| find(*child).unwrap_or(*child);
-        let children: Vec<TermId> = content.children().iter().map(new).collect();
-        let content = match content {
-            Content::Term(View::App { symbol, .. }) => {
-                Content::Term(View::App { symbol, args: &children })
-            }
-            Content::Term(View::Token { sort, .. }) => {
-                Content::Term(View::Token { sort, text: children[0] })
-            }
-            Content::Term(View::Unknown { sort, width, .. }) => {
-                Content::Term(View::Unknown { sort, name: children[0], width })
-            }
-            Content::Term(View::List { sort, .. }) => {
-                Content::Term(View::List { sort, items: &children })
-            }
-            Content::Term(View::Set(set)) if set.size > 0 => {
-                Content::Term(View::Set(Collection { root: children[0], ..set }))
-            }
-            Content::Term(View::Map(map)) if map.size > 0 => {
-                Content::Term(View::Map(Collection { root: children[0], ..map }))
-            }
-            Content::Branch { entries, branches, .. } => {
-                Content::Branch { entries, branches, items: &children }
-            }
-            Content::Bucket { .. } => Content::Bucket { items: &children },
-            without_children => without_children,
-        };
-        self.add(content)
+    /// Copies the terms from number `first` on that the roots are made of, and gives the roots their
+    /// new numbers. `add` adds one of them, and gets its mark as well, which is the same everywhere.
+    fn copy_needed(
+        &mut self,
+        from: &Store,
+        first: u32,
+        roots: &mut [TermId],
+        add: impl Fn(&mut Store, Content, u64) -> TermId,
+    ) {
+        let needed = from.needed(first, roots);
+        let (mut copies, mut children) = (Vec::with_capacity(needed.len()), Vec::new());
+        // A term is always made after its parts, so its number is larger than theirs.
+        for term in needed.terms() {
+            let content = from.content(term);
+            let new = |child: &TermId| needed.place(*child).map_or(*child, |place| copies[place]);
+            children.clear();
+            children.extend(content.children().iter().map(new));
+            copies.push(add(self, with_children(content, &children), from.mark(term)));
+        }
+        for root in roots {
+            *root = needed.place(*root).map_or(*root, |place| copies[place]);
+        }
     }
 
     /// Throws away the terms that were added after the first `kept` ones and that the roots aren't
@@ -562,21 +530,12 @@ impl Store {
     /// A run cleans up often, so `spare` holds the emptied tables from one time to the next.
     pub fn collect(&mut self, kept: usize, roots: &mut [TermId], spare: &mut Option<Store>) {
         let mut fresh = spare.take().unwrap_or_else(|| Store::with(self.base.clone(), self.first));
-        // A long run collects often, so numbers are looked up in an array here.
-        let mut copies = vec![None; self.nodes.len()];
         let newer = number(kept).max(self.first);
-        let older = (self.first..newer).map(TermId);
         // They are added in the same order as before, so the older ones end up in the same place.
-        for term in older.chain(self.needed(newer, roots)) {
-            let find = |child: TermId| copies[child.0.checked_sub(self.first)? as usize];
-            let copy = fresh.copy(self.content(term), find);
-            copies[(term.0 - self.first) as usize] = Some(copy);
+        for term in (self.first..newer).map(TermId) {
+            fresh.add_new(self.content(term), self.mark(term));
         }
-        for root in roots {
-            if let Some(place) = root.0.checked_sub(self.first) {
-                *root = copies[place as usize].expect("every root was copied");
-            }
-        }
+        fresh.copy_needed(self, newer, roots, Store::add_new);
         let mut old = std::mem::replace(self, fresh);
         old.clear();
         *spare = Some(old);
@@ -598,6 +557,97 @@ impl Store {
             pending.extend(parts.rev());
         }
         Ordering::Equal
+    }
+}
+
+/// Content with other parts.
+fn with_children<'a>(content: Content<'a>, children: &'a [TermId]) -> Content<'a> {
+    match content {
+        Content::Term(View::App { symbol, .. }) => {
+            Content::Term(View::App { symbol, args: children })
+        }
+        Content::Term(View::Token { sort, .. }) => {
+            Content::Term(View::Token { sort, text: children[0] })
+        }
+        Content::Term(View::Unknown { sort, width, .. }) => {
+            Content::Term(View::Unknown { sort, name: children[0], width })
+        }
+        Content::Term(View::List { sort, .. }) => {
+            Content::Term(View::List { sort, items: children })
+        }
+        Content::Term(View::Set(set)) if set.size > 0 => {
+            Content::Term(View::Set(Collection { root: children[0], ..set }))
+        }
+        Content::Term(View::Map(map)) if map.size > 0 => {
+            Content::Term(View::Map(Collection { root: children[0], ..map }))
+        }
+        Content::Branch { entries, branches, .. } => {
+            Content::Branch { entries, branches, items: children }
+        }
+        Content::Bucket { .. } => Content::Bucket { items: children },
+        without_children => without_children,
+    }
+}
+
+/// Some terms of a store, as one bit for each term from number `first` on.
+struct Needed {
+    first: u32,
+    bits: Vec<u64>,
+    /// How many of them come before each word of `bits`. The last number says how many there are.
+    before: Vec<u32>,
+}
+
+impl Needed {
+    fn new(first: u32, end: usize) -> Needed {
+        let words = (end - first as usize).div_ceil(64);
+        Needed { first, bits: vec![0; words], before: Vec::with_capacity(words + 1) }
+    }
+
+    /// The word and the bit of a term. None if its number is below `first`.
+    fn locate(&self, term: TermId) -> Option<(usize, u64)> {
+        let place = term.0.checked_sub(self.first)?;
+        Some((place as usize / 64, 1 << (place % 64)))
+    }
+
+    /// Adds a term. False if it was there already, or isn't one of those that count.
+    fn add(&mut self, term: TermId) -> bool {
+        let Some((word, bit)) = self.locate(term) else { return false };
+        let is_new = self.bits[word] & bit == 0;
+        self.bits[word] |= bit;
+        is_new
+    }
+
+    /// Has to be called once all of them are there.
+    fn count(&mut self) {
+        let mut sum = 0;
+        self.before.push(0);
+        for word in &self.bits {
+            sum += word.count_ones();
+            self.before.push(sum);
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.before[self.bits.len()] as usize
+    }
+
+    /// How many of them come before this one, if it is one of them.
+    fn place(&self, term: TermId) -> Option<usize> {
+        let (word, bit) = self.locate(term)?;
+        let own = self.bits[word];
+        (own & bit != 0).then(|| (self.before[word] + (own & (bit - 1)).count_ones()) as usize)
+    }
+
+    /// All of them, in the order of their numbers.
+    fn terms(&self) -> impl Iterator<Item = TermId> {
+        (self.first..).step_by(64).zip(&self.bits).flat_map(|(first, &word)| {
+            let mut left = word;
+            std::iter::from_fn(move || {
+                let next = (left != 0).then(|| TermId(first + left.trailing_zeros()));
+                left &= left.wrapping_sub(1);
+                next
+            })
+        })
     }
 }
 

@@ -201,16 +201,19 @@ proptest! {
         let mut store = Store::above(base.clone());
         prop_assert_eq!(build(&mut store, &a), in_base);
         prop_assert_eq!(store.len(), base.len());
-        let both = Model::App(7, vec![a, b]);
+        let both = Model::App(7, vec![a, b.clone()]);
         let term = build(&mut store, &both);
         prop_assert_eq!(read(&store, term), both.clone());
 
         let mut other = Store::above(base);
         other.string("something else, so that the numbers differ");
+        let there = build(&mut other, &b);
         let mut copy = [term, in_base];
         other.import(&store, &mut copy);
         prop_assert_eq!(copy[1], in_base);
         prop_assert_eq!(build(&mut other, &both), copy[0]);
+        // What was there before isn't added once more.
+        prop_assert_eq!(other.parts(copy[0]), [in_base, there]);
     }
 
     #[test]
