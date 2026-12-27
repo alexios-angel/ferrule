@@ -298,12 +298,21 @@ def test_a_processor_can_divide_by_zero() -> None:
         assert outcome(end) == f"returned({wanted}p32)"
 
 
+def test_a_processor_can_convert_a_float_that_is_too_large() -> None:
+    out, large = ("register", 0, 4), ("const", 0x41E0000000000000, 8)  # 2^31
+    convert = pcode_function(("FLOAT_TRUNC", out, large), RETURN, result=out)
+    for conversion, wanted in (("smallest", f"returned({2**31}p32)"), (None, "unspecified(")):
+        pcode = Definition.builtin("pcode", conversion=conversion)
+        assert outcome(pcode.run(convert, program_input(())).term).startswith(wanted)
+
+
 def test_a_definition_that_isnt_there() -> None:
     refused: list[tuple[dict[str, Any], str]] = [
         ({"name": "arm"}, 'no definition is called "arm"'),
         ({"name": "tree"}, "the tree needs a language="),
         ({"name": "tree", "language": "go"}, 'language="go" should be one of c, '),
         ({"name": "tree", "language": "c", "division": "traps"}, "division= is for p-code"),
+        ({"name": "tree", "language": "c", "conversion": "smallest"}, "conversion= is for p-code"),
         ({"name": "pcode", "language": "c"}, "p-code has none"),
         ({"name": "pcode", "endian": "middle"}, "should be one of little, big"),
         ({"name": "pcode", "pointer_size": 3}, "pointer_size=3 should be 2, 4 or 8"),

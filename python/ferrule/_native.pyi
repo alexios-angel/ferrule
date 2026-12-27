@@ -60,12 +60,14 @@ class Definition:
         has a `watch` for that. `save_queries` is a folder that gets every question to Z3.
         """
     @staticmethod
-    def builtin(name: str, *, language: str | None = None, endian: str = "little", pointer_size: SupportsIndex = 8, division: str | None = None) -> Definition:
+    def builtin(name: str, *, language: str | None = None, endian: str = "little", pointer_size: SupportsIndex = 8, division: str | None = None, conversion: str | None = None) -> Definition:
         """
         Loads a definition that comes with Ferrule.
 
         `"pcode"` is Ghidra's p-code. `division` says what the processor does if it divides by zero,
         or the smallest number by -1: `"traps"`, or `"zero"` if it gives 0 and the smallest number.
+        `conversion="smallest"` says that a float which is too large for an integer gives the smallest
+        one, as on x86. Without them, a program that comes to such a place has no answer.
         `"tree"` is a syntax tree for a `language`: `"c"`, `"c-wrapv"`, `"cpp"`, `"rust"`, `"java"` or
         `"javascript"`. `pointer_size` is in bytes.
         """

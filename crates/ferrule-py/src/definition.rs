@@ -106,10 +106,12 @@ impl Definition {
     ///
     /// `"pcode"` is Ghidra's p-code. `division` says what the processor does if it divides by zero,
     /// or the smallest number by -1: `"traps"`, or `"zero"` if it gives 0 and the smallest number.
+    /// `conversion="smallest"` says that a float which is too large for an integer gives the smallest
+    /// one, as on x86. Without them, a program that comes to such a place has no answer.
     /// `"tree"` is a syntax tree for a `language`: `"c"`, `"c-wrapv"`, `"cpp"`, `"rust"`, `"java"` or
     /// `"javascript"`. `pointer_size` is in bytes.
     #[staticmethod]
-    #[pyo3(signature = (name, *, language = None, endian = "little", pointer_size = 8, division = None))]
+    #[pyo3(signature = (name, *, language = None, endian = "little", pointer_size = 8, division = None, conversion = None))]
     fn builtin(
         py: Python<'_>,
         name: &str,
@@ -117,8 +119,9 @@ impl Definition {
         endian: &str,
         pointer_size: u32,
         division: Option<&str>,
+        conversion: Option<&str>,
     ) -> PyResult<Definition> {
-        let target = Target { language, endian, pointer_size, division };
+        let target = Target { language, endian, pointer_size, division, conversion };
         let mut files = builtin::files(name, &target).map_err(PyValueError::new_err)?;
         let (file, text) = files.remove(0);
         Definition::from_k_text(py, &text, &file, None, Some(files.into_iter().collect()))

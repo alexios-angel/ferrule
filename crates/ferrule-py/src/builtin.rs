@@ -16,6 +16,7 @@ pub(crate) struct Target<'a> {
     pub endian: &'a str,
     pub pointer_size: u32,
     pub division: Option<&'a str>,
+    pub conversion: Option<&'a str>,
 }
 
 /// The files of a definition, the main one first.
@@ -28,8 +29,11 @@ pub(crate) fn files(name: &str, target: &Target) -> Result<Vec<(String, String)>
     if (name == "tree") != target.language.is_some() {
         return Err("the tree needs a language=, and p-code has none".to_owned());
     }
-    if name == "tree" && target.division.is_some() {
-        return Err("the language says what a division does, so division= is for p-code".to_owned());
+    let machine = [("division", target.division), ("conversion", target.conversion)];
+    if name == "tree"
+        && let Some((argument, _)) = machine.iter().find(|(_, value)| value.is_some())
+    {
+        return Err(format!("the language says what happens then, so {argument}= is for p-code"));
     }
     let mut files: Vec<_> =
         FILES.iter().map(|&(name, text)| (name.to_owned(), text.to_owned())).collect();
@@ -44,6 +48,8 @@ fn module(target: &Target) -> Result<String, String> {
     let big_endian = one_of("endian", target.endian, &["little", "big"])? == "big";
     let division = target.division.map(|division| one_of("division", division, &["traps", "zero"]));
     let division = division.transpose()?.unwrap_or_default();
+    let conversion = target.conversion.map(|kind| one_of("conversion", kind, &["smallest"]));
+    let conversion = conversion.transpose()?.unwrap_or_default();
     let address_width = match target.pointer_size {
         size @ (2 | 4 | 8) => size * 8,
         size => return Err(format!("pointer_size={size} should be 2, 4 or 8")),
@@ -52,6 +58,7 @@ fn module(target: &Target) -> Result<String, String> {
         ("rule bigEndian => false", format!("rule bigEndian => {big_endian}")),
         ("rule addressWidth => 64", format!("rule addressWidth => {address_width}")),
         ("rule division => \"\"", format!("rule division => {division:?}")),
+        ("rule conversion => \"\"", format!("rule conversion => {conversion:?}")),
         ("rule language => \"c\"", format!("rule language => {language:?}")),
     ];
     let mut text = include_str!("../../../definitions/target.k").to_owned();

@@ -330,8 +330,10 @@ module PCODE
   rule run(FLOAT_TRUNC(Out, A), S) => Out <- integer(value(A, S), bitsOf(Out))
   syntax Result ::= "integer" "(" Bits "," Int ")"
   rule <k> _ <- (integer(A, Width) => bits(float2int(A), Width)) ...</k> requires floatFits(A, Width)
+  rule <k> _ <- (integer(A, Width) => bits(1, Width) <<Bits bits(Width -Int 1, 32)) ...</k>
+    requires conversion ==String "smallest" andBool notBool floatFits(A, Width)
   rule <k> _ <- integer(A, Width) ~> _ => unspecified("which integer a float gives that doesn't fit") </k>
-    requires notBool floatFits(A, Width)
+    requires conversion =/=String "smallest" andBool notBool floatFits(A, Width)
   syntax Bool ::= "floatFits" "(" Bits "," Int ")" [function]
   rule floatFits(A, Width) => isFinite(A) andThenBool
        (0 -Int 2 ^Int (Width -Int 1) <=Int float2int(A) andBool float2int(A) <Int 2 ^Int (Width -Int 1))
