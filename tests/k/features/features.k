@@ -48,6 +48,7 @@ module FEATURES-SYNTAX
                | "bytes" Int ";"
                | "nothing" ";"                   [prefer]
                | Id ";"
+               | "both" Exp ";"
   syntax Pgm ::= Cmd | Cmd Pgm
 endmodule
 
@@ -78,6 +79,10 @@ module FEATURES
 
   // Strictness, and which argument comes first.
   rule <k> show V:Val; => .K ...</k> <log>... .List => ListItem(V) </log>
+  // What waits for the result is a sequence, not one item.
+  syntax KItem ::= "then" "(" Exp "," K ")"      [strict(1)]
+  rule <k> both E; => then(E, show E; ~> show 0;) ...</k>
+  rule <k> then(_:Val, Next) => Next ...</k>
   rule twice(I:Int) => 2 *Int I
   rule late(A:Int, B:Int) => A -Int B
   rule <k> some(A:Int, _, B:Int) => A +Int B ...</k> <log>... .List => ListItem(A) </log>

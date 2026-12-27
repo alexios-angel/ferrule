@@ -120,10 +120,13 @@ impl Heating<'_> {
         earlier: &[usize],
     ) -> Result<(), Problem> {
         let variable = |index: usize| {
-            // Only one computation at a time can be worked out.
-            let sort = if sorts[index] == SortId::K { SortId::ITEM } else { sorts[index] };
-            let name = if index == position { HOLE.into() } else { format!("K{index}").into() };
-            Term::Variable(name, sort)
+            let sort = sorts[index];
+            match index == position {
+                // Only one computation at a time can be worked out.
+                true if sort == SortId::K => Term::Variable(HOLE.into(), SortId::ITEM),
+                true => Term::Variable(HOLE.into(), sort),
+                false => Term::Variable(format!("K{index}").into(), sort),
+            }
         };
         let args: Vec<Term> = (0..sorts.len()).map(variable).collect();
         let is_done = |&index: &usize| Term::Apply(result, SortId::K, vec![args[index].clone()]);
