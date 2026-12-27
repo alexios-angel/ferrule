@@ -1,6 +1,7 @@
 //! What an operation gets, and what it can answer.
 
-use ferrule_term::{Int, SortId, Store, TermId, View};
+use ferrule_term::{Int, SortId, Store, SymbolId, TermId, View};
+use num_bigint::BigInt;
 
 /// An application of a built-in operation.
 pub struct Call<'a> {
@@ -52,9 +53,47 @@ impl<'a> Call<'a> {
         }
     }
 
+    /// A place or a length, given as an integer or as a machine integer without a sign.
+    pub(crate) fn index(&self, index: usize) -> Result<usize, Problem> {
+        let value = match self.view(index) {
+            View::Int(value) => usize::try_from(value.to_big().as_ref()).ok(),
+            View::Bits(value) => usize::try_from(value.unsigned()).ok(),
+            _ => return Err(Problem::Unknown),
+        };
+        value.ok_or(Problem::Undefined)
+    }
+
+    pub(crate) fn name(&self, symbol: SymbolId) -> &'a str {
+        &self.names[symbol.0 as usize]
+    }
+
+    pub(crate) fn string(&self, index: usize) -> Result<&str, Problem> {
+        match self.view(index) {
+            View::String(value) => Ok(value),
+            _ => Err(Problem::Unknown),
+        }
+    }
+
+    pub(crate) fn bytes(&self, index: usize) -> Result<&[u8], Problem> {
+        match self.view(index) {
+            View::Bytes(value) => Ok(value),
+            _ => Err(Problem::Unknown),
+        }
+    }
+
     /// The Boolean `value`.
     pub(crate) fn answer(&self, value: bool) -> Outcome {
         Ok(TermId::from_bool(value))
+    }
+
+    /// The length of something as an integer.
+    pub(crate) fn count(&mut self, length: usize) -> Outcome {
+        Ok(self.store.int(&BigInt::from(length)))
+    }
+
+    /// The length of something as a machine integer.
+    pub(crate) fn count_bits(&mut self, length: usize) -> Outcome {
+        Ok(self.store.wrap(self.width, &BigInt::from(length)))
     }
 
     /// Whether `term` is certainly not among the unequal terms next to it: an unknown could turn

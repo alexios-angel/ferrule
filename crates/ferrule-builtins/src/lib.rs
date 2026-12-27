@@ -4,9 +4,11 @@
 //! in its file, and a case to `tests/operations.rs`.
 
 mod bool;
+mod bytes;
 mod call;
 mod int;
 mod kequal;
+mod string;
 
 pub use call::{Call, Outcome, Problem};
 
@@ -18,7 +20,8 @@ pub struct Builtin {
     pub run: fn(&mut Call) -> Outcome,
 }
 
-const TABLES: &[&[Builtin]] = &[bool::TABLE, int::TABLE, kequal::TABLE];
+const TABLES: &[&[Builtin]] =
+    &[bool::TABLE, bytes::TABLE, int::TABLE, kequal::TABLE, string::TABLE];
 
 /// Every built-in operation.
 pub fn all() -> impl Iterator<Item = &'static Builtin> {

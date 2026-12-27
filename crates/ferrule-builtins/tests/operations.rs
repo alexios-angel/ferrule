@@ -3,21 +3,36 @@
 //! never sees an unknown.
 
 use ferrule_builtins::{Call, Outcome, Problem, find};
-use ferrule_term::{SortId, Store, TermId};
+use ferrule_term::{SortId, Store, SymbolId, TermId};
 use num_bigint::BigInt;
 use proptest::prelude::*;
 
 /// Operations don't look at the sorts of their arguments, so one sort is enough here.
 const SORT: SortId = SortId(0);
 
+/// The symbols that tell an operation how to read bytes. Each stands at the place of its number.
+const NAMES: [&str; 4] = ["littleEndianBytes", "bigEndianBytes", "signedBytes", "unsignedBytes"];
+const LITTLE: SymbolId = SymbolId(0);
+const BIG: SymbolId = SymbolId(1);
+const SIGNED: SymbolId = SymbolId(2);
+const UNSIGNED: SymbolId = SymbolId(3);
+
 /// Applies an operation. If it gives a machine integer, that has `width` bits.
 fn apply_wide(store: &mut Store, width: u32, hook: &str, args: &[TermId]) -> Outcome {
     let operation = find(hook).unwrap_or_else(|| panic!("there is no {hook}"));
-    (operation.run)(&mut Call { store, args, sort: SORT, width, names: &[] })
+    let names = &NAMES.map(str::to_owned);
+    (operation.run)(&mut Call { store, args, sort: SORT, width, names })
 }
 
 fn apply(store: &mut Store, hook: &str, args: &[TermId]) -> Outcome {
     apply_wide(store, 0, hook, args)
+}
+
+/// Applies an operation on text to texts and places.
+fn on_text(store: &mut Store, hook: &str, texts: &[&str], places: &[i64]) -> Outcome {
+    let mut args: Vec<TermId> = texts.iter().map(|text| store.string(text)).collect();
+    args.extend(places.iter().map(|&place| store.small_int(place)));
+    apply(store, hook, &args)
 }
 
 /// Integers of 64 bits are computed by themselves, and all others as big numbers. The interesting
@@ -100,6 +115,98 @@ fn one_side_can_decide() {
         for args in [[open, unknown], [unknown, open], [unknown, unknown]] {
             assert_eq!(apply(store, hook, &args), Err(Problem::Unknown), "{hook}");
         }
+    }
+}
+
+#[test]
+fn a_place_in_a_text_counts_characters() {
+    let store = &mut Store::new();
+    let text = "é日本x日";
+    for (hook, texts, places, wanted) in [
+        ("STRING.length", &[text][..], &[][..], Some(5)),
+        ("STRING.find", &[text, "日"], &[0], Some(1)),
+        ("STRING.find", &[text, "日"], &[2], Some(4)),
+        ("STRING.find", &[text, "日"], &[5], Some(-1)),
+        ("STRING.rfind", &[text, "日"], &[5], Some(4)),
+        ("STRING.rfind", &[text, "日"], &[3], Some(1)),
+        ("STRING.rfind", &[text, "日"], &[0], Some(-1)),
+        ("STRING.findChar", &[text, "x本"], &[0], Some(2)),
+        ("STRING.rfindChar", &[text, "é日"], &[3], Some(1)),
+        ("STRING.countAllOccurrences", &[text, "日"], &[], Some(2)),
+        ("STRING.countAllOccurrences", &[text, ""], &[], Some(5)),
+        ("STRING.ord", &["日"], &[], Some(0x65e5)),
+        ("STRING.ord", &["é日"], &[], None),
+        ("STRING.ord", &[""], &[], None),
+    ] {
+        let wanted = wanted.map(|value| store.small_int(value)).ok_or(Problem::Undefined);
+        assert_eq!(on_text(store, hook, texts, places), wanted, "{hook} {texts:?} {places:?}");
+    }
+    for (hook, texts, places, wanted) in [
+        ("STRING.substr", &[text][..], &[1, 3][..], Some("日本")),
+        ("STRING.substr", &[text], &[4, 5], Some("日")),
+        ("STRING.substr", &[text], &[3, 6], None),
+        ("STRING.substr", &[text], &[2, 1], None),
+        ("STRING.replace", &[text, "日", "é"], &[1], Some("éé本x日")),
+        ("STRING.replaceAll", &[text, "", "-"], &[], Some("-é-日-本-x-日")),
+        ("STRING.chr", &[], &[0x65e5], Some("日")),
+        ("STRING.chr", &[], &[0xd800], None),
+        ("STRING.chr", &[], &[-1], None),
+    ] {
+        let wanted = wanted.map(|text| store.string(text)).ok_or(Problem::Undefined);
+        assert_eq!(on_text(store, hook, texts, places), wanted, "{hook} {texts:?} {places:?}");
+    }
+}
+
+#[test]
+fn bytes_are_read_in_either_order_with_or_without_a_sign() {
+    let store = &mut Store::new();
+    for (bytes, order, sign, value) in [
+        (&[1, 2][..], LITTLE, UNSIGNED, 0x0201),
+        (&[1, 2], BIG, UNSIGNED, 0x0102),
+        (&[0xfe, 0xff], LITTLE, SIGNED, -2),
+        (&[0xff, 0xfe], BIG, SIGNED, -2),
+        (&[0xff, 0xfe], BIG, UNSIGNED, 0xfffe),
+        (&[0x80, 0], LITTLE, SIGNED, 0x80),
+        (&[], BIG, SIGNED, 0),
+    ] {
+        let (order, sign) = (store.app(order, &[]), store.app(sign, &[]));
+        let (length, value) = (store.small_int(bytes.len() as i64), store.small_int(value));
+        let bytes = store.bytes(bytes);
+        assert_eq!(apply(store, "BYTES.bytes2int", &[bytes, order, sign]), Ok(value));
+        assert_eq!(apply(store, "BYTES.int2bytes", &[length, value, order]), Ok(bytes));
+    }
+    // Only the lowest bytes fit, and a larger place is filled with the sign.
+    for (length, value, bytes) in
+        [(1, 0x0201, &[1][..]), (2, i64::from(i32::MIN), &[0, 0]), (3, -2, &[0xfe, 0xff, 0xff])]
+    {
+        let args = [store.small_int(length), store.small_int(value), store.app(LITTLE, &[])];
+        assert_eq!(apply(store, "BYTES.int2bytes", &args), Ok(store.bytes(bytes)));
+    }
+}
+
+#[test]
+fn nothing_outside_of_the_bytes_is_touched() {
+    let store = &mut Store::new();
+    let numbers = [0, 1, 2, 3, 4, 5].map(|value| store.small_int(value));
+    let [zero, one, two, three, four, five] = numbers;
+    let (bytes, more) = (store.bytes(&[7, 8, 9]), store.bytes(&[1, 2]));
+    for (hook, args, wanted) in [
+        ("BYTES.get", &[bytes, three][..], None),
+        ("BYTES.update", &[bytes, two, five], Some(&[7, 8, 5][..])),
+        ("BYTES.update", &[bytes, three, five], None),
+        ("BYTES.substr", &[bytes, one, three], Some(&[8, 9])),
+        ("BYTES.substr", &[bytes, one, four], None),
+        ("BYTES.substr", &[bytes, two, one], None),
+        ("BYTES.replaceAt", &[bytes, one, more], Some(&[7, 1, 2])),
+        ("BYTES.replaceAt", &[bytes, two, more], None),
+        ("BYTES.memset", &[bytes, one, two, five], Some(&[7, 5, 5])),
+        ("BYTES.memset", &[bytes, two, two, five], None),
+        ("BYTES.padLeft", &[bytes, five, zero], Some(&[0, 0, 7, 8, 9])),
+        ("BYTES.padRight", &[bytes, four, one], Some(&[7, 8, 9, 1])),
+        ("BYTES.padRight", &[bytes, two, one], Some(&[7, 8, 9])),
+    ] {
+        let wanted = wanted.map(|bytes| store.bytes(bytes)).ok_or(Problem::Undefined);
+        assert_eq!(apply(store, hook, args), wanted, "{hook} {args:?}");
     }
 }
 
