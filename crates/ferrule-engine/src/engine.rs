@@ -23,6 +23,15 @@ pub struct Engine {
     results: Vec<(SortId, u32)>,
 }
 
+/// What a program gets besides itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input<'a> {
+    /// What it can read from its standard input.
+    Text(&'a str),
+    /// The value of `$INPUT` in the configuration.
+    Term(TermId),
+}
+
 /// What a question may use. If it needs more, it stops.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Limits {
@@ -158,23 +167,29 @@ impl Engine {
         self.results[symbol.0 as usize]
     }
 
-    /// The first configuration of a program that can read `input` from its standard input. A whole
-    /// configuration is its own start. Functions in the result are still to be computed.
+    /// The first configuration of a program. A whole configuration is its own start. Functions in
+    /// the result are still to be computed.
     pub fn start(
         &self,
         store: &mut Store,
         program: TermId,
-        input: &str,
+        input: Input,
     ) -> Result<TermId, &'static str> {
         let definition = &self.definition;
         let top = definition.initializer.map(|initializer| definition.symbol(initializer).result);
         if top == Some(definition.sort_of(store, program)) {
             let given = "a whole configuration already has its input";
-            return if input.is_empty() { Ok(program) } else { Err(given) };
+            return if input == Input::Text("") { Ok(program) } else { Err(given) };
         }
-        // Input and output stay inside the configuration, so nothing can touch the system.
-        let (input, mode) = (store.string(input), store.string("off"));
-        let values = [("PGM", program), ("STDIN", input), ("IO", mode)];
+        let (name, input) = match input {
+            // Input and output stay inside the configuration, so nothing can touch the system.
+            Input::Text(text) => ("STDIN", store.string(text)),
+            Input::Term(_) if !definition.asks_for("INPUT") => {
+                return Err("the configuration of this definition has no $INPUT");
+            }
+            Input::Term(term) => ("INPUT", term),
+        };
+        let values = [("PGM", program), (name, input), ("IO", store.string("off"))];
         definition.start(store, &values).ok_or("the definition has no configuration")
     }
 

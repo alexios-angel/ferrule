@@ -30,4 +30,4 @@ mod rows;
 mod tree;
 
 pub use compile::Refusal;
-pub use engine::{Engine, Interrupted, Limit, Limits, Reach, Run, SearchError, Stop};
+pub use engine::{Engine, Input, Interrupted, Limit, Limits, Reach, Run, SearchError, Stop};

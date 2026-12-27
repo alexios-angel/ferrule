@@ -3,7 +3,7 @@
 use crate::errors::{refusal, stop};
 use crate::language::{Language, Terms};
 use crate::term::Term;
-use ferrule_engine::{Interrupted, Reach, SearchError};
+use ferrule_engine::{Input, Interrupted, Reach, SearchError};
 use ferrule_term::{Store, TermId};
 use pyo3::exceptions::PyValueError;
 use pyo3::inspect::PyStaticExpr;
@@ -131,15 +131,25 @@ pub(crate) fn evaluate(py: Python<'_>, term: &Term, limits: Option<Limits>) -> P
     Ok(handle(language, store, value))
 }
 
-fn start(program: &Term, input: &str, store: &mut Store) -> PyResult<TermId> {
+/// What a program gets besides itself.
+pub(crate) enum Given {
+    Text(String),
+    Term(Term),
+}
+
+fn start(program: &Term, input: &Given, store: &mut Store) -> PyResult<TermId> {
     let term = program.copy_to(store);
+    let input = match input {
+        Given::Text(text) => Input::Text(text),
+        Given::Term(term) => Input::Term(term.copy_to(store)),
+    };
     program.terms.language.engine.start(store, term, input).map_err(PyValueError::new_err)
 }
 
 pub(crate) fn run(
     py: Python<'_>,
     program: &Term,
-    input: &str,
+    input: &Given,
     depth: Option<u64>,
     limits: Option<Limits>,
 ) -> PyResult<Run> {
@@ -157,7 +167,7 @@ pub(crate) fn run(
 pub(crate) fn search(
     py: Python<'_>,
     program: &Term,
-    input: &str,
+    input: &Given,
     reach: Reach,
     limits: Option<Limits>,
 ) -> PyResult<Vec<Term>> {

@@ -1,7 +1,7 @@
 //! Small functions and rules, written by hand. They show what the engine does, where it stops and
 //! what it refuses.
 
-use ferrule_engine::{Engine, Limits, Reach, Run, Stop};
+use ferrule_engine::{Engine, Input, Limits, Reach, Run, Stop};
 use ferrule_kore::Definition;
 use ferrule_term::{Store, TermId};
 use proptest::prelude::*;
@@ -390,13 +390,15 @@ fn a_run_can_start_with_a_program_or_with_a_whole_configuration() {
     let definition = engine.definition();
     let store = &mut Store::above(Arc::clone(&definition.store));
     let two = store.small_int(2);
-    let start = engine.start(store, two, "what the program can read").unwrap();
+    let start = engine.start(store, two, Input::Text("what the program can read")).unwrap();
     let run = engine.run(store, start, u64::MAX, Limits::default(), &mut || false).unwrap();
     let end = definition.print(store, run.term).to_string();
     assert_eq!((end, run.steps), (state(0), 2));
-    assert_eq!(engine.start(store, run.term, ""), Ok(run.term));
+    assert_eq!(engine.start(store, run.term, Input::Text("")), Ok(run.term));
     let refused = Err("a whole configuration already has its input");
-    assert_eq!(engine.start(store, run.term, "more"), refused);
+    assert_eq!(engine.start(store, run.term, Input::Text("more")), refused);
+    let refused = Err("the configuration of this definition has no $INPUT");
+    assert_eq!(engine.start(store, two, Input::Term(two)), refused);
 }
 
 #[test]

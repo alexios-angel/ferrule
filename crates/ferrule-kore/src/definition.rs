@@ -213,6 +213,15 @@ impl Definition {
         Some(store.app(initializer, &[map]))
     }
 
+    /// Whether the configuration, or a rule, uses the variable with this name.
+    pub fn asks_for(&self, variable: &str) -> bool {
+        let Some(sort) = self.find_sort("SortKConfigVar{}") else { return false };
+        let mut store = Store::above(Arc::clone(&self.store));
+        let before = store.len();
+        store.token(sort, &format!("${variable}"));
+        store.len() == before
+    }
+
     /// The smallest sort that a term belongs to.
     pub fn sort_of(&self, store: &Store, term: TermId) -> SortId {
         sort_of(&self.symbols, &self.values, store, term)

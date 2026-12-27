@@ -1,7 +1,7 @@
 //! K's test programs, and how to compare every end with the one that the real K has reached.
 
 use crate::common::{LIMITS, folder, read, store};
-use ferrule_engine::{Engine, Reach, SearchError, Stop};
+use ferrule_engine::{Engine, Input, Reach, SearchError, Stop};
 use ferrule_term::{Store, TermId, View};
 use std::collections::HashSet;
 
@@ -199,7 +199,7 @@ impl Program<'_> {
         let input = if input.exists() { read(&input) } else { String::new() };
         // K's `krun` always ends the input with one line feed.
         let input = input.trim_end().to_owned() + "\n";
-        let ours = self.engine.start(&mut self.store, program, &input).unwrap();
+        let ours = self.engine.start(&mut self.store, program, Input::Text(&input)).unwrap();
         let ours = self.engine.evaluate(&mut self.store, ours, LIMITS, &mut || false);
         let ours = ours.unwrap_or_else(|stop| self.fail(&stop));
         assert_eq!(self.show(ours), self.show(theirs), "{name}");

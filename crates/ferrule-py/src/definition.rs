@@ -3,7 +3,7 @@
 use crate::convert::Converter;
 use crate::errors::{mistake, refusal};
 use crate::language::{Language, Source, Terms};
-use crate::question::{Limits, Run, evaluate, run, search};
+use crate::question::{Given, Limits, Run, evaluate, run, search};
 use crate::term::Term;
 use ferrule_engine::{Engine, Reach, Refusal};
 use ferrule_front::{Compiled, compile_with};
@@ -201,34 +201,35 @@ impl Definition {
     /// Runs a program until no rule fits, or for `depth` steps.
     ///
     /// The program can also be a whole configuration, such as the last one of an earlier run.
-    /// `input` is what it can read from its standard input. What it prints stays in the
-    /// configuration, because a program can't touch the system.
-    #[pyo3(signature = (program, input = "", *, depth = None, limits = None))]
+    /// `input` is what it can read from its standard input, or data for the `$INPUT` of the
+    /// configuration. What it prints stays in the configuration, because a program can't touch the
+    /// system.
+    #[pyo3(signature = (program, input = None, *, depth = None, limits = None))]
     fn run(
         &self,
         program: &Bound<'_, PyAny>,
-        input: &str,
+        input: Option<&Bound<'_, PyAny>>,
         depth: Option<u64>,
         limits: Option<Limits>,
     ) -> PyResult<Run> {
         let term = self.convert(program, None, "program")?;
-        run(program.py(), &term, input, depth, limits)
+        run(program.py(), &term, &self.given(input)?, depth, limits)
     }
 
     /// Follows every rule that fits, and gives every configuration in which the program can end,
     /// or that is `depth` steps away. It stops when it has found `endings` of them.
-    #[pyo3(signature = (program, input = "", *, depth = None, endings = None, limits = None))]
+    #[pyo3(signature = (program, input = None, *, depth = None, endings = None, limits = None))]
     fn search(
         &self,
         program: &Bound<'_, PyAny>,
-        input: &str,
+        input: Option<&Bound<'_, PyAny>>,
         depth: Option<u64>,
         endings: Option<usize>,
         limits: Option<Limits>,
     ) -> PyResult<Vec<Term>> {
         let term = self.convert(program, None, "program")?;
         let (depth, endings) = (depth.unwrap_or(u64::MAX), endings.unwrap_or(usize::MAX));
-        search(program.py(), &term, input, Reach { depth, endings }, limits)
+        search(program.py(), &term, &self.given(input)?, Reach { depth, endings }, limits)
     }
 
     fn __getattr__(&self, name: &str) -> PyResult<Constructor> {
@@ -260,6 +261,15 @@ impl Definition {
 }
 
 impl Definition {
+    /// A str is what a program can read, and any other data is a term.
+    fn given(&self, input: Option<&Bound<'_, PyAny>>) -> PyResult<Given> {
+        let Some(input) = input else { return Ok(Given::Text(String::new())) };
+        match input.extract() {
+            Ok(text) => Ok(Given::Text(text)),
+            Err(_) => Ok(Given::Term(self.convert(input, None, "input")?)),
+        }
+    }
+
     /// `root` is what errors call the data.
     fn convert<'py>(
         &self,

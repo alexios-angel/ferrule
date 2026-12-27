@@ -1,7 +1,7 @@
 //! The `ferrule` command. It is a library because the Python package has the same command.
 
 use clap::{Args, Parser, Subcommand};
-use ferrule_engine::{Engine, Limits, Reach, SearchError, Stop};
+use ferrule_engine::{Engine, Input, Limits, Reach, SearchError, Stop};
 use ferrule_front::{Compiled, compile};
 use ferrule_kore::Definition;
 use ferrule_term::{Store, TermId};
@@ -167,7 +167,7 @@ fn prepare(program: &Program) -> Result<Ready, String> {
     let mut store = Store::above(Arc::clone(&definition.store));
     let term = read_program(&program.program, definition, syntax.as_ref(), &mut store)?;
     let input = program.input.as_deref().map_or(Ok(String::new()), read)?;
-    let start = engine.start(&mut store, term, &input)?;
+    let start = engine.start(&mut store, term, Input::Text(&input))?;
     Ok(Ready { engine, syntax, store, start, limits })
 }
 

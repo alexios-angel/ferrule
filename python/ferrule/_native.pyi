@@ -50,10 +50,6 @@ class Definition:
         Lets `pickle` and `copy` load the definition again.
         """
     def __repr__(self, /) -> str: ...
-    def evaluate(self, /, term: Any, *, limits: Limits | None = None) -> Term:
-        """
-        Computes the functions in a term.
-        """
     @staticmethod
     def from_k(path: str | PathLike[str], main: str | None = None) -> Definition:
         """
@@ -85,15 +81,16 @@ class Definition:
         """
         Reads a term from KORE text.
         """
-    def run(self, /, program: Any, input: str = "", *, depth: SupportsIndex | None = None, limits: Limits | None = None) -> Run:
+    def run(self, /, program: Any, input: Any | None = None, *, depth: SupportsIndex | None = None, limits: Limits | None = None) -> Run:
         """
         Runs a program until no rule fits, or for `depth` steps.
 
         The program can also be a whole configuration, such as the last one of an earlier run.
-        `input` is what it can read from its standard input. What it prints stays in the
-        configuration, because a program can't touch the system.
+        `input` is what it can read from its standard input, or data for the `$INPUT` of the
+        configuration. What it prints stays in the configuration, because a program can't touch the
+        system.
         """
-    def search(self, /, program: Any, input: str = "", *, depth: SupportsIndex | None = None, endings: SupportsIndex | None = None, limits: Limits | None = None) -> list[Term]:
+    def search(self, /, program: Any, input: Any | None = None, *, depth: SupportsIndex | None = None, endings: SupportsIndex | None = None, limits: Limits | None = None) -> list[Term]:
         """
         Follows every rule that fits, and gives every configuration in which the program can end,
         or that is `depth` steps away. It stops when it has found `endings` of them.
