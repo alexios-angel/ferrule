@@ -345,3 +345,10 @@ file = "crates/ferrule-check/src/access.rs"
 old = "        conditions.push(values.and(when, is_new));"
 new = "        let _ = values.and(when, is_new);"
 test = "test -p ferrule-check --test programs"
+
+[[break]]
+why = "a rule that isn't settled for some types counts as right"
+file = "crates/ferrule-check/src/rule.rs"
+old = "        Some(why) => Err(why),\n        None if fits"
+new = "        Some(_) => Ok(Verdict::Same),\n        None if fits"
+test = "test -p ferrule-check --test rules"

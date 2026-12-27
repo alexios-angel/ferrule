@@ -7,7 +7,14 @@
 // - The cell `<calls>` has a `called(…)` for each call, the first one first. What a call gives comes from
 //   the front of the cell `<answers>`.
 // - The function `parameterWidths` gives a list with the number of bits of each argument of a program.
+//   An argument can have more bits than that, and then only the lowest ones count.
+// - A language in which a function has a stack frame of its own has a function `stackFrame`. From a
+//   program and its registers it gives a list with the stack pointer at the start, and how many
+//   bytes from there on belong to the function as well. It is empty for a piece of code.
 // - The cell `<at>` says which place in the source is running.
+// - For `check_rule`, the function `ruleCases` takes the code before, the code after and the
+//   conditions, and gives a list of pairs of programs with the types that they are for. In those a hole
+//   calls a function. `ruleInput` says for an input what the holes and the variables have.
 
 requires "target.k"
 

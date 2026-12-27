@@ -1,11 +1,12 @@
 //! Loads the definitions that come with Ferrule, and asks about programs in them.
 
-use ferrule_check::{Did, Facts, Pair, Program, Verdict, equivalent};
+use ferrule_check::{Did, Facts, Pair, Program, Rule, Verdict, check_rule, equivalent};
 use ferrule_engine::{Engine, Limits};
 use ferrule_front::Compiled;
 use ferrule_kore::Definition;
 use ferrule_symbolic::{GaveUp, Options};
-use ferrule_term::{Store, TermId};
+use ferrule_term::{Store, SymbolId, TermId};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -61,6 +62,7 @@ impl Language {
     }
 
     /// Whether the second program means the same as the first one.
+    #[allow(dead_code, reason = "some tests only look at rules")]
     pub fn compare(
         &self,
         original: &str,
@@ -79,6 +81,28 @@ impl Language {
         };
         let answer = equivalent(&mut pair, &mut || false)?;
         Ok(self.seen(answer, [&pair.original.store, &pair.proposed.store], other, None))
+    }
+
+    #[allow(dead_code, reason = "some tests only look at programs")]
+    pub fn rule(&self, before: &str, after: &str, requires: &str) -> Answer {
+        let solver = solver();
+        let mut store = self.store();
+        let parts = [(before, "Code"), (after, "Code"), (requires, "Exps")];
+        let parts = parts.map(|(text, sort)| self.parse(&mut store, text, Some(sort)));
+        let symbol = self.engine.names().iter().position(|name| name == "ruleCases").unwrap();
+        let term = store.app(SymbolId(u32::try_from(symbol).unwrap()), &parts);
+        let options = options(&solver);
+        let mut rule = Rule {
+            engine: &self.engine,
+            store,
+            term,
+            options,
+            types: None,
+            values: None,
+            trusted: BTreeSet::new(),
+        };
+        let answer = check_rule(&mut rule, &mut || false)?;
+        Ok(self.seen(answer, [&rule.store; 2], self, rule.types.zip(rule.values)))
     }
 
     fn show(&self, store: &Store, term: TermId) -> String {
