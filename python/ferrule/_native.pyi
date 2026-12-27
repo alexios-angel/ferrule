@@ -4,6 +4,7 @@ The part of Ferrule that is written in Rust.
 """
 
 from collections.abc import Callable
+from ferrule._answers import Always, GaveUp, NotAlways, Summary, Values
 from ferrule._limits import Limits
 from os import PathLike
 from typing import Any, Final, SupportsIndex, final
@@ -50,6 +51,14 @@ class Definition:
         Lets `pickle` and `copy` load the definition again.
         """
     def __repr__(self, /) -> str: ...
+    def always(self, /, program: Any, condition: Any | None = None, *, limits: Limits | None = None, save_queries: str | PathLike[str] | None = None) -> Always | NotAlways | GaveUp:
+        """
+        Whether the result of a program is true, which means anything but 0, for every input for
+        which it has one.
+
+        `condition` is a place such as a varnode to look at instead of the result, if the definition
+        has a `watch` for that. `save_queries` is a folder that gets every question to Z3.
+        """
     @staticmethod
     def builtin(name: str, *, language: str | None = None, endian: str = "little", pointer_size: SupportsIndex = 8, division: str | None = None) -> Definition:
         """
@@ -109,6 +118,10 @@ class Definition:
         Follows every rule that fits, and gives every configuration in which the program can end,
         or that is `depth` steps away. It stops when it has found `endings` of them.
         """
+    def summarize(self, /, program: Any, *, limits: Limits | None = None, save_queries: str | PathLike[str] | None = None) -> Summary | GaveUp:
+        """
+        What a program works out from its arguments, registers and memory.
+        """
     def term(self, /, data: Any, *, default: Callable[[Any], object] | None = None) -> Term:
         """
         Turns Python data into a term.
@@ -121,6 +134,11 @@ class Definition:
     def token(self, /, sort: str, text: str) -> Term:
         """
         Makes a word of the language, for a place where a str could be more than one thing.
+        """
+    def values(self, /, program: Any, target: Any | None = None, *, at_most: SupportsIndex = 64, limits: Limits | None = None, save_queries: str | PathLike[str] | None = None) -> Values | GaveUp:
+        """
+        Every value that the result of a program can have, or that `target` can, such as the target
+        of a jump. Gives up if there are more than `at_most`.
         """
 
 @final

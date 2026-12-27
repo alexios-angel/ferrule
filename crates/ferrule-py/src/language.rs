@@ -1,5 +1,6 @@
 //! What every handle of one definition shares.
 
+use crate::answers::Answers;
 use crate::places::Places;
 use ferrule_engine::Engine;
 use ferrule_front::Compiled;
@@ -78,6 +79,7 @@ pub(crate) struct Language {
     names: HashMap<String, SymbolId>,
     /// The sorts that Python data gets.
     pub(crate) places: Places,
+    pub(crate) answers: Mutex<Answers>,
 }
 
 /// The definitions in use. The same text gives the same definition, so terms that were made in two
@@ -103,8 +105,8 @@ impl Language {
         let symbols = (0..).map(SymbolId).zip(&engine.definition().symbols);
         let names = symbols.map(|(id, symbol)| (readable(&symbol.name), id)).collect();
         let places = Places::new(engine.definition());
-        let language =
-            Arc::new(Language { engine, source, syntax: syntax.map(Mutex::new), names, places });
+        let (syntax, answers) = (syntax.map(Mutex::new), Mutex::default());
+        let language = Arc::new(Language { engine, source, syntax, names, places, answers });
         known.push(Arc::downgrade(&language));
         Ok(language)
     }

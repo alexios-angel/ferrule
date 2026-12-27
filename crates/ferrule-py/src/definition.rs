@@ -1,5 +1,6 @@
 //! Definitions and their constructors.
 
+use crate::answers::{AlwaysAnswer, Question, Settings, SummaryAnswer, ValuesAnswer, ask};
 use crate::builtin::{self, Target};
 use crate::convert::Converter;
 use crate::errors::{mistake, refusal};
@@ -255,6 +256,50 @@ impl Definition {
         search(program.py(), &term, &self.given(input)?, Reach { depth, endings }, limits)
     }
 
+    /// Whether the result of a program is true, which means anything but 0, for every input for
+    /// which it has one.
+    ///
+    /// `condition` is a place such as a varnode to look at instead of the result, if the definition
+    /// has a `watch` for that. `save_queries` is a folder that gets every question to Z3.
+    #[pyo3(signature = (program, condition = None, *, limits = None, save_queries = None))]
+    fn always<'py>(
+        &self,
+        program: &Bound<'py, PyAny>,
+        condition: Option<&Bound<'py, PyAny>>,
+        limits: Option<Limits>,
+        save_queries: Option<PathBuf>,
+    ) -> PyResult<AlwaysAnswer<'py>> {
+        let settings = Settings { limits, save_queries };
+        self.ask(program, condition, Question::Always, &settings).map(AlwaysAnswer)
+    }
+
+    /// Every value that the result of a program can have, or that `target` can, such as the target
+    /// of a jump. Gives up if there are more than `at_most`.
+    #[pyo3(signature = (program, target = None, *, at_most = 64, limits = None, save_queries = None))]
+    fn values<'py>(
+        &self,
+        program: &Bound<'py, PyAny>,
+        target: Option<&Bound<'py, PyAny>>,
+        at_most: usize,
+        limits: Option<Limits>,
+        save_queries: Option<PathBuf>,
+    ) -> PyResult<ValuesAnswer<'py>> {
+        let settings = Settings { limits, save_queries };
+        self.ask(program, target, Question::Values(at_most), &settings).map(ValuesAnswer)
+    }
+
+    /// What a program works out from its arguments, registers and memory.
+    #[pyo3(signature = (program, *, limits = None, save_queries = None))]
+    fn summarize<'py>(
+        &self,
+        program: &Bound<'py, PyAny>,
+        limits: Option<Limits>,
+        save_queries: Option<PathBuf>,
+    ) -> PyResult<SummaryAnswer<'py>> {
+        let settings = Settings { limits, save_queries };
+        self.ask(program, None, Question::Summarize, &settings).map(SummaryAnswer)
+    }
+
     fn __getattr__(&self, name: &str) -> PyResult<Constructor> {
         let symbol = self.0.find(name).map_err(PyAttributeError::new_err)?;
         Ok(Constructor { language: Arc::clone(&self.0), symbol })
@@ -284,6 +329,24 @@ impl Definition {
 }
 
 impl Definition {
+    /// Asks about a program, or about one place in it.
+    fn ask<'py>(
+        &self,
+        program: &Bound<'py, PyAny>,
+        place: Option<&Bound<'py, PyAny>>,
+        question: Question,
+        settings: &Settings,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = program.py();
+        let term = match place {
+            None => self.convert(program, None, "program")?,
+            Some(place) => {
+                self.convert(("watch", program, place).into_pyobject(py)?.as_any(), None, "data")?
+            }
+        };
+        ask(py, &term, question, settings)
+    }
+
     /// A str is what a program can read, and any other data is a term.
     fn given(&self, input: Option<&Bound<'_, PyAny>>) -> PyResult<Given> {
         let Some(input) = input else { return Ok(Given::Text(String::new())) };

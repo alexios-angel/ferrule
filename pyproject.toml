@@ -6,7 +6,8 @@ readme = "README.md"
 license = "Apache-2.0 WITH LLVM-exception"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = []
+# It has the program for Linux, macOS and Windows.
+dependencies = ["z3-solver>=5.5"]
 # It is the version in Cargo.toml.
 dynamic = ["version"]
 

@@ -19,7 +19,7 @@ const PATIENCE: Duration = Duration::from_millis(50);
 const LITTER: usize = 1 << 20;
 
 /// `ferrule.Limits`.
-pub(crate) struct Limits(ferrule_engine::Limits);
+pub(crate) struct Limits(pub(crate) ferrule_engine::Limits);
 
 impl<'a, 'py> FromPyObject<'a, 'py> for Limits {
     type Error = PyErr;
@@ -64,19 +64,19 @@ impl Run {
 }
 
 /// Looks for Ctrl-C while a question is worked on.
-struct Signals {
+pub(crate) struct Signals {
     next: Instant,
     /// What the handler of a signal has raised, such as `KeyboardInterrupt`.
-    raised: Option<PyErr>,
+    pub(crate) raised: Option<PyErr>,
 }
 
 impl Signals {
-    fn new() -> Signals {
+    pub(crate) fn new() -> Signals {
         Signals { next: Instant::now() + PATIENCE, raised: None }
     }
 
     /// Whether the question has to stop.
-    fn stop(&mut self) -> bool {
+    pub(crate) fn stop(&mut self) -> bool {
         if Instant::now() < self.next {
             return false;
         }

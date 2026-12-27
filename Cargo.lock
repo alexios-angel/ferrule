@@ -405,6 +405,7 @@ dependencies = [
  "ferrule-engine",
  "ferrule-front",
  "ferrule-kore",
+ "ferrule-symbolic",
  "ferrule-term",
  "num-bigint",
  "pyo3",

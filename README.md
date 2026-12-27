@@ -7,9 +7,9 @@ Rust, with Python bindings.
 The name is *ferrum* (iron, for Rust) + *rule*.
 
 **What works today:** reading `.k` files, or what K has compiled, and running programs with them, from
-Python or from the command line. Two definitions come with Ferrule: Ghidra's p-code, and a syntax tree
-for C, C++, Rust, Java and JavaScript. Unknown inputs, and proofs that two programs mean the same, are
-not there yet.
+Python or from the command line, and asking what a program without loops does for every input. Two
+definitions come with Ferrule: Ghidra's p-code, and a syntax tree for C, C++, Rust, Java and
+JavaScript. Proofs that two programs mean the same are not there yet.
 
 ## Use it from a decompiler
 
@@ -105,6 +105,68 @@ except LimitError as error:
 with `match`, compared, hashed and pickled. `search` follows every rule that fits, not only the first
 one. Long calls let other Python threads go on.
 
+### Ask about every input
+
+These questions help with code that was made hard to read. Nothing is known about the arguments,
+registers and memory, and each answer holds for all of them.
+
+```python
+from ferrule import Always, GaveUp, NotAlways, Summary, Values
+
+# Can this condition ever be false?
+opaque = tree.parse("uint32 f(uint32 a, uint32 b) { return (a * (a + 1) & 1) == 0 || b == 7; }")
+print(tree.always(opaque))
+
+RAX, INDEX, TARGET = ("register", 0, 8), ("unique", 0, 8), ("unique", 8, 8)
+jump = [
+    ("INT_AND", INDEX, RAX, ("const", 3, 8)),
+    ("INT_MULT", INDEX, INDEX, ("const", 16, 8)),
+    ("INT_ADD", TARGET, INDEX, ("const", 0x1000, 8)),
+    ("BRANCHIND", TARGET),
+]
+block = ("block", 0, {0: ("instruction", jump, 4)})
+# Which values can this jump target take?
+match pcode.values(block, TARGET, limits=Limits(seconds=2)):
+    case Values(inputs):
+        print([hex(value) for value in inputs])
+    case GaveUp(reason):
+        print(reason)
+
+# What does this block work out?
+swap = [("INT_XOR", to, EAX, ESI) for to in (EAX, ESI, EAX)]
+summary = pcode.summarize(("block", 0, {0: ("instruction", swap, 4)}))
+if isinstance(summary, Summary):
+    print(summary.cases[0].writes)
+
+# What does this function give for this input?
+answer = tree.always(tree.parse("uint32 f(uint32 a) { return a != 77; }"))
+if isinstance(answer, NotAlways):
+    print(answer.input.args[0])
+```
+
+This prints:
+
+```text
+Always()
+['0x1000', '0x1010', '0x1020', '0x1030']
+{'register[0, 4]': 'register[48, 4]', 'register[48, 4]': 'register[0, 4]'}
+ListItem(77p32)
+```
+
+- An answer is never true or false by itself: `if answer:` raises an error, so that nobody takes
+  "gave up" for a yes. A limit, or a "don't know" from Z3, always gives `GaveUp` with the reason.
+- An input that is reported was tried: the program was run on it.
+- An input for which the program is undefined doesn't count, such as one that overflows in C.
+- Where two addresses may or may not be the same, both are followed. Too many such cases give
+  `GaveUp`, and so does a loop whose end depends on an unknown value.
+- A block or function that calls something gives `GaveUp` for now.
+- `save_queries="folder"` keeps every question to Z3 as a file, to check it with another solver.
+
+Z3 comes with the package. `FERRULE_Z3` names another one. If your definition has rules with
+`[simplification]`, Ferrule proves each one that an answer used. With `[simplification, trusted]` it
+takes your word, and `answer.trusted` lists the rule by file and line. K's attributes `smtlib` and
+`smt-hook` are read but have no effect, because Ferrule translates its own operations.
+
 On the command line:
 
 ```sh
@@ -122,6 +184,8 @@ Each uses only those above it.
 | `ferrule-kore` | reads and prints KORE, the text that K compiles to |
 | `ferrule-front` | reads `.k` files and programs, and turns them into the same definition as KORE |
 | `ferrule-engine` | compiles rules to decision trees and runs them |
+| `ferrule-smt` | talks to Z3 |
+| `ferrule-symbolic` | runs programs with unknown inputs, and answers questions about them |
 | `ferrule-cli` | the `ferrule` command |
 | `ferrule-py` | the Python package |
 
@@ -140,7 +204,8 @@ None of them knows anything about p-code or C. Those are in `definitions`:
 The files in `crates/ferrule-builtins/src` hold one table for each kind of value. Add a line with the
 name of the hook, how many arguments it takes and what it does, and a case to `crates/ferrule-builtins/tests/operations.rs`.
 An operation without a value says `Problem::Undefined`. One that is only too large to compute says
-`Problem::TooLarge`: these two must never be mixed up.
+`Problem::TooLarge`: these two must never be mixed up. For an unknown argument the program can't go on,
+unless `crates/ferrule-symbolic/src/hooks.rs` has a line for the operation as well.
 
 ## Add a rule attribute
 
