@@ -182,6 +182,14 @@ pub(crate) enum Instruction {
     Return,
     /// The next configuration is on the stack.
     Step,
+    /// The next configuration is on the stack, and there may be others.
+    Found {
+        then: Pc,
+    },
+    /// Stops if a rule with a smaller priority was found, because this one comes after it.
+    Priority {
+        priority: u32,
+    },
     /// No rule fits the configuration.
     Finished,
     /// No rule fits this call.

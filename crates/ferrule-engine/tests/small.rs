@@ -1,7 +1,7 @@
 //! Small functions and rules, written by hand. They show what the engine does, where it stops and
 //! what it refuses.
 
-use ferrule_engine::{Engine, Limits, Run, Stop};
+use ferrule_engine::{Engine, Limits, Reach, Run, Stop};
 use ferrule_kore::Definition;
 use ferrule_term::{Store, TermId};
 use std::sync::Arc;
@@ -18,6 +18,7 @@ const SIGNATURE: &str = r#"
   symbol inj{From, To}(From) : To [sortInjection{}()]
   symbol state{}(SortInt{}) : SortState{} [constructor{}()]
   symbol start{}(SortMap{}) : SortState{} [function{}()]
+  symbol coin{}() : SortState{} [constructor{}()]
   symbol sum{}(SortInt{}) : SortInt{} [function{}()]
   symbol down{}(SortInt{}) : SortInt{} [function{}()]
   symbol grow{}(SortList{}) : SortList{} [function{}()]
@@ -77,13 +78,13 @@ fn equation(
     )
 }
 
-/// `LEFT => RIGHT requires CONDITION` for whole states.
-fn rewrite(left: &str, right: &str, condition: &str) -> String {
+/// `LEFT => RIGHT requires CONDITION` for whole states, perhaps with a priority.
+fn rewrite(left: &str, right: &str, condition: &str, attributes: &str) -> String {
     let sort = "SortState{}";
     format!(
         "axiom{{}} \\rewrites{{{sort}}}(\\and{{{sort}}}({left}, \
            \\equals{{SortBool{{}}, {sort}}}({condition}, \\dv{{SortBool{{}}}}(\"true\"))), \
-         \\and{{{sort}}}({right}, \\top{{{sort}}}())) []\n"
+         \\and{{{sort}}}({right}, \\top{{{sort}}}())) [{attributes}]\n"
     )
 }
 
@@ -103,7 +104,10 @@ fn rules() -> String {
         equation(LISTS, "swap", ENDS, SWAPPED, ALWAYS),
         equation(("SortMap{}", "SortInt{}"), "total", "empty{}()", ZERO, ALWAYS),
         equation(("SortMap{}", "SortInt{}"), "total", ENTRY, SUM, ALWAYS),
-        rewrite(&format!("state{{}}({N})"), &format!("state{{}}({LESS})"), POSITIVE),
+        rewrite(&format!("state{{}}({N})"), &format!("state{{}}({LESS})"), POSITIVE, ""),
+        rewrite("coin{}()", &state(-1), ALWAYS, ""),
+        rewrite("coin{}()", &state(-2), ALWAYS, ""),
+        rewrite("coin{}()", &state(-3), ALWAYS, r#"priority{}("60")"#),
     ]
     .concat()
 }
@@ -300,6 +304,27 @@ fn a_run_can_start_with_a_program_or_with_a_whole_configuration() {
     assert_eq!(engine.start(store, run.term, "more"), refused);
 }
 
+#[test]
+fn a_search_finds_every_end_that_a_rule_of_the_best_priority_leads_to() {
+    let engine = engine();
+    let definition = engine.definition();
+    let store = &mut Store::above(Arc::clone(&definition.store));
+    let mut search = |from: &str, depth, endings| {
+        let from = definition.parse_term(store, "from", from).unwrap();
+        let reach = Reach { depth, endings };
+        let ends = engine.search(store, from, reach, Limits::default(), &mut || false).unwrap();
+        let mut ends: Vec<String> =
+            ends.into_iter().map(|end| definition.print(store, end).to_string()).collect();
+        ends.sort();
+        ends
+    };
+    assert_eq!(search("coin{}()", u64::MAX, usize::MAX), [state(-1), state(-2)]);
+    assert_eq!(search("coin{}()", 0, usize::MAX), ["coin{}()"]);
+    assert_eq!(search("coin{}()", u64::MAX, 1).len(), 1);
+    assert_eq!(search(&state(5), u64::MAX, usize::MAX), [state(0)]);
+    assert_eq!(search(&state(5), 2, usize::MAX), [state(3)]);
+}
+
 /// The refusal of a definition that has another rule, on line 3.
 fn refusal(rule: &str) -> String {
     match Engine::new(definition(rule)) {
@@ -325,7 +350,7 @@ fn a_rule_that_cannot_be_compiled_is_refused() {
             list("both{}(VarA:SortList{}, grow{}(none{}()))"),
             "this can't be in the pattern of a collection",
         ),
-        (rewrite(ZERO, ZERO, ALWAYS), "a rewrite rule has to be about the whole configuration"),
+        (rewrite(ZERO, ZERO, ALWAYS, ""), "a rewrite rule has to be about the whole configuration"),
     ];
     for (rule, message) in cases {
         assert_eq!(refusal(&rule), format!("small.kore:3: {message}"));

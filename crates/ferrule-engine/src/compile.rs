@@ -59,8 +59,8 @@ pub(crate) struct Compiler<'d> {
 }
 
 impl<'d> Compiler<'d> {
-    /// Compiles every function, and the rewrite rules.
-    pub(crate) fn compile(definition: &'d Definition) -> Result<Code, Refusal> {
+    /// Compiles every function, and the rewrite rules for one way of using them.
+    pub(crate) fn compile(definition: &'d Definition, goal: Goal) -> Result<Code, Refusal> {
         let mut equations: BTreeMap<SymbolId, Vec<&Rule>> = BTreeMap::new();
         let mut rewrites = Vec::new();
         for rule in &definition.rules {
@@ -89,7 +89,7 @@ impl<'d> Compiler<'d> {
                 compiler.code.functions.push(function);
             }
         }
-        compiler.code.step = compiler.steps(rewrites)?;
+        compiler.code.step = compiler.steps(rewrites, goal)?;
         Ok(compiler.code)
     }
 
@@ -103,7 +103,7 @@ impl<'d> Compiler<'d> {
         Tree::compile(self, rules, Goal::Function, &declared.args, none_fits)
     }
 
-    fn steps(&mut self, rules: Vec<&'d Rule>) -> Result<Function, Refusal> {
+    fn steps(&mut self, rules: Vec<&'d Rule>, goal: Goal) -> Result<Function, Refusal> {
         let definition = self.definition;
         let sort_of = |rule: &Rule| definition.sort_of(&definition.store, rule.left);
         let sort = match definition.initializer {
@@ -114,7 +114,7 @@ impl<'d> Compiler<'d> {
             let message = "a rewrite rule has to be about the whole configuration".to_owned();
             return Err(Refusal { origin: rule.origin.clone(), message });
         }
-        Tree::compile(self, rules, Goal::Step, &[sort], Instruction::Finished)
+        Tree::compile(self, rules, goal, &[sort], Instruction::Finished)
     }
 
     /// The place of the next instruction.

@@ -21,6 +21,8 @@ pub(crate) enum Goal {
     Function,
     /// The rewrite rules: the first one that fits makes the step.
     Step,
+    /// The rewrite rules: every one that fits makes a step, among those with the same priority.
+    AllSteps,
 }
 
 pub(crate) struct Tree<'c, 'd> {
@@ -372,20 +374,24 @@ impl<'c, 'd> Tree<'c, 'd> {
     fn fits(&mut self, rows: &Rows, fail: Pc) -> Result<Pc, Refusal> {
         let row = &rows[0];
         let rule = self.rule(row);
+        let all = self.goal == Goal::AllSteps;
         let conditions = self.rules.rules[row.rule].conditions.clone();
         let conditional = !conditions.is_empty();
-        let rest = if conditional { self.rows(rows[1..].to_vec(), fail)? } else { fail };
+        let rest = if all || conditional { self.rows(rows[1..].to_vec(), fail)? } else { fail };
         let key = (row.rule, row.found.clone());
         let known = self.right_sides.get(&key).copied();
-        if let Some(to) = known.filter(|_| !conditional) {
+        if let Some(to) = known.filter(|_| !all && !conditional) {
             return Ok(to);
         }
         let start = self.compiler.position();
+        if all {
+            self.compiler.emit(Instruction::Priority { priority: rule.priority });
+        }
         for condition in conditions {
             self.expression(row, condition)?;
             self.compiler.emit(Instruction::JumpUnless { otherwise: rest });
         }
-        if let Some(to) = known {
+        if let Some(to) = known.filter(|_| !all) {
             self.compiler.emit(Instruction::Jump { to });
             return Ok(start);
         }
@@ -394,6 +400,7 @@ impl<'c, 'd> Tree<'c, 'd> {
         self.compiler.emit(match self.goal {
             Goal::Function => Instruction::Return,
             Goal::Step => Instruction::Step,
+            Goal::AllSteps => Instruction::Found { then: rest },
         });
         self.compiler.mark_tail_calls(right);
         self.right_sides.insert(key, right);

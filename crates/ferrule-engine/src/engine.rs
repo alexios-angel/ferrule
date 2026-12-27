@@ -4,16 +4,20 @@ use crate::code::{Code, Instruction};
 use crate::compile::{Compiler, Refusal, name};
 use crate::expression::{Expression, Finished};
 use crate::machine::{End, Machine};
+use crate::tree::Goal;
 use ferrule_kore::{Definition, SortKind};
 use ferrule_term::{SortId, Store, SymbolId, TermId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Display, Formatter};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// A definition whose rules are compiled. It never changes, so threads can share it.
 pub struct Engine {
     definition: Definition,
     code: Code,
+    /// The rewrite rules once more, so that all of them are tried. Only a search needs that.
+    search: OnceLock<Result<Code, Refusal>>,
     names: Vec<String>,
     /// For each symbol, the sort of its result, and the width if that is a machine integer.
     results: Vec<(SortId, u32)>,
@@ -108,13 +112,29 @@ pub struct Run {
     pub finished: bool,
 }
 
+/// How far to go.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Reach {
+    /// The most rewrite rules to apply one after the other.
+    pub depth: u64,
+    /// The most endings to look for.
+    pub endings: usize,
+}
+
+impl Default for Reach {
+    /// To every end.
+    fn default() -> Reach {
+        Reach { depth: u64::MAX, endings: usize::MAX }
+    }
+}
+
 /// Answers whether the caller wants to stop. It is asked often, but not for every step.
 pub type Interrupted<'a> = &'a mut dyn FnMut() -> bool;
 
 impl Engine {
     /// Compiles the rules of a definition.
     pub fn new(definition: Definition) -> Result<Engine, Refusal> {
-        let code = Compiler::compile(&definition)?;
+        let code = Compiler::compile(&definition, Goal::Step)?;
         let symbols = 0..u32::try_from(definition.symbols.len()).expect("they have numbers");
         let names = symbols.map(|symbol| name(&definition, SymbolId(symbol))).collect();
         let result = |symbol: &ferrule_kore::Symbol| match definition.sort(symbol.result).kind {
@@ -122,7 +142,7 @@ impl Engine {
             _ => (symbol.result, 0),
         };
         let results = definition.symbols.iter().map(result).collect();
-        Ok(Engine { definition, code, names, results })
+        Ok(Engine { definition, code, search: OnceLock::new(), names, results })
     }
 
     /// The definition that this runs.
@@ -202,9 +222,72 @@ impl Engine {
             return Ok(Run { term, steps: 0, finished: false });
         }
         machine.most_depth = depth;
-        let End::Configuration { term, finished } = machine.rewrite(term)? else {
-            unreachable!("a step ends with a configuration")
+        let end = machine.rewrite(term)?;
+        let End::Configuration { term, finished } = end else {
+            unreachable!("only a search ends in another way")
         };
         Ok(Run { term, steps: machine.depth, finished })
+    }
+
+    /// Follows every rule that fits, and gives every configuration in which that ends, or that is
+    /// `reach.depth` steps away.
+    // ponytail: a search never throws terms away, so its memory limit ends a very long one; clean
+    // up between two configurations if that gets in the way.
+    pub fn search(
+        &self,
+        store: &mut Store,
+        configuration: TermId,
+        reach: Reach,
+        limits: Limits,
+        interrupted: Interrupted,
+    ) -> Result<Vec<TermId>, SearchError> {
+        let start = self.evaluate(store, configuration, limits, interrupted)?;
+        let compile = || Compiler::compile(&self.definition, Goal::AllSteps);
+        let code = self.search.get_or_init(compile).as_ref().map_err(Refusal::clone)?;
+        let mut machine = Machine::new(self, code, store, limits, interrupted);
+        machine.keep_everything();
+        let mut seen = HashSet::from([start]);
+        let (mut level, mut ends) = (vec![start], Vec::new());
+        for _ in 0..reach.depth {
+            let mut next = Vec::new();
+            for configuration in std::mem::take(&mut level) {
+                match machine.rewrite(configuration)? {
+                    End::Found(found) => {
+                        next.extend(found.into_iter().filter(|&it| seen.insert(it)))
+                    }
+                    _ => ends.push(configuration),
+                }
+                if ends.len() >= reach.endings {
+                    return Ok(ends);
+                }
+            }
+            level = next;
+            if level.is_empty() {
+                break;
+            }
+        }
+        ends.extend(level);
+        Ok(ends)
+    }
+}
+
+/// Why a search has no answer.
+#[derive(Clone, Debug)]
+pub enum SearchError {
+    /// It stopped on the way.
+    Stop(Stop),
+    /// The rules can't be compiled for a search.
+    Refusal(Refusal),
+}
+
+impl From<Stop> for SearchError {
+    fn from(stop: Stop) -> SearchError {
+        SearchError::Stop(stop)
+    }
+}
+
+impl From<Refusal> for SearchError {
+    fn from(refusal: Refusal) -> SearchError {
+        SearchError::Refusal(refusal)
     }
 }

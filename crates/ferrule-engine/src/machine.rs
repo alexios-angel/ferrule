@@ -25,6 +25,10 @@ pub(crate) struct Machine<'a> {
     choices: Vec<Choice>,
     /// The entries that the choices still have to try, keys and values in turn, last one first.
     entries: Vec<TermId>,
+    /// The configurations that a search has found from the current one.
+    found: Vec<TermId>,
+    /// The priority of the rules that found them.
+    found_priority: u32,
     /// How many rewrite rules were applied, and how many may be.
     pub(crate) depth: u64,
     pub(crate) most_depth: u64,
@@ -62,6 +66,8 @@ pub(crate) enum End {
     Value(TermId),
     /// In a configuration that no rule fits, or at the depth that was asked for.
     Configuration { term: TermId, finished: bool },
+    /// After trying every rule on one configuration.
+    Found(Vec<TermId>),
 }
 
 impl<'a> Machine<'a> {
@@ -81,6 +87,8 @@ impl<'a> Machine<'a> {
             frames: Vec::new(),
             choices: Vec::new(),
             entries: Vec::new(),
+            found: Vec::new(),
+            found_priority: 0,
             depth: 0,
             most_depth: u64::MAX,
             applied: 0,
@@ -90,6 +98,11 @@ impl<'a> Machine<'a> {
             next_check: ROUND.min(limits.steps.saturating_add(1)),
             collect_at: LEAST_GARBAGE.min(limits.memory / 2),
         }
+    }
+
+    /// Never throws a term away, because the caller holds on to some.
+    pub(crate) fn keep_everything(&mut self) {
+        self.collect_at = usize::MAX;
     }
 
     /// Computes a term that was compiled to `code`, with its finished parts in `registers`.
@@ -236,7 +249,22 @@ impl<'a> Machine<'a> {
                     self.start_step(term)?;
                     pc = self.code.step.start;
                 }
+                Instruction::Found { then } => {
+                    let term = self.pop();
+                    self.found.push(term);
+                    pc = then;
+                }
+                Instruction::Priority { priority } => {
+                    if !self.found.is_empty() && self.found_priority < priority {
+                        return Ok(End::Found(std::mem::take(&mut self.found)));
+                    }
+                    self.found_priority = priority;
+                }
                 Instruction::Finished => {
+                    let found = std::mem::take(&mut self.found);
+                    if !found.is_empty() {
+                        return Ok(End::Found(found));
+                    }
                     return Ok(End::Configuration { term: self.get(0), finished: true });
                 }
             }
@@ -616,9 +644,11 @@ impl<'a> Machine<'a> {
         if self.store.bytes_used() < self.collect_at {
             return Ok(());
         }
-        let entries = self.stack.len();
+        let (entries, found) = (self.stack.len(), self.stack.len() + self.entries.len());
         self.stack.append(&mut self.entries);
+        self.stack.append(&mut self.found);
         self.store.collect(&mut self.stack);
+        self.found = self.stack.split_off(found);
         self.entries = self.stack.split_off(entries);
         // While it is cleaned up, there are two copies of what is needed. So a store may only fill
         // half of the memory, and it has to have some room left afterwards.
