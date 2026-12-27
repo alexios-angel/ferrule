@@ -17,8 +17,13 @@ num-bigint.workspace = true
 stacker.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 ferrule-front.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "questions"
+harness = false
 
 [lints]
 workspace = true

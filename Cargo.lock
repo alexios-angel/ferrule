@@ -422,6 +422,7 @@ dependencies = [
 name = "ferrule-symbolic"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "ferrule-builtins",
  "ferrule-engine",
  "ferrule-front",
