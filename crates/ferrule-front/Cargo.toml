@@ -1,0 +1,22 @@
+[package]
+name = "ferrule-front"
+description = "Reads K's .k files and compiles them to KORE"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferrule-kore.workspace = true
+regex-automata.workspace = true
+stacker.workspace = true
+
+[dev-dependencies]
+num-bigint.workspace = true
+ferrule-engine.workspace = true
+ferrule-term.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true
