@@ -38,6 +38,13 @@ tutorial has them inside Markdown files. Here they are plain `.k` files, with K'
 licence in [LICENSE](LICENSE). The numbers in `matrix.simple.in` have one space between them, because
 K can't read two in a row when its input is given at once.
 
+## Comparing the speed
+
+    ./speed.py FOLDER
+
+This runs `sum.imp`, `loop.simple` and `loop.kool` with a large number, in K's own compiled code and
+in Ferrule. What K compiles stays in `FOLDER`. The first run takes several minutes for that.
+
 ## Recording again
 
     podman pull docker.io/runtimeverificationinc/kframework-k:ubuntu-noble-7.1.337
