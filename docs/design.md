@@ -151,6 +151,7 @@ needs it.
 | `ferrule-smt` | SMT-LIB text and the Z3 process | builtins | 3 |
 | `ferrule-symbolic` | unknown inputs, merging, normal forms, the deobfuscation questions | engine, smt | 3 |
 | `ferrule-check` | equivalence, rewrite rules, loops | symbolic | 4 |
+| `ferrule-prove` | all-path claims with loop invariants | engine, smt | 5 |
 | `ferrule-cli` | the `ferrule` command | all | 1 |
 | `ferrule-py` | the Python package, with the same command in it | all | 1 |
 
