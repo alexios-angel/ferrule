@@ -6,9 +6,10 @@ use ferrule_term::View;
 use num_bigint::{BigInt, Sign};
 
 pub(crate) const TABLE: &[Builtin] = &[
-    Builtin { hook: "BYTES.empty", run: |call| Ok(call.store.bytes(&[])) },
+    Builtin { hook: "BYTES.empty", args: 0, run: |call| Ok(call.store.bytes(&[])) },
     Builtin {
         hook: "BYTES.concat",
+        args: 2,
         run: |call| {
             edit(call, |call, bytes| {
                 bytes.extend(call.bytes(1)?);
@@ -18,6 +19,7 @@ pub(crate) const TABLE: &[Builtin] = &[
     },
     Builtin {
         hook: "BYTES.reverse",
+        args: 1,
         run: |call| {
             edit(call, |_, bytes| {
                 bytes.reverse();
@@ -25,26 +27,30 @@ pub(crate) const TABLE: &[Builtin] = &[
             })
         },
     },
-    Builtin { hook: "BYTES.length", run: |call| call.count(call.bytes(0)?.len()) },
-    Builtin { hook: "BYTES.lengthMInt", run: |call| call.count_bits(call.bytes(0)?.len()) },
-    Builtin { hook: "BYTES.get", run: get },
-    Builtin { hook: "BYTES.getMInt", run: get },
-    Builtin { hook: "BYTES.update", run: update },
-    Builtin { hook: "BYTES.updateMInt", run: update },
-    Builtin { hook: "BYTES.substr", run: substring },
-    Builtin { hook: "BYTES.substrMInt", run: substring },
-    Builtin { hook: "BYTES.replaceAt", run: replace },
-    Builtin { hook: "BYTES.replaceAtMInt", run: replace },
-    Builtin { hook: "BYTES.memset", run: fill },
-    Builtin { hook: "BYTES.padLeft", run: |call| pad(call, true) },
-    Builtin { hook: "BYTES.padLeftMInt", run: |call| pad(call, true) },
-    Builtin { hook: "BYTES.padRight", run: |call| pad(call, false) },
-    Builtin { hook: "BYTES.padRightMInt", run: |call| pad(call, false) },
-    Builtin { hook: "BYTES.bytes2string", run: to_string },
-    Builtin { hook: "BYTES.string2bytes", run: from_string },
-    Builtin { hook: "BYTES.bytes2hex", run: to_hex },
-    Builtin { hook: "BYTES.bytes2int", run: to_int },
-    Builtin { hook: "BYTES.int2bytes", run: from_int },
+    Builtin { hook: "BYTES.length", args: 1, run: |call| call.count(call.bytes(0)?.len()) },
+    Builtin {
+        hook: "BYTES.lengthMInt",
+        args: 1,
+        run: |call| call.count_bits(call.bytes(0)?.len()),
+    },
+    Builtin { hook: "BYTES.get", args: 2, run: get },
+    Builtin { hook: "BYTES.getMInt", args: 2, run: get },
+    Builtin { hook: "BYTES.update", args: 3, run: update },
+    Builtin { hook: "BYTES.updateMInt", args: 3, run: update },
+    Builtin { hook: "BYTES.substr", args: 3, run: substring },
+    Builtin { hook: "BYTES.substrMInt", args: 3, run: substring },
+    Builtin { hook: "BYTES.replaceAt", args: 3, run: replace },
+    Builtin { hook: "BYTES.replaceAtMInt", args: 3, run: replace },
+    Builtin { hook: "BYTES.memset", args: 4, run: fill },
+    Builtin { hook: "BYTES.padLeft", args: 3, run: |call| pad(call, true) },
+    Builtin { hook: "BYTES.padLeftMInt", args: 3, run: |call| pad(call, true) },
+    Builtin { hook: "BYTES.padRight", args: 3, run: |call| pad(call, false) },
+    Builtin { hook: "BYTES.padRightMInt", args: 3, run: |call| pad(call, false) },
+    Builtin { hook: "BYTES.bytes2string", args: 1, run: to_string },
+    Builtin { hook: "BYTES.string2bytes", args: 1, run: from_string },
+    Builtin { hook: "BYTES.bytes2hex", args: 1, run: to_hex },
+    Builtin { hook: "BYTES.bytes2int", args: 3, run: to_int },
+    Builtin { hook: "BYTES.int2bytes", args: 3, run: from_int },
 ];
 
 /// Changes a copy of the first argument.

@@ -74,7 +74,7 @@ Each uses only those above it.
 ## Add a built-in operation
 
 The files in `crates/ferrule-builtins/src` hold one table for each kind of value. Add a line with the
-name of the hook and what it does, and a case to `crates/ferrule-builtins/tests/operations.rs`.
+name of the hook, how many arguments it takes and what it does, and a case to `crates/ferrule-builtins/tests/operations.rs`.
 An operation without a value says `Problem::Undefined`. One that is only too large to compute says
 `Problem::TooLarge`: these two must never be mixed up.
 

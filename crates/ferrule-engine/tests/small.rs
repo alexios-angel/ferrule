@@ -257,6 +257,24 @@ fn an_operation_that_is_missing_only_matters_when_it_is_reached() {
     assert!(choice("false").unwrap_err().starts_with("random isn't supported"));
 }
 
+/// The names of operations are only text in a definition, and may be on anything.
+#[test]
+fn an_operation_with_another_form_is_not_the_one_of_that_name() {
+    // A subtraction takes two numbers, and this definition has no text.
+    let more = r#"
+      hooked-symbol half{}(SortInt{}) : SortInt{} [function{}(), hook{}("INT.sub")]
+      hooked-symbol digits{}(SortInt{}) : SortInt{} [function{}(), hook{}("STRING.int2string")]
+    "#;
+    let engine = Engine::new(definition(more)).unwrap();
+    for name in ["half", "digits"] {
+        let question = format!("{name}{{}}({ZERO})");
+        let answer = ask(&engine, &question, Limits::default(), |engine, store, term, limits| {
+            engine.evaluate(store, term, limits, &mut || false)
+        });
+        assert!(answer.unwrap_err().starts_with(&format!("{name} isn't supported")));
+    }
+}
+
 #[test]
 fn a_limit_on_steps_is_exact() {
     // One rule for each number, and one for 0.

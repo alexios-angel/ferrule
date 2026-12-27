@@ -21,6 +21,8 @@ pub use call::{Call, Outcome, Problem};
 pub struct Builtin {
     /// The name that a definition calls it by, such as `INT.add`.
     pub hook: &'static str,
+    /// How many arguments it takes.
+    pub args: usize,
     /// Computes it.
     pub run: fn(&mut Call) -> Outcome,
 }

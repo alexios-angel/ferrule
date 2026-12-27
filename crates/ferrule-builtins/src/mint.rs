@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 pub(crate) const TABLE: &[Builtin] = &[
     Builtin {
         hook: "MINT.integer",
+        args: 1,
         run: |call| {
             let value = call.int(0)?.to_big().into_owned();
             Ok(call.store.wrap(call.width, &value))
@@ -15,53 +16,61 @@ pub(crate) const TABLE: &[Builtin] = &[
     },
     Builtin {
         hook: "MINT.uvalue",
+        args: 1,
         run: |call| Ok(call.store.int(&call.bits(0)?.unsigned().into())),
     },
-    Builtin { hook: "MINT.svalue", run: |call| Ok(call.store.int(&call.bits(0)?.signed())) },
+    Builtin {
+        hook: "MINT.svalue",
+        args: 1,
+        run: |call| Ok(call.store.int(&call.bits(0)?.signed())),
+    },
     Builtin {
         hook: "MINT.bitwidth",
+        args: 1,
         run: |call| Ok(call.store.small_int(call.bits(0)?.width.into())),
     },
-    Builtin { hook: "MINT.round", run: |call| one(call, Unsigned, |a| a) },
-    Builtin { hook: "MINT.sext", run: |call| one(call, Signed, |a| a) },
-    Builtin { hook: "MINT.neg", run: |call| one(call, Signed, |a| -a) },
-    Builtin { hook: "MINT.not", run: |call| one(call, Signed, |a| !a) },
-    Builtin { hook: "MINT.add", run: |call| two(call, Signed, |a, b| Ok(a + b)) },
-    Builtin { hook: "MINT.sub", run: |call| two(call, Signed, |a, b| Ok(a - b)) },
-    Builtin { hook: "MINT.mul", run: |call| two(call, Signed, |a, b| Ok(a * b)) },
-    Builtin { hook: "MINT.sdiv", run: |call| signed_divide(call, |a, b| a / b) },
-    Builtin { hook: "MINT.srem", run: |call| signed_divide(call, |a, b| a % b) },
+    Builtin { hook: "MINT.round", args: 1, run: |call| one(call, Unsigned, |a| a) },
+    Builtin { hook: "MINT.sext", args: 1, run: |call| one(call, Signed, |a| a) },
+    Builtin { hook: "MINT.neg", args: 1, run: |call| one(call, Signed, |a| -a) },
+    Builtin { hook: "MINT.not", args: 1, run: |call| one(call, Signed, |a| !a) },
+    Builtin { hook: "MINT.add", args: 2, run: |call| two(call, Signed, |a, b| Ok(a + b)) },
+    Builtin { hook: "MINT.sub", args: 2, run: |call| two(call, Signed, |a, b| Ok(a - b)) },
+    Builtin { hook: "MINT.mul", args: 2, run: |call| two(call, Signed, |a, b| Ok(a * b)) },
+    Builtin { hook: "MINT.sdiv", args: 2, run: |call| signed_divide(call, |a, b| a / b) },
+    Builtin { hook: "MINT.srem", args: 2, run: |call| signed_divide(call, |a, b| a % b) },
     Builtin {
         hook: "MINT.udiv",
+        args: 2,
         run: |call| two(call, Unsigned, |a, b| nonzero(b).map(|b| a / b)),
     },
     Builtin {
         hook: "MINT.urem",
+        args: 2,
         run: |call| two(call, Unsigned, |a, b| nonzero(b).map(|b| a % b)),
     },
-    Builtin { hook: "MINT.and", run: |call| two(call, Signed, |a, b| Ok(a & b)) },
-    Builtin { hook: "MINT.or", run: |call| two(call, Signed, |a, b| Ok(a | b)) },
-    Builtin { hook: "MINT.xor", run: |call| two(call, Signed, |a, b| Ok(a ^ b)) },
-    Builtin { hook: "MINT.shl", run: |call| shift(call, Unsigned, |a, by| a << by) },
-    Builtin { hook: "MINT.lshr", run: |call| shift(call, Unsigned, |a, by| a >> by) },
-    Builtin { hook: "MINT.ashr", run: |call| shift(call, Signed, |a, by| a >> by) },
-    Builtin { hook: "MINT.pow", run: power },
-    Builtin { hook: "MINT.smin", run: |call| choose(call, Signed, Ordering::is_le) },
-    Builtin { hook: "MINT.smax", run: |call| choose(call, Signed, Ordering::is_ge) },
-    Builtin { hook: "MINT.umin", run: |call| choose(call, Unsigned, Ordering::is_le) },
-    Builtin { hook: "MINT.umax", run: |call| choose(call, Unsigned, Ordering::is_ge) },
-    Builtin { hook: "MINT.eq", run: |call| compare(call, Unsigned, Ordering::is_eq) },
-    Builtin { hook: "MINT.ne", run: |call| compare(call, Unsigned, Ordering::is_ne) },
-    Builtin { hook: "MINT.slt", run: |call| compare(call, Signed, Ordering::is_lt) },
-    Builtin { hook: "MINT.sle", run: |call| compare(call, Signed, Ordering::is_le) },
-    Builtin { hook: "MINT.sgt", run: |call| compare(call, Signed, Ordering::is_gt) },
-    Builtin { hook: "MINT.sge", run: |call| compare(call, Signed, Ordering::is_ge) },
-    Builtin { hook: "MINT.ult", run: |call| compare(call, Unsigned, Ordering::is_lt) },
-    Builtin { hook: "MINT.ule", run: |call| compare(call, Unsigned, Ordering::is_le) },
-    Builtin { hook: "MINT.ugt", run: |call| compare(call, Unsigned, Ordering::is_gt) },
-    Builtin { hook: "MINT.uge", run: |call| compare(call, Unsigned, Ordering::is_ge) },
-    Builtin { hook: "MINT.MInt2bytes", run: to_bytes },
-    Builtin { hook: "MINT.bytes2MInt", run: from_bytes },
+    Builtin { hook: "MINT.and", args: 2, run: |call| two(call, Signed, |a, b| Ok(a & b)) },
+    Builtin { hook: "MINT.or", args: 2, run: |call| two(call, Signed, |a, b| Ok(a | b)) },
+    Builtin { hook: "MINT.xor", args: 2, run: |call| two(call, Signed, |a, b| Ok(a ^ b)) },
+    Builtin { hook: "MINT.shl", args: 2, run: |call| shift(call, Unsigned, |a, by| a << by) },
+    Builtin { hook: "MINT.lshr", args: 2, run: |call| shift(call, Unsigned, |a, by| a >> by) },
+    Builtin { hook: "MINT.ashr", args: 2, run: |call| shift(call, Signed, |a, by| a >> by) },
+    Builtin { hook: "MINT.pow", args: 2, run: power },
+    Builtin { hook: "MINT.smin", args: 2, run: |call| choose(call, Signed, Ordering::is_le) },
+    Builtin { hook: "MINT.smax", args: 2, run: |call| choose(call, Signed, Ordering::is_ge) },
+    Builtin { hook: "MINT.umin", args: 2, run: |call| choose(call, Unsigned, Ordering::is_le) },
+    Builtin { hook: "MINT.umax", args: 2, run: |call| choose(call, Unsigned, Ordering::is_ge) },
+    Builtin { hook: "MINT.eq", args: 2, run: |call| compare(call, Unsigned, Ordering::is_eq) },
+    Builtin { hook: "MINT.ne", args: 2, run: |call| compare(call, Unsigned, Ordering::is_ne) },
+    Builtin { hook: "MINT.slt", args: 2, run: |call| compare(call, Signed, Ordering::is_lt) },
+    Builtin { hook: "MINT.sle", args: 2, run: |call| compare(call, Signed, Ordering::is_le) },
+    Builtin { hook: "MINT.sgt", args: 2, run: |call| compare(call, Signed, Ordering::is_gt) },
+    Builtin { hook: "MINT.sge", args: 2, run: |call| compare(call, Signed, Ordering::is_ge) },
+    Builtin { hook: "MINT.ult", args: 2, run: |call| compare(call, Unsigned, Ordering::is_lt) },
+    Builtin { hook: "MINT.ule", args: 2, run: |call| compare(call, Unsigned, Ordering::is_le) },
+    Builtin { hook: "MINT.ugt", args: 2, run: |call| compare(call, Unsigned, Ordering::is_gt) },
+    Builtin { hook: "MINT.uge", args: 2, run: |call| compare(call, Unsigned, Ordering::is_ge) },
+    Builtin { hook: "MINT.MInt2bytes", args: 1, run: to_bytes },
+    Builtin { hook: "MINT.bytes2MInt", args: 1, run: from_bytes },
 ];
 
 /// How to read the bits as a number.
@@ -103,7 +112,7 @@ fn nonzero(value: BigInt) -> Result<BigInt, Problem> {
 /// nor its remainder is defined.
 fn signed_divide(call: &mut Call, run: fn(BigInt, BigInt) -> BigInt) -> Outcome {
     let (a, b) = (read(call, 0, Signed)?, nonzero(read(call, 1, Signed)?)?);
-    let smallest = -(BigInt::from(1) << (call.width - 1));
+    let smallest = -(BigInt::from(1) << call.width) / 2;
     if a == smallest && b == BigInt::from(-1) {
         return Err(Problem::Undefined);
     }

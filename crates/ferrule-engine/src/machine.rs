@@ -620,6 +620,9 @@ impl Machine<'_> {
                 });
             }
         };
+        if !self.engine.definition().has_sort_for(self.store, result) {
+            return Err(Stop::Unsupported(symbol));
+        }
         self.stack.truncate(args);
         self.stack.push(result);
         Ok(())

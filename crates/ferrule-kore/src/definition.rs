@@ -207,6 +207,20 @@ impl Definition {
     pub fn sort_of(&self, store: &Store, term: TermId) -> SortId {
         sort_of(&self.symbols, &self.values, store, term)
     }
+
+    /// Whether the definition has a sort for this value. If it uses only some operations of K's
+    /// library, there may be none for what they give.
+    pub fn has_sort_for(&self, store: &Store, value: TermId) -> bool {
+        let sort = match store.view(value) {
+            View::Int(_) => self.values.int,
+            View::Bits(bits) => self.values.bits.get(&bits.width).copied(),
+            View::Bool(_) => self.values.boolean,
+            View::String(_) => self.values.string,
+            View::Bytes(_) => self.values.bytes,
+            _ => return true,
+        };
+        sort.is_some()
+    }
 }
 
 pub(crate) fn is_member(members: &[u64], sort: SortId) -> bool {

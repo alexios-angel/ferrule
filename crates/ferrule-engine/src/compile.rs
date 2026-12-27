@@ -183,6 +183,8 @@ fn choose_ways(definition: &Definition, equations: &BTreeMap<SymbolId, Vec<&Rule
     let mut functions = 0..;
     let way = |(symbol, declared): (u32, &ferrule_kore::Symbol)| {
         let builtin = declared.hook.as_deref().and_then(ferrule_builtins::find);
+        // Someone may have given its name to something else.
+        let builtin = builtin.filter(|builtin| builtin.args == declared.args.len());
         match (declared.role, builtin) {
             (Role::Constructor | Role::Both, _) => Way::Build,
             (_, Some(builtin)) => Way::Builtin(builtin),

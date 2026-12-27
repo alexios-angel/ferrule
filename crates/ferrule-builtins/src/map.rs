@@ -5,26 +5,35 @@ use crate::call::{Call, Outcome, Problem};
 use ferrule_term::{TermId, View};
 
 pub(crate) const TABLE: &[Builtin] = &[
-    Builtin { hook: "MAP.unit", run: |call| Ok(call.store.empty_map(call.sort)) },
-    Builtin { hook: "MAP.element", run: element },
-    Builtin { hook: "MAP.concat", run: concat },
-    Builtin { hook: "MAP.lookup", run: |call| lookup(call)?.ok_or(Problem::Undefined) },
-    Builtin { hook: "MAP.lookupOrDefault", run: |call| Ok(lookup(call)?.unwrap_or(call.args[2])) },
-    Builtin { hook: "MAP.update", run: update },
-    Builtin { hook: "MAP.updateAll", run: update_all },
-    Builtin { hook: "MAP.remove", run: |call| remove(call, &[call.args[1]]) },
-    Builtin { hook: "MAP.removeAll", run: |call| remove(call, &call.store.items(call.set(1)?)) },
-    Builtin { hook: "MAP.difference", run: difference },
+    Builtin { hook: "MAP.unit", args: 0, run: |call| Ok(call.store.empty_map(call.sort)) },
+    Builtin { hook: "MAP.element", args: 2, run: element },
+    Builtin { hook: "MAP.concat", args: 2, run: concat },
+    Builtin { hook: "MAP.lookup", args: 2, run: |call| lookup(call)?.ok_or(Problem::Undefined) },
+    Builtin {
+        hook: "MAP.lookupOrDefault",
+        args: 3,
+        run: |call| Ok(lookup(call)?.unwrap_or(call.args[2])),
+    },
+    Builtin { hook: "MAP.update", args: 3, run: update },
+    Builtin { hook: "MAP.updateAll", args: 2, run: update_all },
+    Builtin { hook: "MAP.remove", args: 2, run: |call| remove(call, &[call.args[1]]) },
+    Builtin {
+        hook: "MAP.removeAll",
+        args: 2,
+        run: |call| remove(call, &call.store.items(call.set(1)?)),
+    },
+    Builtin { hook: "MAP.difference", args: 2, run: difference },
     Builtin {
         hook: "MAP.in_keys",
+        args: 2,
         run: |call| call.answer(call.has_key(call.map(1)?, call.args[0])?),
     },
-    Builtin { hook: "MAP.keys", run: keys },
-    Builtin { hook: "MAP.keys_list", run: |call| sides(call, |entry| entry.0) },
-    Builtin { hook: "MAP.values", run: |call| sides(call, |entry| entry.1) },
-    Builtin { hook: "MAP.choice", run: |call| call.choose(call.map(0)?) },
-    Builtin { hook: "MAP.size", run: |call| call.count(call.map(0)?.size as usize) },
-    Builtin { hook: "MAP.inclusion", run: inclusion },
+    Builtin { hook: "MAP.keys", args: 1, run: keys },
+    Builtin { hook: "MAP.keys_list", args: 1, run: |call| sides(call, |entry| entry.0) },
+    Builtin { hook: "MAP.values", args: 1, run: |call| sides(call, |entry| entry.1) },
+    Builtin { hook: "MAP.choice", args: 1, run: |call| call.choose(call.map(0)?) },
+    Builtin { hook: "MAP.size", args: 1, run: |call| call.count(call.map(0)?.size as usize) },
+    Builtin { hook: "MAP.inclusion", args: 2, run: inclusion },
 ];
 
 fn element(call: &mut Call) -> Outcome {

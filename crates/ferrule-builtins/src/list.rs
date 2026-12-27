@@ -5,21 +5,25 @@ use crate::call::{Call, Outcome, Problem};
 use ferrule_term::{Int, TermId, View};
 
 pub(crate) const TABLE: &[Builtin] = &[
-    Builtin { hook: "LIST.unit", run: |call| Ok(call.store.list(call.sort, &[])) },
-    Builtin { hook: "LIST.element", run: |call| Ok(call.store.list(call.sort, call.args)) },
-    Builtin { hook: "LIST.concat", run: concat },
-    Builtin { hook: "LIST.push", run: push },
-    Builtin { hook: "LIST.get", run: get },
-    Builtin { hook: "LIST.getMInt", run: get },
-    Builtin { hook: "LIST.update", run: update },
-    Builtin { hook: "LIST.updateMInt", run: update },
-    Builtin { hook: "LIST.range", run: range },
-    Builtin { hook: "LIST.size", run: |call| call.count(call.list(0)?.len()) },
-    Builtin { hook: "LIST.sizeMInt", run: |call| call.count_bits(call.list(0)?.len()) },
-    Builtin { hook: "LIST.in", run: contains },
-    Builtin { hook: "LIST.make", run: make },
-    Builtin { hook: "LIST.updateAll", run: update_all },
-    Builtin { hook: "LIST.fill", run: fill },
+    Builtin { hook: "LIST.unit", args: 0, run: |call| Ok(call.store.list(call.sort, &[])) },
+    Builtin {
+        hook: "LIST.element",
+        args: 1,
+        run: |call| Ok(call.store.list(call.sort, call.args)),
+    },
+    Builtin { hook: "LIST.concat", args: 2, run: concat },
+    Builtin { hook: "LIST.push", args: 2, run: push },
+    Builtin { hook: "LIST.get", args: 2, run: get },
+    Builtin { hook: "LIST.getMInt", args: 2, run: get },
+    Builtin { hook: "LIST.update", args: 3, run: update },
+    Builtin { hook: "LIST.updateMInt", args: 3, run: update },
+    Builtin { hook: "LIST.range", args: 3, run: range },
+    Builtin { hook: "LIST.size", args: 1, run: |call| call.count(call.list(0)?.len()) },
+    Builtin { hook: "LIST.sizeMInt", args: 1, run: |call| call.count_bits(call.list(0)?.len()) },
+    Builtin { hook: "LIST.in", args: 2, run: contains },
+    Builtin { hook: "LIST.make", args: 2, run: make },
+    Builtin { hook: "LIST.updateAll", args: 3, run: update_all },
+    Builtin { hook: "LIST.fill", args: 4, run: fill },
 ];
 
 /// The item at a place. Negative numbers count from the end.

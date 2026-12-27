@@ -98,3 +98,17 @@ file = "crates/ferrule-kore/src/load.rs"
 old = "declared.hook != wanted || declared.args.len() != count || declared.result != sort"
 new = "declared.hook != wanted && declared.args.len() != count && declared.result != sort"
 test = "-p ferrule-kore --test definitions"
+
+[[break]]
+why = "an operation with the wrong number of arguments is run"
+file = "crates/ferrule-engine/src/compile.rs"
+old = "builtin.args == declared.args.len()"
+new = "builtin.args == declared.args.len() || builtin.args > 1"
+test = "-p ferrule-engine --test small"
+
+[[break]]
+why = "an operation gives a value that no sort of the definition has"
+file = "crates/ferrule-engine/src/machine.rs"
+old = "if !self.engine.definition().has_sort_for(self.store, result) {"
+new = "if !self.engine.definition().has_sort_for(self.store, result) && count > 1 {"
+test = "-p ferrule-engine --test small"

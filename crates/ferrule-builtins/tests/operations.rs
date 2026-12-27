@@ -98,6 +98,44 @@ proptest! {
     }
 }
 
+/// Any kind of term, with the edges of each kind.
+fn anything(store: &mut Store, choice: u8) -> TermId {
+    let numbers = [0, 1, -1, 7, 64, i64::MAX, i64::MIN];
+    let (kind, which) = (choice % 11, choice / 11);
+    let number = numbers[usize::from(which) % numbers.len()];
+    match kind {
+        0 => store.small_int(number),
+        1 => store.int(&(BigInt::from(number) << 70)),
+        2 => bits(store, 8 << (which % 4), number as u32),
+        3 => TermId::from_bool(which % 2 == 0),
+        4 => store.string(["", "a", "-12", "\u{e9}\u{4e2d}x"][usize::from(which) % 4]),
+        5 => store.bytes(&[1, 2, 255][..usize::from(which) % 4]),
+        6 => store.unknown(SORT, "X", 0),
+        7 => {
+            let items = [store.small_int(number), store.unknown(SORT, "Y", 0)];
+            store.list(SORT, &items[..usize::from(which) % 3])
+        }
+        8 => store.empty_set(SORT),
+        9 => store.empty_map(SORT),
+        _ => store.app(SymbolId(u32::from(which) % 4), &[]),
+    }
+}
+
+proptest! {
+    /// Nothing has checked the sorts of the arguments, so an operation has to expect anything.
+    #[test]
+    fn no_argument_crashes_an_operation(
+        choices in prop::array::uniform4(0u8..77),
+        width in prop::sample::select(vec![0, 1, 8, 64, 65]),
+    ) {
+        for operation in ferrule_builtins::all() {
+            let store = &mut Store::new();
+            let args = choices.map(|choice| anything(store, choice));
+            let _ = apply_wide(store, width, operation.hook, &args[..operation.args]);
+        }
+    }
+}
+
 #[test]
 fn a_division_by_zero_is_undefined() {
     let store = &mut Store::new();

@@ -76,10 +76,10 @@ fn conjuncts(definition: &Definition, condition: TermId) -> Vec<TermId> {
     while let Some(term) = pending.pop() {
         match definition.store.view(term) {
             View::Bool(true) => {}
-            View::App { symbol, args }
+            View::App { symbol, args: &[first, second] }
                 if matches!(hook(definition, symbol), Some("BOOL.and" | "BOOL.andThen")) =>
             {
-                pending.extend(args.iter().rev());
+                pending.extend([second, first]);
             }
             _ => parts.push(term),
         }

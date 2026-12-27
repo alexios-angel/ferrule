@@ -5,18 +5,34 @@ use crate::call::{Call, Outcome, Problem};
 use ferrule_term::{Collection, TermId, View};
 
 pub(crate) const TABLE: &[Builtin] = &[
-    Builtin { hook: "SET.unit", run: |call| Ok(call.store.empty_set(call.sort)) },
-    Builtin { hook: "SET.element", run: element },
-    Builtin { hook: "SET.concat", run: |call| Ok(call.store.union(call.set(0)?, call.set(1)?)) },
-    Builtin { hook: "SET.union", run: |call| Ok(call.store.union(call.set(0)?, call.set(1)?)) },
-    Builtin { hook: "SET.in", run: |call| call.answer(call.has_key(call.set(1)?, call.args[0])?) },
-    Builtin { hook: "SET.size", run: |call| call.count(call.settled(call.set(0)?)?.size as usize) },
-    Builtin { hook: "SET.intersection", run: |call| keep(call, true) },
-    Builtin { hook: "SET.difference", run: |call| keep(call, false) },
-    Builtin { hook: "SET.inclusion", run: inclusion },
-    Builtin { hook: "SET.choice", run: |call| call.choose(call.set(0)?) },
-    Builtin { hook: "SET.set2list", run: to_list },
-    Builtin { hook: "SET.list2set", run: from_list },
+    Builtin { hook: "SET.unit", args: 0, run: |call| Ok(call.store.empty_set(call.sort)) },
+    Builtin { hook: "SET.element", args: 1, run: element },
+    Builtin {
+        hook: "SET.concat",
+        args: 2,
+        run: |call| Ok(call.store.union(call.set(0)?, call.set(1)?)),
+    },
+    Builtin {
+        hook: "SET.union",
+        args: 2,
+        run: |call| Ok(call.store.union(call.set(0)?, call.set(1)?)),
+    },
+    Builtin {
+        hook: "SET.in",
+        args: 2,
+        run: |call| call.answer(call.has_key(call.set(1)?, call.args[0])?),
+    },
+    Builtin {
+        hook: "SET.size",
+        args: 1,
+        run: |call| call.count(call.settled(call.set(0)?)?.size as usize),
+    },
+    Builtin { hook: "SET.intersection", args: 2, run: |call| keep(call, true) },
+    Builtin { hook: "SET.difference", args: 2, run: |call| keep(call, false) },
+    Builtin { hook: "SET.inclusion", args: 2, run: inclusion },
+    Builtin { hook: "SET.choice", args: 1, run: |call| call.choose(call.set(0)?) },
+    Builtin { hook: "SET.set2list", args: 1, run: to_list },
+    Builtin { hook: "SET.list2set", args: 1, run: from_list },
 ];
 
 fn element(call: &mut Call) -> Outcome {

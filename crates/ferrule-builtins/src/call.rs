@@ -7,7 +7,7 @@ use num_bigint::{BigInt, Sign};
 pub struct Call<'a> {
     /// Where the arguments are, and where the result goes.
     pub store: &'a mut Store,
-    /// The arguments. The engine has checked their number and sorts.
+    /// The arguments, as many as the table says. One of the wrong sort counts as unknown.
     pub args: &'a [TermId],
     /// The sort of the result.
     pub sort: SortId,
