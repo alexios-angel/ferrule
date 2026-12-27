@@ -66,13 +66,20 @@ fn rule_text(sentence: &Sentence) -> Option<&Text> {
     }
 }
 
-/// Every variable has to get its value on the left side.
-fn check_variables(typed: &Typed) -> Result<(), String> {
+/// Every variable has to get its value on the left side. A claim can say that there is a value.
+fn check_variables(typed: &Typed, is_claim: bool) -> Result<(), String> {
     let [left, right] = [Side::Left, Side::Right].map(|side| typed.body.clone().side(side));
     let known = left.names();
+    let any = |term: &Term| term.names().into_iter().find(|name| name.starts_with('?'));
+    if let Some(name) = typed.requires.as_ref().and_then(any).filter(|_| is_claim) {
+        return Err(format!("'{name}' is only for what comes after '=>'"));
+    }
     let conditions = typed.requires.iter().chain(&typed.ensures);
     let mut used = [&right].into_iter().chain(conditions).flat_map(Term::names);
-    match used.find(|name| !name.starts_with('!') && !known.contains(name)).as_deref() {
+    let is_known = |name: &str| {
+        known.iter().any(|own| **own == *name) || name.starts_with(if is_claim { '?' } else { '!' })
+    };
+    match used.find(|name| !is_known(name)).as_deref() {
         None => Ok(()),
         Some(name) if name.starts_with('?') => {
             Err(format!("'{name}', which stands for any value, isn't supported here"))
@@ -383,9 +390,6 @@ impl<'s> Compiler<'s> {
     }
 
     fn read_sentence(&self, grammar: &Grammar, text: &Text) -> Result<Parsed, Problem> {
-        if text.kind == TextKind::Claim {
-            return problem(text.place, "a claim isn't supported yet");
-        }
         // A rule with `anywhere` can't put anything there that doesn't belong to the same sort.
         let expected = (!text.attributes.has("anywhere")).then_some(SortId::K);
         let typed = self.read(grammar, text.place, &text.text, Slot::Rule, expected)?;
@@ -418,12 +422,15 @@ impl<'s> Compiler<'s> {
     }
 
     fn rule(&self, sentence: Parsed) -> Result<Rule, Problem> {
-        let Parsed { place, label, attributes, typed, .. } = sentence;
+        let Parsed { place, label, attributes, typed, kind } = sentence;
         if !typed.body.has_rewrite() {
             return problem(place, "a rule needs '=>'");
         }
-        check_variables(&typed).map_err(|message| (place, message))?;
-        check_simplification(&typed, &attributes)?;
+        let is_claim = kind == TextKind::Claim;
+        check_variables(&typed, is_claim).map_err(|message| (place, message))?;
+        if !is_claim {
+            check_simplification(&typed, &attributes)?;
+        }
         let kind = match typed.body.clone().side(Side::Left) {
             _ if attributes.has("macro") => RuleKind::Macro,
             _ if attributes.has("anywhere") => RuleKind::Equation,
@@ -442,6 +449,11 @@ impl<'s> Compiler<'s> {
         {
             return problem(place, "a simplification rule is about a call of a function");
         }
+        let kind = match kind {
+            RuleKind::Step if is_claim => RuleKind::Claim,
+            _ if is_claim => return problem(place, "a claim about a function isn't supported"),
+            kind => kind,
+        };
         Ok(Rule {
             place,
             kind,
@@ -475,7 +487,7 @@ impl<'s> Compiler<'s> {
         let language = &self.language;
         let expand = |term| macros.expand(language, order, term);
         let complete = |term| match rule.kind {
-            RuleKind::Step => complete(language, &self.cells, term),
+            RuleKind::Step | RuleKind::Claim => complete(language, &self.cells, term),
             _ => complete_inside(language, &self.cells, term),
         };
         let body = complete(expand(rule.body)).map_err(|message| (rule.place, message))?;

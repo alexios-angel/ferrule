@@ -160,8 +160,9 @@ impl Emitter<'_> {
         let right = self.term(right, top)?;
         let requires = self.condition(&sort, rule.requires.as_ref())?;
         let ensures = self.condition(&sort, rule.ensures.as_ref())?;
+        let what = if rule.kind == RuleKind::Claim { "claim" } else { "axiom" };
         Ok(format!(
-            "axiom{{}} \\rewrites{{{sort}}}(\\and{{{sort}}}({left},{requires}),\\and{{{sort}}}({right},{ensures}))"
+            "{what}{{}} \\rewrites{{{sort}}}(\\and{{{sort}}}({left},{requires}),\\and{{{sort}}}({right},{ensures}))"
         ))
     }
 
@@ -227,6 +228,9 @@ impl Emitter<'_> {
             && self.language.symbol(*symbol).role == Role::Constructor
         {
             list.push("anywhere{}()".to_owned());
+        }
+        if rule.kind == RuleKind::Claim && rule.attributes.has("trusted") {
+            list.push("trusted{}()".to_owned());
         }
         if rule.kind == RuleKind::Simplification {
             self.simplification_attributes(rule, &left, &mut list);

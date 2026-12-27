@@ -98,7 +98,7 @@ hooked-symbol none{}(SortSet{}) : SortSet{} [hook{}("SET.unit")]"#,
             "test.kore:3:",
             "none isn't the 'unit' of this sort",
         ),
-        (&format!("{sort}claim{{}} \\top{{SortA{{}}}}() []"), "test.kore:4:", "a claim"),
+        (&format!("{sort}claim{{}} \\top{{SortA{{}}}}() []"), "test.kore:4:", "of this shape"),
         (
             &format!(
                 "{sort}axiom{{}} \\implies{{SortA{{}}}}(\\top{{SortA{{}}}}(), \\equals{{SortA{{}}, SortA{{}}}}(X:SortA{{}}, X:SortA{{}})) [simplification{{}}(), comm{{}}()]"

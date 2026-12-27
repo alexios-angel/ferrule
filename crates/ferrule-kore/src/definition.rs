@@ -14,6 +14,8 @@ pub struct Definition {
     pub symbols: Vec<Symbol>,
     /// The rules, in the order of the file.
     pub rules: Vec<Rule>,
+    /// What the author claims about programs. Nothing is computed with these.
+    pub claims: Vec<Rule>,
     /// The function that builds the first configuration from the program.
     pub initializer: Option<SymbolId>,
     /// The one symbol with [`Role::Both`].
@@ -80,6 +82,12 @@ pub enum SortKind {
 }
 
 impl SortKind {
+    /// Whether everything of this sort is a single value, and never a symbol with arguments.
+    pub fn is_value(self) -> bool {
+        use SortKind::{AnyBits, Bits, Bool, Bytes, Int, String};
+        matches!(self, Bool | Int | Bits(_) | AnyBits | String | Bytes)
+    }
+
     /// The symbols that write a list, a set or a map, if the values are one of these.
     pub fn collection(self) -> Option<CollectionSymbols> {
         match self {
@@ -156,7 +164,7 @@ pub struct Rule {
     pub concrete: Option<Vec<TermId>>,
     /// The same for variables that aren't known.
     pub symbolic: Option<Vec<TermId>>,
-    /// The author vouches for a simplification rule, so it is used without a proof.
+    /// The author vouches for a simplification rule or a claim, so it is used without a proof.
     pub trusted: bool,
 }
 

@@ -16,6 +16,8 @@ pub(crate) enum RuleKind {
     Macro,
     /// It is only used with unknown values.
     Simplification,
+    /// It isn't used for running, but has to be proved.
+    Claim,
 }
 
 #[derive(Clone, Debug)]

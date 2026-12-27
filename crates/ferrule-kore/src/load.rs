@@ -42,6 +42,7 @@ impl<'f, 'a> Loader<'f, 'a> {
             sorts: Vec::new(),
             symbols: Vec::new(),
             rules: Vec::new(),
+            claims: Vec::new(),
             initializer: None,
             both: SymbolId(0),
             sort_names: HashMap::new(),
@@ -371,11 +372,12 @@ impl<'f, 'a> Loader<'f, 'a> {
         let mut axioms = Vec::new();
         for sentence in self.sentences() {
             let SentenceKind::Axiom { claim, pattern, .. } = &sentence.kind else { continue };
-            if *claim {
-                return Err(self.error(sentence.offset, "a claim isn't supported here"));
-            }
             let found = shapes.axiom(*pattern, self.attributes(&sentence.attributes));
             let found = found.map_err(|(id, message)| self.error_in(sentence, id, &message))?;
+            let is_step = found.as_ref().is_some_and(|found| found.kind == RuleKind::Rewrite);
+            if *claim && !is_step {
+                return Err(self.error(sentence.offset, "a claim of this shape isn't supported"));
+            }
             axioms.extend(found.map(|axiom| (sentence, axiom)));
         }
         Ok(axioms)
@@ -398,7 +400,9 @@ impl<'f, 'a> Loader<'f, 'a> {
             if self.attributes(&sentence.attributes).has("symbol-overload") {
                 self.add_overload(&rule);
             }
-            self.definition.rules.push(rule);
+            let is_claim = matches!(sentence.kind, SentenceKind::Axiom { claim: true, .. });
+            let definition = &mut self.definition;
+            if is_claim { &mut definition.claims } else { &mut definition.rules }.push(rule);
         }
         Ok(())
     }

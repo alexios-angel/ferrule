@@ -10,6 +10,7 @@ pub(crate) enum Sentences {
     Sort,
     Production,
     Rule,
+    Claim,
     Context,
     Configuration,
     Cell,
@@ -18,14 +19,15 @@ pub(crate) enum Sentences {
 impl Sentences {
     pub(crate) fn of(kind: TextKind) -> Sentences {
         match kind {
-            TextKind::Rule | TextKind::Claim => Sentences::Rule,
+            TextKind::Rule => Sentences::Rule,
+            TextKind::Claim => Sentences::Claim,
             TextKind::Context => Sentences::Context,
             TextKind::Configuration => Sentences::Configuration,
         }
     }
 }
 
-use Sentences::{Cell, Context, Module, Production, Rule, Sort};
+use Sentences::{Cell, Claim, Context, Module, Production, Rule, Sort};
 
 /// Every attribute that Ferrule knows, and where it may stand. Any other is refused by name.
 /// To add one, add a line here and use it where [`Attributes::has`] or [`Attributes::text`] asks
@@ -41,7 +43,7 @@ const KNOWN: &[(&str, &[Sentences])] = &[
     ("freshGenerator", &[Production]),
     ("function", &[Production]),
     ("functional", &[Production]),
-    ("group", &[Production, Rule, Context]),
+    ("group", &[Production, Rule, Claim, Context]),
     ("hook", &[Sort, Production]),
     ("hybrid", &[Production]),
     ("left", &[Production]),
@@ -61,13 +63,15 @@ const KNOWN: &[(&str, &[Sentences])] = &[
     // What a rule means.
     ("anywhere", &[Rule]),
     ("concrete", &[Module, Rule]),
-    ("label", &[Rule]),
+    ("label", &[Rule, Claim]),
     ("owise", &[Rule]),
     ("priority", &[Rule]),
     ("simplification", &[Rule]),
     ("stream", &[Cell, Rule]),
     ("symbolic", &[Rule]),
-    ("trusted", &[Rule]),
+    ("trusted", &[Rule, Claim]),
+    // What a claim means. It is about all paths anyway.
+    ("all-path", &[Claim]),
     // What a cell means.
     ("exit", &[Cell]),
     ("initial", &[Cell]),

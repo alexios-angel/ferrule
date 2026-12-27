@@ -13,7 +13,12 @@ fn test_module(lines: &str) -> Result<Compiled, String> {
 
 const REFUSED: &[(&str, &str)] = &[
     ("rule 1 => 2 [cool]", "test.k:3:14: the attribute 'cool' isn't supported on a rule"),
-    ("claim 1 => 2", "test.k:3:7: a claim isn't supported yet"),
+    ("claim 1 => 2 [one-path]", "test.k:3:15: the attribute 'one-path' isn't supported on a claim"),
+    ("claim 1 => 2 [concrete]", "test.k:3:15: the attribute 'concrete' isn't supported on a claim"),
+    ("claim 1 +Int 2 => 3", "test.k:3:7: a claim about a function isn't supported"),
+    ("claim 1 => X:Int", "test.k:3:7: the variable 'X' isn't on the left side"),
+    ("claim 1 => !X:Int", "test.k:3:7: the variable '!X' isn't on the left side"),
+    ("claim 1 => 2 requires ?X >Int 1", "test.k:3:7: '?X' is only for what comes after '=>'"),
     (
         "rule 1 => 2 [simplification]",
         "test.k:3:14: a simplification rule is about a call of a function",
