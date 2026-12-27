@@ -1,0 +1,42 @@
+# What the real K does
+
+The files here say what K 7.1.337 does with some definitions and programs. Ferrule's tests compare
+their own results with them, so they don't need K.
+
+| Folder | What it is |
+|---|---|
+| `imp` | IMP, a small imperative language from K's tutorial |
+| `simple` | SIMPLE, a larger one with functions, exceptions, arrays and threads |
+| `kool` | KOOL, which adds classes and objects to SIMPLE |
+
+Each folder has
+
+- a `.k` file, the definition,
+- `programs/`, with the standard input of `NAME` in `NAME.in`,
+- `definition.kore`, what K's compiler makes of the definition,
+- `results.txt`, one line for each program: how many steps it takes, whether it has ended after
+  them, how far K's search went, and how many ends it found,
+- `results/`, with the configurations of each program, one on each line.
+
+| File in `results/` | What it holds |
+|---|---|
+| `NAME.start.kore` | the first configuration |
+| `NAME.end.kore` | the last one, or the one after 1,000 steps if the program doesn't end |
+| `NAME.ends.kore` | every one in which K's search ends |
+| `NAME.way.kore` | every 25th on K's way to the end, for programs with too many ways to try all |
+
+If the limit of a search isn't `all`, the search was stopped after it had gone on from this many
+configurations, the nearest first. The ends are then those that it had reached.
+
+IMP, SIMPLE and KOOL come from [K's repository](https://github.com/runtimeverification/k). Its
+tutorial has them inside Markdown files. Here they are plain `.k` files, with K's notices, under the
+licence in [LICENSE](LICENSE). The numbers in `matrix.simple.in` have one space between them, because
+K can't read two in a row when its input is given at once.
+
+## Recording again
+
+    podman pull docker.io/runtimeverificationinc/kframework-k:ubuntu-noble-7.1.337
+    ./record.py
+
+K runs in a rootless container with 3 GB of memory and without a network. `--build FOLDER` keeps what
+K's compiler makes, so that it can be used again.

@@ -1,0 +1,4 @@
+# program, steps, whether it ended after them, limit of the search, ends that it found
+collatz.imp 4505 yes all 1
+primes.imp 2217 yes all 1
+sum.imp 3519 yes all 1

@@ -1,0 +1,187 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# ///
+"""Record what the real K does with the test programs, so that the tests don't need K.
+
+Run without arguments, it starts itself again in a rootless podman container that has no network and
+3 GB of memory. It needs K's image once: podman pull docker.io/IMAGE. The notes in this folder say
+what each file that it writes is for.
+"""
+
+import argparse
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+IMAGE = "docker.io/runtimeverificationinc/kframework-k:ubuntu-noble-7.1.337"
+HERE = Path(__file__).resolve().parent
+BUILD = Path("/tmp/build")
+
+# The definition, its main module, and how K names a program.
+LANGUAGES = {
+    "imp": ("imp.k", "IMP", ".imp"),
+    "simple": ("simple-untyped.k", "SIMPLE-UNTYPED", ".simple"),
+    "kool": ("kool-untyped.k", "KOOL-UNTYPED", ".kool"),
+}
+
+# A program that doesn't end is stopped after this many steps.
+STEPS = 1000
+# A search that doesn't end is stopped once it has gone on from this many configurations. If the
+# program has threads, its way is recorded as well, every PATH_STEPS steps: only that tells which
+# threads K has picked.
+SEARCH_DEPTH = 40
+PATH_STEPS = 25
+RUN_SECONDS = 20
+SEARCH_SECONDS = 90
+
+
+def run(*command, seconds=None, stdin=None):
+    """Run a command and return what it printed, or None if it failed or took too long."""
+    command = [str(part) for part in command]
+    try:
+        done = subprocess.run(
+            command, check=False, capture_output=True, timeout=seconds, input=stdin
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def compile_language(name):
+    """Compile a definition, keep its KORE, and return the folder that K has written it to."""
+    source, module, _ = LANGUAGES[name]
+    folder = BUILD / f"{module.lower()}-kompiled"
+    if not (folder / "search").exists():
+        command = ["kompile", source, "--main-module", module, "--syntax-module"]
+        command += [f"{module}-SYNTAX", "--backend", "llvm", "-O1", "--enable-search"]
+        command += ["--output-definition", str(folder)]
+        done = subprocess.run(command, check=False, cwd=HERE / name, capture_output=True)
+        if done.returncode:
+            raise SystemExit(done.stderr.decode())
+        print(f"{name}: compiled", flush=True)
+    (HERE / name / "definition.kore").write_bytes((folder / "definition.kore").read_bytes())
+    return folder
+
+
+def interpret(tool, start, depth, seconds, *options):
+    """Run K's compiled interpreter or search. It appends to its output, so that starts out new."""
+    out = start.with_suffix(f".{tool.name}.out")
+    out.unlink(missing_ok=True)
+    if run(tool, start, depth, out, *options, seconds=seconds) is None:
+        return None
+    return out.read_text()
+
+
+def first_configuration(name, folder, program):
+    """Let K parse a program, and put it into the first configuration."""
+    stdin = Path(f"{program}.in")
+    stdin = stdin.read_bytes() if stdin.exists() else b""
+    krun = ["krun", "--definition", folder, program, "--io", "off", "--output", "kore"]
+    text = run(*krun, "--depth", 0, stdin=stdin)
+    if text is None:
+        raise SystemExit(f"{program} can't be parsed")
+    start = BUILD / name / f"{program.name}.kore"
+    start.parent.mkdir(exist_ok=True)
+    start.write_bytes(text)
+    return start
+
+
+def last_configuration(folder, start):
+    """Run a program to its end, or for some steps if it has none."""
+    interpreter = folder / "interpreter"
+    ended = "yes"
+    text = interpret(interpreter, start, -1, RUN_SECONDS, "--statistics")
+    if text is None:
+        ended = "no"
+        text = interpret(interpreter, start, STEPS, RUN_SECONDS, "--statistics")
+    if text is None:
+        raise SystemExit(f"K can't run {start.stem}")
+    steps, end = text.split("\n", 1)
+    return steps, ended, end
+
+
+def way(folder, start, steps):
+    """Some of the configurations between the first one and the last."""
+    depths = range(PATH_STEPS, steps, PATH_STEPS)
+    return [interpret(folder / "interpreter", start, depth, RUN_SECONDS) for depth in depths]
+
+
+def configurations(text):
+    """The configurations in what a search prints: \\or{SORT}(FIRST,SECOND,...), or only one."""
+    top = "Lbl'-LT-'generatedTop'-GT-'{}("
+    if text.startswith("\\or{"):
+        text = text[text.index(top) : -1]
+    first, *others = text.split(f",{top}")
+    found = [first, *(top + other for other in others)]
+    assert len(found) == text.count(top), "K has changed its output"
+    return found
+
+
+def every_end(folder, start):
+    """Every configuration in which a program can end, or that it can reach in some steps."""
+    for depth, name in ((-1, "all"), (SEARCH_DEPTH, SEARCH_DEPTH)):
+        text = interpret(folder / "search", start, depth, SEARCH_SECONDS)
+        if text is not None:
+            return name, configurations(text.strip())
+    return SEARCH_DEPTH, []
+
+
+def write_result(name, file, configurations):
+    results = HERE / name / "results"
+    results.mkdir(exist_ok=True)
+    (results / f"{file}.kore").write_text("".join(f"{one.strip()}\n" for one in configurations))
+
+
+def record_program(name, folder, program):
+    """Run one program, from its start to every end."""
+    start = first_configuration(name, folder, program)
+    steps, ended, end = last_configuration(folder, start)
+    depth, ends = every_end(folder, start)
+    write_result(name, f"{program.name}.start", [start.read_text()])
+    write_result(name, f"{program.name}.end", [end])
+    write_result(name, f"{program.name}.ends", ends)
+    if depth != "all" and "spawn" in program.read_text():
+        write_result(name, f"{program.name}.way", way(folder, start, int(steps)))
+    facts = f"{program.name} {steps} {ended} {depth} {len(ends) or 'unknown'}"
+    print(f"{name}: {facts}", flush=True)
+    return facts
+
+
+def record_language(name):
+    folder = compile_language(name)
+    suffix = LANGUAGES[name][2]
+    programs = sorted((HERE / name / "programs").glob(f"*{suffix}"))
+    with ThreadPoolExecutor(3) as pool:
+        facts = list(pool.map(lambda program: record_program(name, folder, program), programs))
+    head = "# program, steps, whether it ended after them, limit of the search, ends that it found"
+    (HERE / name / "results.txt").write_text("\n".join([head, *facts, ""]))
+
+
+def start_container(names, build):
+    """Run this script again where K is."""
+    command = ["podman", "run", "--rm", "--network=none", "--memory=3g", "--memory-swap=3g"]
+    # A crash would dump 1 TB of reserved memory. The kernel skips the dump when the limit is 1.
+    command += ["--ulimit", "core=1:1", "-v", f"{HERE}:/work"]
+    if build:
+        build.mkdir(parents=True, exist_ok=True)
+        command += ["-v", f"{build.resolve()}:{BUILD}"]
+    command += [IMAGE, "python3", "-B", "/work/record.py", "--inside", *names]
+    return subprocess.run(command, check=False).returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("names", nargs="*", default=list(LANGUAGES), help="what to record")
+    parser.add_argument("--build", type=Path, help="a folder that keeps K's compiled definitions")
+    parser.add_argument("--inside", action="store_true", help="this is the container")
+    options = parser.parse_args()
+    if not options.inside:
+        raise SystemExit(start_container(options.names, options.build))
+    BUILD.mkdir(exist_ok=True)
+    for name in options.names:
+        record_language(name)
+
+
+if __name__ == "__main__":
+    main()
