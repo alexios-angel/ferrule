@@ -385,6 +385,9 @@ module BITS
                 | "slice" "(" Bits "," Int "," Int ")" [function, hook(BITS.slice)]
                 | "concat" "(" Bits "," Bits ")"       [function, hook(BITS.concat)]
                 | "popcount" "(" Bits ")"              [function, total, hook(BITS.popcount)]
+                // One of two values of the same width. If the condition isn't known, the result is
+                // still one value, where a rule for each case would split the run.
+                | "pick" "(" Bool "," Bits "," Bits ")" [function, hook(BITS.pick)]
                 | "lzcount" "(" Bits ")"               [function, total, hook(BITS.lzcount)]
   syntax Bits ::=
       "~Bits" Bits         [function, total, hook(BITS.not)]

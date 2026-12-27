@@ -75,6 +75,7 @@ pub(crate) const TABLE: &[Builtin] = &[
     Builtin { hook: "BITS.ule", args: 2, run: |call| test(call, Unsigned, Ordering::is_le) },
     Builtin { hook: "BITS.slt", args: 2, run: |call| test(call, Signed, Ordering::is_lt) },
     Builtin { hook: "BITS.sle", args: 2, run: |call| test(call, Signed, Ordering::is_le) },
+    Builtin { hook: "BITS.pick", args: 3, run: pick },
     Builtin { hook: "BITS.popcount", args: 1, run: |call| count(call, |a, _| a.count_ones()) },
     Builtin {
         hook: "BITS.lzcount",
@@ -165,6 +166,14 @@ fn shift(call: &mut Call, reading: Reading, run: fn(BigInt, u32) -> BigInt) -> O
     let distance = u32::try_from(call.bits(1)?.unsigned()).unwrap_or(width).min(width);
     let value = run(read(call, 0, reading)?, distance);
     Ok(call.store.wrap(width, &value))
+}
+
+/// `pick(CONDITION, A, B)`: `A` if the condition holds, and otherwise `B`.
+fn pick(call: &mut Call) -> Outcome {
+    if call.bits(1)?.width != call.bits(2)?.width {
+        return Err(Problem::Undefined);
+    }
+    Ok(call.args[if call.bool(0)? { 1 } else { 2 }])
 }
 
 fn count(call: &mut Call, run: fn(BigUint, u32) -> u64) -> Outcome {

@@ -401,6 +401,17 @@ fn a_set_becomes_a_list_and_back() {
 }
 
 #[test]
+fn a_choice_takes_one_of_two_values() {
+    let store = &mut Store::new();
+    let (a, b, wide) = (bits(store, 8, 1), bits(store, 8, 2), bits(store, 9, 2));
+    assert_eq!(apply(store, "BITS.pick", &[TermId::TRUE, a, b]), Ok(a));
+    assert_eq!(apply(store, "BITS.pick", &[TermId::FALSE, a, b]), Ok(b));
+    assert_eq!(apply(store, "BITS.pick", &[TermId::TRUE, a, wide]), Err(Problem::Undefined));
+    let unknown = store.unknown(SORT, "x", 0);
+    assert_eq!(apply(store, "BITS.pick", &[unknown, a, b]), Err(Problem::Unknown));
+}
+
+#[test]
 fn every_operation_has_its_own_name() {
     let mut names: Vec<&str> = ferrule_builtins::all().map(|builtin| builtin.hook).collect();
     names.sort_unstable();
