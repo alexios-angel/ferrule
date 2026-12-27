@@ -32,6 +32,14 @@ pub(crate) struct ValueSorts {
     pub(crate) bytes: Option<SortId>,
     /// One for each number of bits.
     pub(crate) bits: HashMap<u32, SortId>,
+    /// One for all numbers of bits. A definition has either this or some of the others.
+    pub(crate) any_bits: Option<SortId>,
+}
+
+impl ValueSorts {
+    fn of_bits(&self, width: u32) -> Option<SortId> {
+        self.any_bits.or_else(|| self.bits.get(&width).copied())
+    }
 }
 
 /// A sort.
@@ -57,6 +65,8 @@ pub enum SortKind {
     Int,
     /// Machine integers with this many bits.
     Bits(u32),
+    /// Machine integers that carry their number of bits.
+    AnyBits,
     /// Text.
     String,
     /// Sequences of bytes.
@@ -213,7 +223,7 @@ impl Definition {
     pub fn has_sort_for(&self, store: &Store, value: TermId) -> bool {
         let sort = match store.view(value) {
             View::Int(_) => self.values.int,
-            View::Bits(bits) => self.values.bits.get(&bits.width).copied(),
+            View::Bits(bits) => self.values.of_bits(bits.width),
             View::Bool(_) => self.values.boolean,
             View::String(_) => self.values.string,
             View::Bytes(_) => self.values.bytes,
@@ -241,7 +251,7 @@ pub(crate) fn sort_of(
         },
         View::Bool(_) => values.boolean,
         View::Int(_) => values.int,
-        View::Bits(bits) => values.bits.get(&bits.width).copied(),
+        View::Bits(bits) => values.of_bits(bits.width),
         View::String(_) => values.string,
         View::Bytes(_) => values.bytes,
         View::Token { sort, .. }

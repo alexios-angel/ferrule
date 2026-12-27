@@ -75,14 +75,14 @@ pub(crate) const TABLE: &[Builtin] = &[
 
 /// How to read the bits as a number.
 #[derive(Clone, Copy)]
-enum Reading {
+pub(crate) enum Reading {
     Signed,
     Unsigned,
 }
 use Reading::{Signed, Unsigned};
 
 // ponytail: every width goes through `BigInt`; add a path for 64 bits if a profile asks for it.
-fn read(call: &Call, index: usize, reading: Reading) -> Result<BigInt, Problem> {
+pub(crate) fn read(call: &Call, index: usize, reading: Reading) -> Result<BigInt, Problem> {
     let bits = call.bits(index)?;
     Ok(match reading {
         Signed => bits.signed(),
@@ -90,12 +90,12 @@ fn read(call: &Call, index: usize, reading: Reading) -> Result<BigInt, Problem> 
     })
 }
 
-fn one(call: &mut Call, reading: Reading, run: fn(BigInt) -> BigInt) -> Outcome {
+pub(crate) fn one(call: &mut Call, reading: Reading, run: fn(BigInt) -> BigInt) -> Outcome {
     let value = run(read(call, 0, reading)?);
     Ok(call.store.wrap(call.width, &value))
 }
 
-fn two(
+pub(crate) fn two(
     call: &mut Call,
     reading: Reading,
     run: fn(BigInt, BigInt) -> Result<BigInt, Problem>,
@@ -104,7 +104,7 @@ fn two(
     Ok(call.store.wrap(call.width, &value))
 }
 
-fn nonzero(value: BigInt) -> Result<BigInt, Problem> {
+pub(crate) fn nonzero(value: BigInt) -> Result<BigInt, Problem> {
     if value.sign() == Sign::NoSign { Err(Problem::Undefined) } else { Ok(value) }
 }
 
@@ -138,7 +138,7 @@ fn choose(call: &mut Call, reading: Reading, first: fn(Ordering) -> bool) -> Out
     Ok(call.args[usize::from(!first(order))])
 }
 
-fn compare(call: &mut Call, reading: Reading, test: fn(Ordering) -> bool) -> Outcome {
+pub(crate) fn compare(call: &mut Call, reading: Reading, test: fn(Ordering) -> bool) -> Outcome {
     let order = read(call, 0, reading)?.cmp(&read(call, 1, reading)?);
     call.answer(test(order))
 }

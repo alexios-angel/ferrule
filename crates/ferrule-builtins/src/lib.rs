@@ -4,13 +4,16 @@
 //! in its file, and a case to `tests/operations.rs`. If it is one of K's own, `tests/k/record.py`
 //! asks the real K about it, and a test in the engine compares both.
 
+mod bits;
 mod bool;
 mod bytes;
 mod call;
+mod float;
 mod int;
 mod kequal;
 mod list;
 mod map;
+mod memory;
 mod mint;
 mod set;
 mod string;
@@ -28,12 +31,15 @@ pub struct Builtin {
 }
 
 const TABLES: &[&[Builtin]] = &[
+    bits::TABLE,
     bool::TABLE,
     bytes::TABLE,
+    float::TABLE,
     int::TABLE,
     kequal::TABLE,
     list::TABLE,
     map::TABLE,
+    memory::TABLE,
     mint::TABLE,
     set::TABLE,
     string::TABLE,

@@ -368,6 +368,91 @@ module MINT
   syntax priority compare > bool
 endmodule
 
+// Not in K: machine integers that carry their number of bits, and memory. Both arguments of an
+// operation have the same number, except for the distance of a shift.
+module BITS
+  imports INT
+  imports BOOL
+  syntax Bits [hook(BITS.Bits)]
+  syntax Bits ::= r"[0-9]+p[0-9]+" [token, prec(3)]
+  syntax Bits ::= "bits" "(" Int "," Int ")" [function, symbol(bits), hook(BITS.bits)]
+  syntax Int ::= "unsigned" "(" Bits ")" [function, total, hook(BITS.unsigned)]
+               | "signed" "(" Bits ")"   [function, total, hook(BITS.signed)]
+               | "width" "(" Bits ")"    [function, total, hook(BITS.width)]
+  syntax Bits ::= "zext" "(" Bits "," Int ")"          [function, hook(BITS.zext)]
+                | "sext" "(" Bits "," Int ")"          [function, hook(BITS.sext)]
+                | "truncate" "(" Bits "," Int ")"      [function, hook(BITS.truncate)]
+                | "slice" "(" Bits "," Int "," Int ")" [function, hook(BITS.slice)]
+                | "concat" "(" Bits "," Bits ")"       [function, hook(BITS.concat)]
+                | "popcount" "(" Bits ")"              [function, total, hook(BITS.popcount)]
+                | "lzcount" "(" Bits ")"               [function, total, hook(BITS.lzcount)]
+  syntax Bits ::=
+      "~Bits" Bits         [function, total, hook(BITS.not)]
+    | "--Bits" Bits        [function, total, hook(BITS.neg)]
+    > left:
+      Bits "*Bits" Bits    [function, hook(BITS.mul)]
+    | Bits "/sBits" Bits   [function, hook(BITS.sdiv)]
+    | Bits "%sBits" Bits   [function, hook(BITS.srem)]
+    | Bits "/uBits" Bits   [function, hook(BITS.udiv)]
+    | Bits "%uBits" Bits   [function, hook(BITS.urem)]
+    > left:
+      Bits "+Bits" Bits    [function, hook(BITS.add)]
+    | Bits "-Bits" Bits    [function, hook(BITS.sub)]
+    > left:
+      Bits "<<Bits" Bits   [function, total, hook(BITS.shl)]
+    | Bits ">>aBits" Bits  [function, total, hook(BITS.ashr)]
+    | Bits ">>lBits" Bits  [function, total, hook(BITS.lshr)]
+    > left:
+      Bits "&Bits" Bits    [function, hook(BITS.and)]
+    > left:
+      Bits "xorBits" Bits  [function, hook(BITS.xor)]
+    > left:
+      Bits "|Bits" Bits    [function, hook(BITS.or)]
+  syntax Bool ::=
+      Bits "==Bits" Bits   [function, hook(BITS.eq), group(compare)]
+    | Bits "<uBits" Bits   [function, hook(BITS.ult), group(compare)]
+    | Bits "<=uBits" Bits  [function, hook(BITS.ule), group(compare)]
+    | Bits "<sBits" Bits   [function, hook(BITS.slt), group(compare)]
+    | Bits "<=sBits" Bits  [function, hook(BITS.sle), group(compare)]
+  syntax priority compare > bool
+endmodule
+
+// Not in K: floating-point numbers as their bits.
+module FLOAT-BITS
+  imports BITS
+  syntax Bits ::= "fadd" "(" Bits "," Bits ")" [function, hook(BITS.fadd)]
+                | "fsub" "(" Bits "," Bits ")" [function, hook(BITS.fsub)]
+                | "fmul" "(" Bits "," Bits ")" [function, hook(BITS.fmul)]
+                | "fdiv" "(" Bits "," Bits ")" [function, hook(BITS.fdiv)]
+                | "fneg" "(" Bits ")"          [function, hook(BITS.fneg)]
+                | "fabs" "(" Bits ")"          [function, hook(BITS.fabs)]
+                | "fsqrt" "(" Bits ")"         [function, hook(BITS.fsqrt)]
+                | "fceil" "(" Bits ")"         [function, hook(BITS.fceil)]
+                | "ffloor" "(" Bits ")"        [function, hook(BITS.ffloor)]
+                | "ftrunc" "(" Bits ")"        [function, hook(BITS.ftrunc)]
+                | "fround" "(" Bits ")"        [function, hook(BITS.fround)]
+                | "float2float" "(" Bits "," Int ")" [function, hook(BITS.float2float)]
+                | "int2float" "(" Int "," Int ")"    [function, hook(BITS.int2float)]
+  syntax Int ::= "float2int" "(" Bits ")" [function, hook(BITS.float2int)]
+  syntax Bool ::= "feq" "(" Bits "," Bits ")" [function, hook(BITS.feq)]
+                | "flt" "(" Bits "," Bits ")" [function, hook(BITS.flt)]
+                | "fle" "(" Bits "," Bits ")" [function, hook(BITS.fle)]
+                | "fnan" "(" Bits ")"         [function, hook(BITS.fnan)]
+endmodule
+
+// Not in K. The last argument of `load` and `store` says whether the byte at the lowest address is
+// the most significant one.
+module MEMORY
+  imports BITS
+  imports BYTES
+  imports MAP
+  syntax Memory ::= "filled" "(" Bits ")"           [symbol(filled)]
+                  | "memory" "(" Memory "," Map ")" [symbol(memory)]
+  syntax Bits ::= "load" "(" Memory "," Bits "," Int "," Bool ")" [function, hook(MEMORY.load)]
+  syntax Memory ::= "store" "(" Memory "," Bits "," Bits "," Bool ")" [function, hook(MEMORY.store)]
+                  | "put" "(" Memory "," Bits "," Bytes ")"           [function, hook(MEMORY.put)]
+endmodule
+
 module K-IO
   imports LIST
   imports STRING

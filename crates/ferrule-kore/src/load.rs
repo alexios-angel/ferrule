@@ -257,6 +257,13 @@ impl<'f, 'a> Loader<'f, 'a> {
             let (kind, place) = match hook {
                 "BOOL.Bool" => (SortKind::Bool, Some(&mut values.boolean)),
                 "INT.Int" => (SortKind::Int, Some(&mut values.int)),
+                "BITS.Bits" if values.bits.is_empty() => {
+                    (SortKind::AnyBits, Some(&mut values.any_bits))
+                }
+                "BITS.Bits" => {
+                    let message = "a definition can't have both Bits and MInt";
+                    return Err(self.error(sentence.offset, message));
+                }
                 "STRING.String" => (SortKind::String, Some(&mut values.string)),
                 "BYTES.Bytes" => (SortKind::Bytes, Some(&mut values.bytes)),
                 "LIST.List" => (SortKind::List(self.collection_symbols(sentence, sort, 1)?), None),

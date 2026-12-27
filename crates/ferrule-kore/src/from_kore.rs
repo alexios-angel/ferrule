@@ -262,6 +262,12 @@ impl Definition {
                 let value: BigInt = number.parse().map_err(|_| wrong())?;
                 Ok(store.wrap(width, &value))
             }
+            SortKind::AnyBits => {
+                let (number, width) = text.split_once('p').ok_or_else(wrong)?;
+                let value: BigInt = number.parse().map_err(|_| wrong())?;
+                let width = width.parse().ok().filter(|&width| width > 0).ok_or_else(wrong)?;
+                Ok(store.wrap(width, &value))
+            }
             SortKind::String => Ok(store.string(text)),
             SortKind::Bytes => {
                 let bytes: Result<Vec<u8>, _> = text.chars().map(u8::try_from).collect();
