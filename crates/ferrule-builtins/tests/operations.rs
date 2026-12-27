@@ -252,6 +252,24 @@ fn a_machine_integer_of_any_width_becomes_bytes_and_back() {
     assert_eq!(apply_wide(store, 16, "MINT.bytes2MInt", &[long]), Ok(last));
 }
 
+/// K has these two operations, but its compiled code can't compute either of them.
+#[test]
+fn a_machine_integer_changes_its_width_with_or_without_its_sign() {
+    let store = &mut Store::new();
+    for (from, to) in (1..=7).flat_map(|from| (1..=7).map(move |to| (from, to))) {
+        for value in 0..1u32 << from {
+            let is_negative = value >> (from - 1) == 1;
+            let above = if is_negative { u32::MAX << from } else { 0 };
+            let kept = (1 << to) - 1;
+            let number = bits(store, from, value);
+            let (plain, signed) =
+                (bits(store, to, value & kept), bits(store, to, (value | above) & kept));
+            assert_eq!(apply_wide(store, to, "MINT.round", &[number]), Ok(plain));
+            assert_eq!(apply_wide(store, to, "MINT.sext", &[number]), Ok(signed));
+        }
+    }
+}
+
 #[test]
 fn a_place_can_be_a_machine_integer_of_any_width() {
     let store = &mut Store::new();
