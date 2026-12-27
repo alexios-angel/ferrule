@@ -10,6 +10,7 @@ license = "Apache-2.0 WITH LLVM-exception"
 publish = false
 
 [workspace.dependencies]
+ferrule-builtins = { path = "crates/ferrule-builtins" }
 ferrule-term = { path = "crates/ferrule-term" }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
 # PyO3 converts Python's integers to this version.

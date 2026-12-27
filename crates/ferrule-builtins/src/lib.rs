@@ -1,0 +1,31 @@
+//! The operations that are built into the engine, in one table.
+//!
+//! Each file holds the operations of one K module. To add an operation, add one entry to the table
+//! in its file, and a case to `tests/operations.rs`.
+
+mod bool;
+mod call;
+mod int;
+mod kequal;
+
+pub use call::{Call, Outcome, Problem};
+
+/// A built-in operation.
+pub struct Builtin {
+    /// The name that a definition calls it by, such as `INT.add`.
+    pub hook: &'static str,
+    /// Computes it.
+    pub run: fn(&mut Call) -> Outcome,
+}
+
+const TABLES: &[&[Builtin]] = &[bool::TABLE, int::TABLE, kequal::TABLE];
+
+/// Every built-in operation.
+pub fn all() -> impl Iterator<Item = &'static Builtin> {
+    TABLES.iter().copied().flatten()
+}
+
+/// The operation with this name.
+pub fn find(hook: &str) -> Option<&'static Builtin> {
+    all().find(|builtin| builtin.hook == hook)
+}
