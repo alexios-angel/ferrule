@@ -18,6 +18,7 @@ ferrule-cli = { path = "crates/ferrule-cli" }
 ferrule-engine = { path = "crates/ferrule-engine" }
 ferrule-front = { path = "crates/ferrule-front" }
 ferrule-kore = { path = "crates/ferrule-kore" }
+ferrule-prove = { path = "crates/ferrule-prove" }
 ferrule-smt = { path = "crates/ferrule-smt" }
 ferrule-symbolic = { path = "crates/ferrule-symbolic" }
 ferrule-term = { path = "crates/ferrule-term" }

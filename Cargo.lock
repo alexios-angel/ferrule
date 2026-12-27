@@ -412,6 +412,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrule-prove"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "ferrule-builtins",
+ "ferrule-engine",
+ "ferrule-front",
+ "ferrule-kore",
+ "ferrule-smt",
+ "ferrule-term",
+ "num-bigint",
+ "proptest",
+]
+
+[[package]]
 name = "ferrule-py"
 version = "0.1.0"
 dependencies = [

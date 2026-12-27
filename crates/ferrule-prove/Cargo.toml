@@ -1,0 +1,28 @@
+[package]
+name = "ferrule-prove"
+description = "Proves what a definition claims about programs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferrule-builtins.workspace = true
+ferrule-engine.workspace = true
+ferrule-kore.workspace = true
+ferrule-smt.workspace = true
+ferrule-term.workspace = true
+num-bigint.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+ferrule-front.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "claims"
+harness = false
+
+[lints]
+workspace = true

@@ -281,6 +281,7 @@ Each uses only those above it.
 | `ferrule-engine` | compiles rules to decision trees and runs them |
 | `ferrule-smt` | talks to Z3 |
 | `ferrule-symbolic` | runs programs with unknown inputs, and answers questions about them |
+| `ferrule-prove` | proves the claims of a definition |
 | `ferrule-check` | says whether two programs mean the same, and whether a rewrite rule is right |
 | `ferrule-cli` | the `ferrule` command |
 | `ferrule-py` | the Python package |
@@ -339,6 +340,7 @@ tests/wheel          # installs the wheel on its own and runs the examples above
 cargo bench -p ferrule-engine     # steps
 cargo bench -p ferrule-symbolic   # questions about every input
 cargo bench -p ferrule-check      # comparisons and rules
+cargo bench -p ferrule-prove      # claims
 ```
 
 `tests/k/speed.py` compares Ferrule's speed with the real K's. It needs podman.

@@ -366,3 +366,45 @@ file = "crates/ferrule-check/src/decide.rs"
 old = "if self.facts.private_frame {"
 new = "if self.facts.private_frame || true {"
 test = "pytest tests/python/test_equivalence.py -k callee"
+
+[[break]]
+why = "a claim proves itself without a step"
+file = "crates/ferrule-prove/src/proof.rs"
+old = "        if state.has_moved\n"
+new = "        if (state.has_moved || true)\n"
+test = "test -p ferrule-prove --test claims"
+
+[[break]]
+why = "a proof goes on with what might have been the end"
+file = "crates/ferrule-prove/src/proof.rs"
+old = "        // This isn't the end yet. So the variables of the claim don't stand for anything so far.\n        self.numbers.path.truncate(known);\n"
+new = "        let _ = known;\n"
+test = "test -p ferrule-prove --test claims"
+
+[[break]]
+why = "a proof may use a claim that has none"
+file = "crates/ferrule-prove/src/proof.rs"
+old = "(!has_failed(proof)).then_some("
+new = "(false && !has_failed(proof)).then_some("
+test = "test -p ferrule-prove --test claims"
+
+[[break]]
+why = "only the first rule that fits is followed in a proof"
+file = "crates/ferrule-prove/src/proof.rs"
+old = "Ok(found.into_iter().map(state).collect())"
+new = "Ok(found.into_iter().take(1).map(state).collect())"
+test = "test -p ferrule-prove --test claims"
+
+[[break]]
+why = "a claim is used where its condition doesn't hold"
+file = "crates/ferrule-prove/src/proof.rs"
+old = "        wanted.push(self.evaluate(condition)?);\n"
+new = "        self.evaluate(condition)?;\n"
+test = "test -p ferrule-prove --test claims"
+
+[[break]]
+why = "Z3 gets another comparison than K has"
+file = "crates/ferrule-prove/src/numbers.rs"
+old = "\"(<= $0 $1)\""
+new = "\"(< $0 $1)\""
+test = "test -p ferrule-prove --lib"
