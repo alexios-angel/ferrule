@@ -42,3 +42,10 @@ file = "crates/ferrule-builtins/src/call.rs"
 old = "self.number(index)?.ok_or(Problem::TooLarge)?;"
 new = "self.number(index)?.ok_or(Problem::Undefined)?;"
 test = "-p ferrule-builtins"
+
+[[break]]
+why = "an empty text is found at the end as well"
+file = "crates/ferrule-builtins/src/string.rs"
+old = "(from..length).find(test)"
+new = "(from..=length).find(test)"
+test = "-p ferrule-builtins"

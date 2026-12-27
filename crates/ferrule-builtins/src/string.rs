@@ -86,7 +86,8 @@ fn starts_with_any(text: &str, characters: &str) -> bool {
 }
 
 /// Looks for the first place from the given one on, or for the last place up to it, and gives -1
-/// if there is none. Like K, it never finds a last place for an empty text.
+/// if there is none. As in K, an empty text is in front of each character and not at the end, and
+/// it has no last place.
 fn find(call: &mut Call, backwards: bool, test: fn(&str, &str) -> bool) -> Outcome {
     let (text, wanted) = (call.string(0)?, call.string(1)?);
     let length = text.chars().count();
@@ -95,7 +96,7 @@ fn find(call: &mut Call, backwards: bool, test: fn(&str, &str) -> bool) -> Outco
     let place = if backwards {
         (0..=from.min(length)).rev().find(test).filter(|_| !wanted.is_empty())
     } else {
-        (from..=length).find(test)
+        (from..length).find(test)
     };
     let place = place.map_or(-1, |place| place as i64);
     Ok(call.store.small_int(place))

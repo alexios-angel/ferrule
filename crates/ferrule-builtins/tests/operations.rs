@@ -131,6 +131,8 @@ fn a_place_in_a_text_counts_characters() {
         ("STRING.find", &[text, "日"], &[0], Some(1)),
         ("STRING.find", &[text, "日"], &[2], Some(4)),
         ("STRING.find", &[text, "日"], &[5], Some(-1)),
+        ("STRING.find", &[text, ""], &[4], Some(4)),
+        ("STRING.find", &[text, ""], &[5], Some(-1)),
         ("STRING.rfind", &[text, "日"], &[5], Some(4)),
         ("STRING.rfind", &[text, "日"], &[3], Some(1)),
         ("STRING.rfind", &[text, "日"], &[0], Some(-1)),
