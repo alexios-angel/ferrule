@@ -148,8 +148,12 @@ impl Expression<'_> {
             Way::Rules(function) => Instruction::Call { function, count },
             Way::Missing => Instruction::Unsupported { symbol },
             Way::Builtin(builtin) => match builtin.hook {
-                "BOOL.and" | "BOOL.andThen" => return Ok(decided_by_first(args, false, labels)),
-                "BOOL.or" | "BOOL.orElse" => return Ok(decided_by_first(args, true, labels)),
+                "BOOL.and" | "BOOL.andThen" => {
+                    return Ok(decided_by_first(symbol, args, false, labels));
+                }
+                "BOOL.or" | "BOOL.orElse" => {
+                    return Ok(decided_by_first(symbol, args, true, labels));
+                }
                 "KEQUAL.ite" => return Ok(choice(args, labels)),
                 _ => Instruction::Builtin { builtin, symbol, count },
             },
@@ -285,12 +289,18 @@ fn new_label(labels: &mut Vec<Pc>) -> u32 {
 }
 
 /// "And" and "or" compute the second argument only if the first doesn't have the value `enough`.
-fn decided_by_first(args: &[TermId], enough: bool, labels: &mut Vec<Pc>) -> Vec<Work> {
+fn decided_by_first(
+    symbol: SymbolId,
+    args: &[TermId],
+    enough: bool,
+    labels: &mut Vec<Pc>,
+) -> Vec<Work> {
     let end = new_label(labels);
     vec![
         Work::Term(args[0]),
-        Work::Emit(Instruction::JumpKeeping { value: enough, to: end }),
+        Work::Emit(Instruction::JumpKeeping { symbol, value: enough, to: end }),
         Work::Term(args[1]),
+        Work::Emit(Instruction::Both),
         Work::Label(end),
     ]
 }

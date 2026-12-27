@@ -14,9 +14,9 @@ pub(crate) const TABLE: &[Builtin] = &[
 ];
 
 fn equal(call: &Call) -> Result<bool, Problem> {
-    let same = call.args[0] == call.args[1];
-    if !same {
-        call.is_certain(call.args.iter().copied())?;
+    let (a, b) = (call.args[0], call.args[1]);
+    if a != b && call.store.may_be_equal(a, b) {
+        return Err(Problem::Unknown);
     }
-    Ok(same)
+    Ok(a == b)
 }

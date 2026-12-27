@@ -5,7 +5,8 @@
 
 use crate::code::{Code, Function, Instruction, Pc, Register, Shape, Table};
 use crate::engine::{Engine, Limit, Limits, Stop};
-use ferrule_builtins::{Builtin, Call, Problem};
+use crate::unknowns::Unknowns;
+use ferrule_builtins::{Builtin, Call, Outcome, Problem};
 use ferrule_term::{Collection, SortId, Store, SymbolId, TermId, View};
 use std::time::Instant;
 
@@ -39,6 +40,10 @@ pub(crate) struct Machine<'a> {
     limits: Limits,
     deadline: Option<Instant>,
     interrupted: &'a mut dyn FnMut() -> bool,
+    /// How to compute with unknown values, if that is wanted.
+    unknowns: Option<&'a mut dyn Unknowns>,
+    /// The first arguments of an "and" or an "or" that aren't known, while the second is computed.
+    open: Vec<Open>,
     /// The limits are looked at when this many rules were applied.
     next_check: u64,
     /// The memory is cleaned up when the store has grown to this size.
@@ -55,6 +60,15 @@ struct Frame<'a> {
     next: Pc,
     base: usize,
     choices: usize,
+}
+
+/// An "and" or an "or" whose first argument isn't known.
+#[derive(Clone, Copy)]
+struct Open {
+    symbol: SymbolId,
+    condition: TermId,
+    /// Where on the stack it is.
+    at: usize,
 }
 
 /// A place where another entry of a map or a set can be tried.
@@ -110,9 +124,18 @@ impl<'a> Machine<'a> {
             limits,
             deadline: Instant::now().checked_add(limits.time),
             interrupted,
+            unknowns: None,
+            open: Vec::new(),
             next_check: ROUND.min(limits.steps.saturating_add(1)),
             spare: None,
         }
+    }
+
+    /// Computes with unknown values, instead of stopping at the first one.
+    pub(crate) fn with_unknowns(mut self, unknowns: &'a mut dyn Unknowns) -> Machine<'a> {
+        self.unknowns = Some(unknowns);
+        self.keep_everything();
+        self
     }
 
     /// Never throws a term away, for a caller that holds on to some between two steps.
@@ -248,12 +271,12 @@ impl<'a> Machine<'a> {
                         pc = otherwise;
                     }
                 }
-                Instruction::JumpKeeping { value, to } => {
-                    if self.pop_bool()? == value {
-                        self.stack.push(TermId::from_bool(value));
+                Instruction::JumpKeeping { symbol, value, to } => {
+                    if self.first_decides(symbol, value)? {
                         pc = to;
                     }
                 }
+                Instruction::Both => self.both()?,
                 Instruction::Jump { to } => pc = to,
                 Instruction::Chosen => {
                     self.applied += 1;
@@ -263,7 +286,6 @@ impl<'a> Machine<'a> {
                 }
 
                 Instruction::Step => {
-                    self.depth += 1;
                     self.start_step()?;
                     if self.depth == self.most_depth {
                         return Ok(self.configuration(false));
@@ -271,8 +293,7 @@ impl<'a> Machine<'a> {
                     pc = self.code.step.start;
                 }
                 Instruction::Found { then } => {
-                    let term = self.pop();
-                    self.found.push(term);
+                    self.found.extend(self.stack.pop());
                     pc = then;
                 }
                 Instruction::Priority { priority } => {
@@ -308,8 +329,73 @@ impl<'a> Machine<'a> {
         match self.pop() {
             TermId::TRUE => Ok(true),
             TermId::FALSE => Ok(false),
-            unknown => Err(Stop::Unknown(unknown)),
+            unknown => self.decide(unknown).ok_or(Stop::Unknown(unknown)),
         }
+    }
+
+    fn decide(&mut self, condition: TermId) -> Option<bool> {
+        self.unknowns.as_mut()?.decide(self.store, condition)
+    }
+
+    /// Whether the first argument of an "and" or an "or" is enough. If it isn't known, it stays on
+    /// the stack.
+    fn first_decides(&mut self, symbol: SymbolId, enough: bool) -> Result<bool, Stop> {
+        let condition = self.pop();
+        self.stack.push(condition);
+        match self.pop_bool() {
+            Ok(value) if value == enough => {
+                self.stack.push(TermId::from_bool(value));
+                Ok(true)
+            }
+            Ok(_) => Ok(false),
+            Err(_) if self.unknowns.is_some() => {
+                self.open.push(Open { symbol, condition, at: self.stack.len() });
+                self.stack.push(condition);
+                Ok(false)
+            }
+            Err(stop) => Err(stop),
+        }
+    }
+
+    /// Puts the arguments of an "and" or an "or" together, if the first one is still there.
+    fn both(&mut self) -> Result<(), Stop> {
+        if let Some(open) = self.open.pop_if(|open| open.at + 2 == self.stack.len()) {
+            let (sort, _) = self.engine.result(open.symbol);
+            let hook = if self.engine.is_and(open.symbol) { "BOOL.and" } else { "BOOL.or" };
+            let result = self.unknown_result(hook, 2, sort, 0);
+            let result = result.map_err(|_| Stop::Unknown(open.condition))?;
+            self.stack.truncate(open.at);
+            self.stack.push(result);
+        }
+        Ok(())
+    }
+
+    /// Computes an operation on unknown values. Its arguments stay on the stack.
+    fn unknown_result(
+        &mut self,
+        hook: &'static str,
+        count: usize,
+        sort: SortId,
+        width: u32,
+    ) -> Outcome {
+        let Some(unknowns) = self.unknowns.as_mut() else { return Err(Problem::Unknown) };
+        let args = &self.stack[self.stack.len() - count..];
+        let names = self.engine.names();
+        unknowns.apply(hook, &mut Call { store: self.store, args, sort, width, names })
+    }
+
+    /// The reason to stop. If the second argument of an "and" can't be computed, the first one has
+    /// to be known before, because it may make the second one superfluous.
+    pub(crate) fn reason(&mut self, stop: Stop) -> Stop {
+        match (stop, self.open.pop()) {
+            (Stop::Undefined(_) | Stop::Unknown(_), Some(open)) => Stop::Unknown(open.condition),
+            _ => stop,
+        }
+    }
+
+    /// The configuration that the last step started from, after that step has stopped.
+    pub(crate) fn before_step(&mut self) -> TermId {
+        self.code.outline.build(self.store, &self.stack[..self.parts])
     }
 }
 
@@ -358,23 +444,25 @@ impl Machine<'_> {
         });
     }
 
-    fn value_in(&self, term: Register, table: u32) -> Result<Option<Pc>, Stop> {
+    fn value_in(&mut self, term: Register, table: u32) -> Result<Option<Pc>, Stop> {
         let term = self.get(term);
+        let term = self.decide(term).map_or(term, TermId::from_bool);
         let Table::Values(places) = &self.code.tables[table as usize] else {
             unreachable!("the compiler made a table of values")
         };
         match places.binary_search_by_key(&term, |&(value, _)| value) {
             Ok(at) => Ok(Some(places[at].1)),
-            Err(_) if self.store.has_unknowns(term) => Err(Stop::Unknown(term)),
-            Err(_) => Ok(None),
+            Err(_) => {
+                let maybe = places.iter().any(|&(value, _)| self.store.may_be_equal(term, value));
+                if maybe { Err(Stop::Unknown(term)) } else { Ok(None) }
+            }
         }
     }
 
     fn same(&self, a: Register, b: Register) -> Result<bool, Stop> {
         let (a, b) = (self.get(a), self.get(b));
-        if a != b
-            && let Some(unknown) = [a, b].into_iter().find(|&term| self.store.has_unknowns(term))
-        {
+        if a != b && self.store.may_be_equal(a, b) {
+            let unknown = if self.store.has_unknowns(a) { a } else { b };
             return Err(Stop::Unknown(unknown));
         }
         Ok(a == b)
@@ -609,13 +697,18 @@ impl Machine<'_> {
             width,
             names: self.engine.names(),
         };
-        let result = match (builtin.run)(&mut call) {
+        let mut result = (builtin.run)(&mut call);
+        if result == Err(Problem::Unknown) {
+            result = self.unknown_result(builtin.hook, count as usize, sort, width);
+        }
+        let result = match result {
             Ok(result) => result,
             Err(Problem::TooLarge) => return Err(Stop::Limit(Limit::Memory)),
             Err(problem) => {
                 let term = self.build(symbol, count);
                 return Err(match problem {
                     Problem::Undefined => Stop::Undefined(term),
+                    Problem::Depends(condition) => Stop::Unknown(condition),
                     _ => Stop::Unknown(term),
                 });
             }
@@ -654,6 +747,10 @@ impl<'a> Machine<'a> {
 
     /// Moves the parts of the next configuration to the first registers.
     fn start_step(&mut self) -> Result<(), Stop> {
+        self.depth += 1;
+        if let Some(unknowns) = self.unknowns.as_mut() {
+            unknowns.stepped();
+        }
         self.drop_choices(0);
         let next = self.stack.len() - self.parts;
         self.stack.copy_within(next.., 0);

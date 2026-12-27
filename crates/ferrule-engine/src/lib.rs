@@ -28,6 +28,8 @@ mod machine;
 mod outline;
 mod rows;
 mod tree;
+mod unknowns;
 
 pub use compile::Refusal;
 pub use engine::{Engine, Input, Interrupted, Limit, Limits, Reach, Run, SearchError, Stop};
+pub use unknowns::{Partial, Pause, Unknowns};

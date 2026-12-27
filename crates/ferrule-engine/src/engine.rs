@@ -5,6 +5,7 @@ use crate::compile::{Compiler, Refusal, name};
 use crate::expression::{Expression, Finished};
 use crate::machine::{End, Machine};
 use crate::tree::Goal;
+use crate::unknowns::{Partial, Pause, Unknowns};
 use ferrule_kore::{Definition, SortKind};
 use ferrule_term::{SortId, Store, SymbolId, TermId};
 use std::collections::{HashMap, HashSet};
@@ -159,12 +160,21 @@ impl Engine {
         &self.definition
     }
 
-    pub(crate) fn names(&self) -> &[String] {
+    /// The name of each symbol, by its number.
+    pub fn names(&self) -> &[String] {
         &self.names
     }
 
     pub(crate) fn result(&self, symbol: SymbolId) -> (SortId, u32) {
         self.results[symbol.0 as usize]
+    }
+
+    pub(crate) fn is_and(&self, symbol: SymbolId) -> bool {
+        self.definition
+            .symbol(symbol)
+            .hook
+            .as_deref()
+            .is_some_and(|hook| hook.starts_with("BOOL.and"))
     }
 
     /// The first configuration of a program. A whole configuration is its own start. Functions in
@@ -242,6 +252,49 @@ impl Engine {
             unreachable!("only a search ends in another way")
         };
         Ok(Run { term, steps: machine.depth, finished })
+    }
+
+    /// Like [`Engine::evaluate`], but with unknown values.
+    pub fn evaluate_unknown(
+        &self,
+        store: &mut Store,
+        term: TermId,
+        limits: Limits,
+        interrupted: Interrupted,
+        unknowns: &mut dyn Unknowns,
+    ) -> Result<TermId, Stop> {
+        let (code, registers) = self.input(store, term);
+        let machine = Machine::new(self, &self.code, store, limits, interrupted);
+        let mut machine = machine.with_unknowns(unknowns);
+        machine.value(&code, registers).map_err(|stop| machine.reason(stop))
+    }
+
+    /// Applies rewrite rules to a configuration without functions, until none fits, `depth` of them
+    /// were applied, or an unknown value has to be known.
+    pub fn explore(
+        &self,
+        store: &mut Store,
+        configuration: TermId,
+        depth: u64,
+        limits: Limits,
+        interrupted: Interrupted,
+        unknowns: &mut dyn Unknowns,
+    ) -> Result<Partial, Stop> {
+        let machine = Machine::new(self, &self.code, store, limits, interrupted);
+        let mut machine = machine.with_unknowns(unknowns);
+        machine.most_depth = depth;
+        let (term, pause) = match machine.rewrite(configuration) {
+            Ok(End::Configuration { term, finished: true }) => (term, Pause::Finished),
+            Ok(End::Configuration { term, finished: false }) => (term, Pause::Depth),
+            Ok(_) => unreachable!("only a search ends in another way"),
+            Err(stop) => match machine.reason(stop) {
+                // The first step may have stopped before it has taken the configuration apart.
+                Stop::Unknown(term) if machine.depth == 0 => (configuration, Pause::Depends(term)),
+                Stop::Unknown(term) => (machine.before_step(), Pause::Depends(term)),
+                stop => return Err(stop),
+            },
+        };
+        Ok(Partial { term, steps: machine.depth, applied: machine.applied, pause })
     }
 
     /// Follows every rule that fits, and gives every configuration in which that ends, or that is

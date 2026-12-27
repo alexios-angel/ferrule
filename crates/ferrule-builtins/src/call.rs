@@ -27,6 +27,8 @@ pub enum Problem {
     Undefined,
     /// It depends on something that isn't known.
     Unknown,
+    /// The same, but this Boolean would decide it. Only operations on unknown values say so.
+    Depends(TermId),
     /// The result would fill the memory, such as 2 to the power of 2^40.
     TooLarge,
 }

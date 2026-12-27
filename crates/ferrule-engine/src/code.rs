@@ -171,14 +171,20 @@ pub(crate) enum Instruction {
     JumpUnless {
         otherwise: Pc,
     },
-    /// Jumps if the Boolean on the stack is `value`, and leaves it there. Otherwise takes it.
+    /// The first argument of an "and" or an "or" is on the stack. Jumps if it is `value`, and
+    /// leaves it there. Takes it if it is the opposite. If it isn't known, the second argument is
+    /// computed as well.
     JumpKeeping {
+        symbol: SymbolId,
         value: bool,
         to: Pc,
     },
     Jump {
         to: Pc,
     },
+    /// Both arguments of an "and" or an "or" are on the stack, if the first one didn't decide it.
+    /// Otherwise there is only the result.
+    Both,
     /// A rule was chosen, and only its right side is left to build.
     Chosen,
     /// The result of a function is on the stack.
