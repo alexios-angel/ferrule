@@ -43,7 +43,7 @@ const PROGRAMS: &[(&str, &str, &str, bool)] = &[
     ),
     (
         "different for one input",
-        "uint32 f(uint32 a) { return a * 2654435761 == 305419896 ? 1 : a; }",
+        "uint32 f(uint32 a) { return a * (uint32) 2654435761 == 305419896 ? 1 : a; }",
         "uint32 f(uint32 a) { return a; }",
         false,
     ),
