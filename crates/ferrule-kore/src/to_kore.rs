@@ -71,6 +71,11 @@ where
     }
 }
 
+/// Writes texts one after the other. `write!` can do that too, but takes longer for each of them.
+fn write_all(f: &mut Formatter, parts: &[&str]) -> fmt::Result {
+    parts.iter().try_for_each(|part| f.write_str(part))
+}
+
 impl Display for Printed<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let sort = self.definition.sort_of(self.store, self.term);
@@ -103,7 +108,7 @@ impl Printed<'_> {
         let sort = self.definition.sort_of(self.store, term);
         if sort != wanted {
             let name = |sort| &self.definition.sort(sort).name;
-            write!(f, "inj{{{}, {}}}(", name(sort), name(wanted))?;
+            write_all(f, &["inj{", name(sort), ", ", name(wanted), "}("])?;
             pending.push(Work::Text(")"));
         }
         self.term(f, term, sort, pending)
@@ -125,7 +130,7 @@ impl Printed<'_> {
         }
         let args = args.iter().zip(&symbol.args).map(|(&arg, &sort)| Work::Term(arg, sort));
         push_list(pending, args, ")");
-        write!(f, "{}(", symbol.name)
+        write_all(f, &[&symbol.name, "("])
     }
 
     fn term(
@@ -137,7 +142,7 @@ impl Printed<'_> {
     ) -> fmt::Result {
         let sort_name = &self.definition.sort(sort).name;
         let literal = |f: &mut Formatter, text: &str| {
-            write!(f, "\\dv{{{sort_name}}}(")?;
+            write_all(f, &["\\dv{", sort_name, "}("])?;
             write_string(f, text)?;
             f.write_str(")")
         };

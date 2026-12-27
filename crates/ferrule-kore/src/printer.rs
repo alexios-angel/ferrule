@@ -5,19 +5,23 @@ use std::fmt::{self, Display, Formatter, Write};
 
 /// Writes text in quotes, with escapes for everything but printable ASCII.
 pub(crate) fn write_string(out: &mut impl Write, text: &str) -> fmt::Result {
+    let is_special = |it: char| !matches!(it, ' '..='~') || matches!(it, '"' | '\\');
     out.write_char('"')?;
-    for character in text.chars() {
-        match character {
-            '"' => out.write_str("\\\"")?,
-            '\\' => out.write_str("\\\\")?,
-            '\n' => out.write_str("\\n")?,
-            '\r' => out.write_str("\\r")?,
-            '\t' => out.write_str("\\t")?,
-            '\u{c}' => out.write_str("\\f")?,
-            ' '..='~' => out.write_char(character)?,
-            '\0'..='\u{ff}' => write!(out, "\\x{:02x}", u32::from(character))?,
-            '\0'..='\u{ffff}' => write!(out, "\\u{:04x}", u32::from(character))?,
-            _ => write!(out, "\\U{:08x}", u32::from(character))?,
+    // Each piece has at most one special character, at its end.
+    for piece in text.split_inclusive(is_special) {
+        let plain = piece.trim_end_matches(is_special);
+        out.write_str(plain)?;
+        match piece[plain.len()..].chars().next() {
+            None => {}
+            Some('"') => out.write_str("\\\"")?,
+            Some('\\') => out.write_str("\\\\")?,
+            Some('\n') => out.write_str("\\n")?,
+            Some('\r') => out.write_str("\\r")?,
+            Some('\t') => out.write_str("\\t")?,
+            Some('\u{c}') => out.write_str("\\f")?,
+            Some(it @ '\0'..='\u{ff}') => write!(out, "\\x{:02x}", u32::from(it))?,
+            Some(it @ '\0'..='\u{ffff}') => write!(out, "\\u{:04x}", u32::from(it))?,
+            Some(it) => write!(out, "\\U{:08x}", u32::from(it))?,
         }
     }
     out.write_char('"')
