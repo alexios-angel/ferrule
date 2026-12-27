@@ -3,8 +3,8 @@
 //! never sees an unknown.
 
 use ferrule_builtins::{Call, Outcome, Problem, find};
-use ferrule_term::{SortId, Store, SymbolId, TermId};
-use num_bigint::BigInt;
+use ferrule_term::{SortId, Store, SymbolId, TermId, View};
+use num_bigint::{BigInt, BigUint};
 use proptest::prelude::*;
 
 /// Operations don't look at the sorts of their arguments, so one sort is enough here.
@@ -26,6 +26,10 @@ fn apply_wide(store: &mut Store, width: u32, hook: &str, args: &[TermId]) -> Out
 
 fn apply(store: &mut Store, hook: &str, args: &[TermId]) -> Outcome {
     apply_wide(store, 0, hook, args)
+}
+
+fn bits(store: &mut Store, width: u32, value: u32) -> TermId {
+    store.bits(width, &BigUint::from(value))
 }
 
 /// Applies an operation on text to texts and places.
@@ -208,6 +212,70 @@ fn nothing_outside_of_the_bytes_is_touched() {
         let wanted = wanted.map(|bytes| store.bytes(bytes)).ok_or(Problem::Undefined);
         assert_eq!(apply(store, hook, args), wanted, "{hook} {args:?}");
     }
+}
+
+#[test]
+fn a_place_can_be_a_machine_integer_of_any_width() {
+    let store = &mut Store::new();
+    let items = [5, 6, 7].map(|value| store.small_int(value));
+    let (list, bytes) = (store.list(SORT, &items), store.bytes(&[5, 6, 7]));
+    // The last place is 255 without a sign and -1 with one, and a place has none.
+    let (one, three, last) = (bits(store, 8, 1), bits(store, 8, 3), bits(store, 8, 255));
+    let six = bits(store, 8, 6);
+    assert_eq!(apply(store, "LIST.getMInt", &[list, one]), Ok(items[1]));
+    assert_eq!(apply(store, "LIST.getMInt", &[list, last]), Err(Problem::Undefined));
+    assert_eq!(apply_wide(store, 8, "LIST.sizeMInt", &[list]), Ok(three));
+    let changed = store.list(SORT, &[items[0], items[0], items[2]]);
+    assert_eq!(apply(store, "LIST.updateMInt", &[list, one, items[0]]), Ok(changed));
+    assert_eq!(apply_wide(store, 8, "BYTES.getMInt", &[bytes, one]), Ok(six));
+    assert_eq!(apply_wide(store, 8, "BYTES.getMInt", &[bytes, three]), Err(Problem::Undefined));
+    assert_eq!(apply_wide(store, 8, "BYTES.lengthMInt", &[bytes]), Ok(three));
+}
+
+/// Two unknown items may turn out to be the same, and the order depends on what they are.
+#[test]
+fn unknown_keys_leave_the_order_and_the_number_open() {
+    let store = &mut Store::new();
+    let (three, unknown) = (store.small_int(3), store.unknown(SORT, "X", 0));
+    let (one, two) = (store.list(SORT, &[unknown]), store.list(SORT, &[three, unknown]));
+    let (one, two) = (
+        apply(store, "SET.list2set", &[one]).unwrap(),
+        apply(store, "SET.list2set", &[two]).unwrap(),
+    );
+    for hook in ["SET.size", "SET.choice", "SET.set2list"] {
+        assert_eq!(apply(store, hook, &[two]), Err(Problem::Unknown), "{hook}");
+    }
+    assert_eq!(apply(store, "SET.size", &[one]), Ok(store.small_int(1)));
+    assert_eq!(apply(store, "SET.choice", &[one]), Ok(unknown));
+
+    let empty = store.empty_map(SORT);
+    let mut map = |keys: &[TermId]| {
+        keys.iter().fold(empty, |map, &key| {
+            let View::Map(entries) = store.view(map) else { unreachable!() };
+            store.insert_entry(entries, key, three)
+        })
+    };
+    let (one, two) = (map(&[unknown]), map(&[three, unknown]));
+    for hook in ["MAP.choice", "MAP.keys_list", "MAP.values"] {
+        assert_eq!(apply(store, hook, &[two]), Err(Problem::Unknown), "{hook}");
+        assert!(apply(store, hook, &[one]).is_ok(), "{hook}");
+        assert_eq!(apply(store, hook, &[empty]).is_ok(), hook != "MAP.choice", "{hook}");
+    }
+}
+
+#[test]
+fn a_set_becomes_a_list_and_back() {
+    let store = &mut Store::new();
+    let items = [3, 1, 3, 2].map(|value| store.small_int(value));
+    let list = store.list(SORT, &items);
+    let set = apply(store, "SET.list2set", &[list]).unwrap();
+    assert_eq!(apply(store, "SET.size", &[set]), Ok(items[0]));
+    let sorted = apply(store, "SET.set2list", &[set]).unwrap();
+    assert_eq!(apply(store, "SET.list2set", &[sorted]), Ok(set));
+    let chosen = apply(store, "SET.choice", &[set]).unwrap();
+    assert_eq!(apply(store, "SET.in", &[chosen, set]), Ok(TermId::TRUE));
+    let empty = store.empty_set(SORT);
+    assert_eq!(apply(store, "SET.choice", &[empty]), Err(Problem::Undefined));
 }
 
 #[test]
