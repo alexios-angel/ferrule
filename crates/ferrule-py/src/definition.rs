@@ -1,5 +1,6 @@
 //! Definitions and their constructors.
 
+use crate::builtin::{self, Target};
 use crate::convert::Converter;
 use crate::errors::{mistake, refusal};
 use crate::language::{Language, Source, Terms};
@@ -100,6 +101,28 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Default<'py> {
 
 #[pymethods]
 impl Definition {
+    /// Loads a definition that comes with Ferrule.
+    ///
+    /// `"pcode"` is Ghidra's p-code. `division` says what the processor does if it divides by zero,
+    /// or the smallest number by -1: `"traps"`, or `"zero"` if it gives 0 and the smallest number.
+    /// `"tree"` is a syntax tree for a `language`: `"c"`, `"c-wrapv"`, `"cpp"`, `"rust"`, `"java"` or
+    /// `"javascript"`. `pointer_size` is in bytes.
+    #[staticmethod]
+    #[pyo3(signature = (name, *, language = None, endian = "little", pointer_size = 8, division = None))]
+    fn builtin(
+        py: Python<'_>,
+        name: &str,
+        language: Option<&str>,
+        endian: &str,
+        pointer_size: u32,
+        division: Option<&str>,
+    ) -> PyResult<Definition> {
+        let target = Target { language, endian, pointer_size, division };
+        let mut files = builtin::files(name, &target).map_err(PyValueError::new_err)?;
+        let (file, text) = files.remove(0);
+        Definition::from_k_text(py, &text, &file, None, Some(files.into_iter().collect()))
+    }
+
     /// Loads a definition that the K framework has compiled: the file `definition.kore` in the
     /// folder that `kompile` writes.
     #[staticmethod]

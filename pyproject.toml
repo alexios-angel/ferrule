@@ -33,6 +33,7 @@ cache-keys = [
     { file = "Cargo.lock" },
     { file = "crates/**/*.rs" },
     { file = "crates/**/Cargo.toml" },
+    { file = "definitions/*.k" },
 ]
 
 [tool.pytest.ini_options]

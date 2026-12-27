@@ -51,6 +51,20 @@ class Definition:
         """
     def __repr__(self, /) -> str: ...
     @staticmethod
+    def builtin(name: str, *, language: str | None = None, endian: str = "little", pointer_size: SupportsIndex = 8, division: str | None = None) -> Definition:
+        """
+        Loads a definition that comes with Ferrule.
+
+        `"pcode"` is Ghidra's p-code. `division` says what the processor does if it divides by zero,
+        or the smallest number by -1: `"traps"`, or `"zero"` if it gives 0 and the smallest number.
+        `"tree"` is a syntax tree for a `language`: `"c"`, `"c-wrapv"`, `"cpp"`, `"rust"`, `"java"` or
+        `"javascript"`. `pointer_size` is in bytes.
+        """
+    def evaluate(self, /, term: Any, *, limits: Limits | None = None) -> Term:
+        """
+        Computes the functions in a term.
+        """
+    @staticmethod
     def from_k(path: str | PathLike[str], main: str | None = None) -> Definition:
         """
         Loads a definition from a `.k` file. `main` is its main module. Without it, that is the one

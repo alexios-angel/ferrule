@@ -3,6 +3,7 @@
 //! All the work is done in the other crates. This one turns Python data into terms and reasons to
 //! give up into exceptions, and lets other Python threads run in the meantime.
 
+mod builtin;
 mod convert;
 mod definition;
 mod errors;
