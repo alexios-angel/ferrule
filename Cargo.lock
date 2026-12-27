@@ -412,6 +412,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrule-smt"
+version = "0.1.0"
+dependencies = [
+ "num-bigint",
+]
+
+[[package]]
 name = "ferrule-term"
 version = "0.1.0"
 dependencies = [
