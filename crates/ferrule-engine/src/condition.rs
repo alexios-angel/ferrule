@@ -4,7 +4,7 @@
 //! `isKResult`. Those questions become checks of the tree. So a rule is out as soon as a symbol
 //! shows that its condition can't hold, and nothing is called to find out.
 
-use crate::compile::variables;
+use crate::compile::{is_list, variables};
 use ferrule_kore::{Definition, Rule};
 use ferrule_term::{SortId, SymbolId, TermId, View};
 use std::collections::{HashMap, HashSet};
@@ -105,7 +105,10 @@ fn sort_condition(
     let sort = *tests.get(&symbol)?;
     let variable = only_item(definition, arg)?;
     match definition.store.view(variable) {
-        View::Unknown { .. } => Some(SortCondition { variable, sort, belongs: true }),
+        // The rest of a list is never in a register, so nothing could look at its sort.
+        View::Unknown { sort: own, .. } if !is_list(definition, own) => {
+            Some(SortCondition { variable, sort, belongs: true })
+        }
         _ => None,
     }
 }

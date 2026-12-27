@@ -3,7 +3,7 @@
 //! The machine has one stack. A call puts its arguments there, and they become the first registers
 //! of the function. Its other registers follow, and above them the terms that it is working on.
 
-use crate::code::{Code, Function, Instruction, Pc, Register, Table};
+use crate::code::{Code, Function, Instruction, Pc, Register, Shape, Table};
 use crate::engine::{Engine, Limit, Limits, Stop};
 use ferrule_builtins::{Builtin, Call, Problem};
 use ferrule_term::{SortId, Store, SymbolId, TermId, View};
@@ -99,13 +99,21 @@ impl<'a> Machine<'a> {
                 Instruction::Sort { term, sort, then, otherwise } => {
                     pc = if self.has_sort(term, sort)? { then } else { otherwise };
                 }
+                Instruction::Items { list, shape, to, then, otherwise } => {
+                    pc = if self.items(list, shape, to)? { then } else { otherwise };
+                }
 
                 Instruction::Copy { from } => self.stack.push(self.get(from)),
                 Instruction::Constant { term } => self.stack.push(term),
+                Instruction::Middle { list, shape } => {
+                    let term = self.middle(list, shape)?;
+                    self.stack.push(term);
+                }
                 Instruction::Build { symbol, count } => {
                     let term = self.build(symbol, count);
                     self.stack.push(term);
                 }
+                Instruction::List { sort, count, lists } => self.list(sort, count, lists)?,
                 Instruction::Builtin { builtin, symbol, count } => {
                     self.builtin(builtin, symbol, count)?;
                 }
@@ -259,6 +267,27 @@ impl Machine<'_> {
         }
         Ok(false)
     }
+
+    fn items(&mut self, list: Register, shape: Shape, to: Register) -> Result<bool, Stop> {
+        let View::List { items, .. } = self.known(list)? else { return Ok(false) };
+        let (length, front, back) = (items.len(), shape.front as usize, shape.back as usize);
+        if length < front + back || (shape.exact && length != front + back) {
+            return Ok(false);
+        }
+        let list = self.get(list);
+        self.set_all(to, |store| &list_items(store, list)[..front]);
+        self.set_all(to + u32::from(shape.front), |store| {
+            &list_items(store, list)[length - back..]
+        });
+        Ok(true)
+    }
+}
+
+fn list_items(store: &Store, list: TermId) -> &[TermId] {
+    match store.view(list) {
+        View::List { items, .. } => items,
+        _ => unreachable!("the caller has checked it"),
+    }
 }
 
 /// Building terms.
@@ -269,6 +298,34 @@ impl Machine<'_> {
         let term = self.store.app(symbol, &self.stack[args..]);
         self.stack.truncate(args);
         term
+    }
+
+    /// The items of a list that a pattern didn't take.
+    fn middle(&mut self, list: Register, shape: Shape) -> Result<TermId, Stop> {
+        let View::List { sort, items } = self.known(list)? else {
+            unreachable!("`Items` has checked that this is a list")
+        };
+        let items = items[shape.front as usize..items.len() - shape.back as usize].to_vec();
+        Ok(self.store.list(sort, &items))
+    }
+
+    fn list(&mut self, sort: SortId, count: u32, lists: u64) -> Result<(), Stop> {
+        let start = self.stack.len() - count as usize;
+        let mut items = Vec::with_capacity(count as usize);
+        for (place, &part) in self.stack[start..].iter().enumerate() {
+            if lists >> (count as usize - 1 - place) & 1 == 0 {
+                items.push(part);
+                continue;
+            }
+            match self.store.view(part) {
+                View::List { items: more, .. } => items.extend_from_slice(more),
+                _ => return Err(Stop::Unknown(part)),
+            }
+        }
+        self.stack.truncate(start);
+        let list = self.store.list(sort, &items);
+        self.stack.push(list);
+        Ok(())
     }
 
     /// Builds the current call again. Its arguments are still in the first registers.

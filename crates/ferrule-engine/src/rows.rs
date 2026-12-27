@@ -4,16 +4,24 @@
 //! the parts of the left side were found. After each decision, [`Rules::update`] works out what a
 //! row learns from it.
 
-use crate::code::Register;
-use crate::compile::{Refusal, name};
+use crate::code::{Register, Shape};
+use crate::compile::{Part, Refusal, list_symbols, name, parts};
 use crate::condition::Candidate;
-use ferrule_kore::{Definition, Role};
+use ferrule_kore::{CollectionSymbols, Definition, Role};
 use ferrule_term::{SortId, SymbolId, TermId, View};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+/// Where a part of the left side is once a rule fits.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Source {
+    Register(Register),
+    /// What a pattern left of a list.
+    Middle(Register, Shape),
+}
+
 /// The parts of a left side that were found, variables above all.
-pub(crate) type Found = Vec<(TermId, Register)>;
+pub(crate) type Found = Vec<(TermId, Source)>;
 
 /// A rule that may still fit.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -44,6 +52,9 @@ pub(crate) enum Fact<'t> {
     IsValue(Register, TermId),
     IsNoValueOf(Register, &'t BTreeSet<TermId>),
     HasSort(Register, SortId, bool),
+    /// The items are in the registers from the last one on.
+    HasItems(Register, Shape, Register),
+    LacksItems(Register, Shape),
     AreSame(Register, Register, bool),
 }
 
@@ -56,6 +67,15 @@ enum Effect {
     /// It can't hold any more, so the rule doesn't fit.
     Fails,
 }
+
+/// The pattern of a list, taken apart.
+pub(crate) struct ListPattern {
+    front: Vec<TermId>,
+    rest: Option<TermId>,
+    back: Vec<TermId>,
+}
+
+const TWO_RESTS: &str = "the pattern of a list may have only one variable for the rest";
 
 /// The rules of one tree.
 pub(crate) struct Rules<'d> {
@@ -76,6 +96,11 @@ impl<'d> Rules<'d> {
         self.definition.sort_of(&self.definition.store, term)
     }
 
+    /// The symbols that lists are written with, if this is one of them.
+    pub(crate) fn list_symbols(&self, symbol: SymbolId) -> Option<CollectionSymbols> {
+        list_symbols(self.definition, symbol)
+    }
+
     /// Adds the check that a register fits a pattern, or what follows from it at once. Every term
     /// in that place has the sort `sort`.
     pub(crate) fn expect(
@@ -87,8 +112,7 @@ impl<'d> Rules<'d> {
     ) -> Result<(), Refusal> {
         match self.view(pattern) {
             View::Unknown { sort: wanted, .. } if self.definition.is_subsort(sort, wanted) => {
-                self.find(row, pattern, term);
-                return Ok(());
+                return self.find(row, pattern, Source::Register(term));
             }
             View::App { symbol, args } => match self.definition.symbol(symbol).role {
                 Role::Both => {
@@ -96,8 +120,15 @@ impl<'d> Rules<'d> {
                     return self.expect(row, term, args[1], sort);
                 }
                 Role::Function => {
-                    let name = name(self.definition, symbol);
-                    return Err(self.refuse(row, &format!("{name} is a function, on a left side")));
+                    let Some(symbols) = self.list_symbols(symbol) else {
+                        let name = name(self.definition, symbol);
+                        return Err(
+                            self.refuse(row, &format!("{name} is a function, on a left side"))
+                        );
+                    };
+                    // The right side may use the list just as it was found.
+                    self.find(row, pattern, Source::Register(term))?;
+                    self.list_pattern(row, pattern, symbols)?;
                 }
                 Role::Constructor | Role::Rewritten => {}
             },
@@ -108,19 +139,54 @@ impl<'d> Rules<'d> {
     }
 
     /// Notes where a part of the left side is. A variable that was there before has to be the same.
-    fn find(&self, row: &mut Row, part: TermId, term: Register) {
+    fn find(&self, row: &mut Row, part: TermId, source: Source) -> Result<(), Refusal> {
         let Candidate { sorts, needed, .. } = &self.rules[row.rule];
-        let conditions = sorts.iter().filter(|condition| condition.variable == part);
-        row.open.extend(conditions.map(|it| Check::Sort(term, it.sort, it.belongs)));
-        if !needed.contains(&part) {
-            return;
+        if let Source::Register(term) = source {
+            let conditions = sorts.iter().filter(|condition| condition.variable == part);
+            row.open.extend(conditions.map(|it| Check::Sort(term, it.sort, it.belongs)));
         }
-        match row.found.iter().find(|(known, _)| *known == part) {
-            None => row.found.push((part, term)),
-            Some(&(_, earlier)) if earlier != term => {
-                row.open.push(Check::Same(earlier, term, true));
+        if !needed.contains(&part) {
+            return Ok(());
+        }
+        let earlier = row.found.iter().find(|(known, _)| *known == part);
+        match (earlier.map(|(_, source)| source), &source) {
+            (None, _) => row.found.push((part, source)),
+            (Some(&Source::Register(a)), &Source::Register(b)) => {
+                if a != b {
+                    row.open.push(Check::Same(a, b, true));
+                }
             }
-            Some(_) => {}
+            _ => return Err(self.refuse(row, "the rest of a list has to be a new variable")),
+        }
+        Ok(())
+    }
+
+    /// The pattern of a list, taken apart.
+    pub(crate) fn list_pattern(
+        &self,
+        row: &Row,
+        pattern: TermId,
+        symbols: CollectionSymbols,
+    ) -> Result<ListPattern, Refusal> {
+        let mut list = ListPattern { front: Vec::new(), rest: None, back: Vec::new() };
+        for part in parts(&self.definition.store, pattern, symbols) {
+            match part {
+                Part::Item(item) if list.rest.is_none() => list.front.push(item),
+                Part::Item(item) => list.back.push(item),
+                Part::List(rest) => self.add_rest(row, &mut list.rest, rest)?,
+            }
+        }
+        Ok(list)
+    }
+
+    /// Everything in the pattern of a list that isn't an item has to be one variable.
+    fn add_rest(&self, row: &Row, rest: &mut Option<TermId>, part: TermId) -> Result<(), Refusal> {
+        if !matches!(self.view(part), View::Unknown { .. }) {
+            return Err(self.refuse(row, "this can't be in the pattern of a list"));
+        }
+        match rest.replace(part) {
+            Some(_) => Err(self.refuse(row, TWO_RESTS)),
+            None => Ok(()),
         }
     }
 
@@ -197,13 +263,14 @@ impl<'d> Rules<'d> {
             View::Unknown { sort, .. } => {
                 let effect = self.on_sort_condition(sort, true, fact);
                 if let Effect::Done = effect {
-                    self.find(row, pattern, term);
+                    self.find(row, pattern, Source::Register(term))?;
                 }
                 Ok(effect)
             }
-            View::App { symbol, args } => {
-                self.on_symbol(row, (term, pattern), (symbol, args), fact)
-            }
+            View::App { symbol, args } => match self.list_symbols(symbol) {
+                Some(symbols) => self.on_list(row, term, (pattern, symbols), fact),
+                None => self.on_symbol(row, (term, pattern), (symbol, args), fact),
+            },
             _ => Ok(self.on_value(pattern, fact)),
         }
     }
@@ -220,14 +287,14 @@ impl<'d> Rules<'d> {
             Fact::IsSymbol(_, found, to)
                 if found == symbol || declared.overloads.contains(&found) =>
             {
-                self.find(row, pattern, term);
+                self.find(row, pattern, Source::Register(term))?;
                 let sorts = &self.definition.symbol(found).args;
                 for ((to, &arg), &sort) in (to..).zip(args).zip(sorts) {
                     self.expect(row, to, arg, sort)?;
                 }
                 Effect::Done
             }
-            Fact::IsSymbol(..) | Fact::IsValue(..) => Effect::Fails,
+            Fact::IsSymbol(..) | Fact::IsValue(..) | Fact::HasItems(..) => Effect::Fails,
             Fact::IsNoneOf(_, symbols) if symbols.contains(&symbol) => Effect::Fails,
             Fact::HasSort(_, known, has) => {
                 let smaller = declared.overloads.iter();
@@ -244,8 +311,38 @@ impl<'d> Rules<'d> {
             Fact::IsSymbol(..) | Fact::IsValue(..) => Effect::Fails,
             Fact::IsNoValueOf(_, values) if values.contains(&pattern) => Effect::Fails,
             Fact::HasSort(_, known, has) => self.on_sort([self.sort_of(pattern)], known, has),
+            Fact::HasItems(..) if !matches!(self.view(pattern), View::List { .. }) => Effect::Fails,
             _ => Effect::Keep,
         }
+    }
+
+    fn on_list(
+        &self,
+        row: &mut Row,
+        term: Register,
+        (pattern, symbols): (TermId, CollectionSymbols),
+        fact: Fact,
+    ) -> Result<Effect, Refusal> {
+        let list = self.list_pattern(row, pattern, symbols)?;
+        let element = self.definition.symbol(symbols.element);
+        Ok(match fact {
+            Fact::HasItems(_, shape, to) if shape == list.shape() => {
+                if let Some(rest) = list.rest {
+                    self.find(row, rest, Source::Middle(term, shape))?;
+                }
+                for (to, &item) in (to..).zip(list.front.iter().chain(&list.back)) {
+                    self.expect(row, to, item, element.args[0])?;
+                }
+                Effect::Done
+            }
+            Fact::LacksItems(_, shape) if shape == list.shape() => Effect::Fails,
+            Fact::IsSymbol(..) => Effect::Fails,
+            Fact::IsValue(_, value) if !matches!(self.view(value), View::List { .. }) => {
+                Effect::Fails
+            }
+            Fact::HasSort(_, known, has) => self.on_sort([element.result], known, has),
+            _ => Effect::Keep,
+        })
     }
 
     /// The term is or isn't of the sort `known`. What fits the pattern has one of `sorts`.
@@ -263,7 +360,9 @@ impl Row {
             Check::Pattern(term, _) | Check::Sort(term, ..) => *term,
             Check::Same(a, b, _) => *a.max(b),
         });
-        let found = self.found.iter().map(|&(_, register)| register);
+        let found = self.found.iter().map(|(_, source)| match source {
+            Source::Register(register) | Source::Middle(register, _) => *register,
+        });
         open.chain(found).map(|register| register + 1).max().unwrap_or(0)
     }
 }
@@ -290,10 +389,19 @@ impl Check {
                 | Fact::IsNoneOf(place, _)
                 | Fact::IsValue(place, _)
                 | Fact::IsNoValueOf(place, _)
-                | Fact::HasSort(place, ..),
+                | Fact::HasSort(place, ..)
+                | Fact::HasItems(place, ..)
+                | Fact::LacksItems(place, _),
             ) => *term == place,
             (Check::Same(a, b, _), Fact::AreSame(c, d, _)) => (*a, *b) == (c, d),
             _ => false,
         }
+    }
+}
+
+impl ListPattern {
+    pub(crate) fn shape(&self) -> Shape {
+        let length = |items: &[TermId]| u16::try_from(items.len()).expect("a pattern is short");
+        Shape { front: length(&self.front), back: length(&self.back), exact: self.rest.is_none() }
     }
 }

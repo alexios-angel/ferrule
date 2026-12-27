@@ -142,6 +142,7 @@ impl Engine {
     /// Compiles an input, whose finished parts have to be in registers.
     fn input(&self, store: &Store, term: TermId) -> (Vec<Instruction>, Vec<TermId>) {
         let expression = Expression {
+            definition: &self.definition,
             ways: &self.code.ways,
             store,
             found: HashMap::new(),

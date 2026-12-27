@@ -1,12 +1,15 @@
 //! Compiles a definition: a decision tree for each function.
 
-use crate::code::{Code, Function, Instruction, Pc, Register, Table};
+use crate::code::{Code, Function, Instruction, Pc, Table};
 use crate::condition::{SortTests, tested_sort};
 use crate::expression::{Expression, Finished};
+use crate::rows::Source;
 use crate::tree::Tree;
 use ferrule_builtins::Builtin;
-use ferrule_kore::{Definition, Origin, Role, Rule, RuleKind, readable};
-use ferrule_term::{SymbolId, TermId, View};
+use ferrule_kore::{
+    CollectionSymbols, Definition, Origin, Role, Rule, RuleKind, SortKind, readable,
+};
+use ferrule_term::{SortId, Store, SymbolId, TermId, View};
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
 
@@ -38,6 +41,14 @@ pub(crate) enum Way {
     Rules(u32),
     /// Not at all. That only matters when a run gets there.
     Missing,
+}
+
+/// The parts that a list is written with.
+#[derive(Clone, Copy)]
+pub(crate) enum Part {
+    Item(TermId),
+    /// Another list.
+    List(TermId),
 }
 
 pub(crate) struct Compiler<'d> {
@@ -108,9 +119,10 @@ impl<'d> Compiler<'d> {
     pub(crate) fn expression(
         &mut self,
         term: TermId,
-        found: &[(TermId, Register)],
+        found: &[(TermId, Source)],
     ) -> Result<(), String> {
         let expression = Expression {
+            definition: self.definition,
             ways: &self.code.ways,
             store: &self.definition.store,
             found: found.iter().cloned().collect(),
@@ -153,6 +165,39 @@ fn choose_ways(definition: &Definition, equations: &BTreeMap<SymbolId, Vec<&Rule
         }
     };
     (0..).zip(&definition.symbols).map(way).collect()
+}
+
+/// Whether the values of a sort are lists.
+pub(crate) fn is_list(definition: &Definition, sort: SortId) -> bool {
+    matches!(definition.sort(sort).kind, SortKind::List(_))
+}
+
+/// The symbols that lists are written with, if this is one of them.
+pub(crate) fn list_symbols(definition: &Definition, symbol: SymbolId) -> Option<CollectionSymbols> {
+    let kind = definition.sort(definition.symbol(symbol).result).kind;
+    let SortKind::List(symbols) = kind else { return None };
+    [symbols.unit, symbols.element, symbols.concat].contains(&symbol).then_some(symbols)
+}
+
+/// Everything that a list is put together from, in order.
+pub(crate) fn parts(store: &Store, term: TermId, symbols: CollectionSymbols) -> Vec<Part> {
+    let mut parts = Vec::new();
+    let mut pending = vec![term];
+    while let Some(term) = pending.pop() {
+        match store.view(term) {
+            View::App { symbol, args } if symbol == symbols.concat => {
+                pending.extend(args.iter().rev());
+            }
+            View::App { symbol, .. } if symbol == symbols.unit => {}
+            View::App { symbol, args } if symbol == symbols.element => {
+                parts.push(Part::Item(args[0]));
+            }
+            // A part without variables is a finished list already.
+            View::List { items, .. } => parts.extend(items.iter().map(|&item| Part::Item(item))),
+            _ => parts.push(Part::List(term)),
+        }
+    }
+    parts
 }
 
 /// The variables in a term, each as often as it occurs.

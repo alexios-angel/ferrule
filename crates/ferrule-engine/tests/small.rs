@@ -16,6 +16,7 @@ const SIGNATURE: &str = r#"
   symbol sum{}(SortInt{}) : SortInt{} [function{}()]
   symbol down{}(SortInt{}) : SortInt{} [function{}()]
   symbol grow{}(SortList{}) : SortList{} [function{}()]
+  symbol swap{}(SortList{}) : SortList{} [function{}()]
   symbol nothing{}() : SortInt{} [function{}()]
   hooked-symbol random{}(SortInt{}) : SortInt{} [function{}(), hook{}("INT.rand")]
   hooked-symbol plus{}(SortInt{}, SortInt{}) : SortInt{} [function{}(), hook{}("INT.add")]
@@ -32,6 +33,11 @@ const LESS: &str = r#"plus{}(VarN:SortInt{}, \dv{SortInt{}}("-1"))"#;
 const POSITIVE: &str = r#"greater{}(VarN:SortInt{}, \dv{SortInt{}}("0"))"#;
 const ALWAYS: &str = r#"\dv{SortBool{}}("true")"#;
 const LISTS: (&str, &str) = ("SortList{}", "SortList{}");
+/// A list with at least two items, and the same list with both ends changed over.
+const ENDS: &str =
+    r#"both{}(both{}(item{}(VarA:SortKItem{}), VarL:SortList{}), item{}(VarB:SortKItem{}))"#;
+const SWAPPED: &str =
+    r#"both{}(item{}(VarB:SortKItem{}), both{}(VarL:SortList{}, item{}(VarA:SortKItem{})))"#;
 /// `NAME(PATTERN) => RIGHT requires CONDITION`, as K writes it for a function from one sort to
 /// another.
 fn equation(
@@ -61,6 +67,7 @@ fn rules() -> String {
         equation(int, "down", ZERO, ZERO, ALWAYS),
         equation(int, "down", r#"\dv{SortInt{}}("-1")"#, &down("-1"), ALWAYS),
         equation(LISTS, "grow", list, &format!("grow{{}}({twice})"), ALWAYS),
+        equation(LISTS, "swap", ENDS, SWAPPED, ALWAYS),
     ]
     .concat()
 }
@@ -80,6 +87,16 @@ fn down(from: &str) -> String {
 
 fn sum(to: &str) -> String {
     format!("sum{{}}(\\dv{{SortInt{{}}}}(\"{to}\"))")
+}
+
+/// A number where any item can be.
+fn item(number: i64) -> String {
+    format!("inj{{SortInt{{}}, SortKItem{{}}}}(\\dv{{SortInt{{}}}}(\"{number}\"))")
+}
+
+fn list(numbers: &[i64]) -> String {
+    let items = numbers.iter().map(|&number| format!("item{{}}({})", item(number)));
+    items.reduce(|list, item| format!("both{{}}({list}, {item})")).unwrap_or("none{}()".to_owned())
 }
 
 /// What a question gives, as text.
@@ -117,6 +134,16 @@ fn a_function_uses_the_first_rule_that_fits() {
 #[test]
 fn a_deep_recursion_needs_no_deep_stack() {
     assert_eq!(evaluate(&sum("1000000"), Limits::default()), int(500_000_500_000));
+}
+
+#[test]
+fn a_pattern_takes_a_list_apart_from_both_ends() {
+    let swap =
+        |numbers: &[i64]| evaluate(&format!("swap{{}}({})", list(numbers)), Limits::default()).ok();
+    let printed = |numbers: &[i64]| evaluate(&list(numbers), Limits::default()).ok();
+    assert_eq!(swap(&[1, 2, 3, 4]), printed(&[4, 2, 3, 1]));
+    assert_eq!(swap(&[1, 2]), printed(&[2, 1]));
+    assert_eq!(swap(&[1]), None, "both ends would be the same item");
 }
 
 #[test]
@@ -172,8 +199,7 @@ fn a_function_that_never_ends_reaches_the_limit_on_time() {
 fn only_what_is_still_needed_counts_as_memory() {
     let limits = Limits { memory: 8 << 20, ..Limits::default() };
     let stops = Err("the limit on memory was reached".to_owned());
-    let list = format!("item{{}}(inj{{SortInt{{}}, SortKItem{{}}}}({ZERO}))");
-    assert_eq!(evaluate(&format!("grow{{}}({list})"), limits), stops);
+    assert_eq!(evaluate(&format!("grow{{}}({})", list(&[1])), limits), stops);
     // This makes many more numbers than there is room for, but needs only one at a time.
     assert_eq!(evaluate(&down("1000000"), limits), int(0));
 }
@@ -202,12 +228,21 @@ fn refusal(rule: &str) -> String {
 
 #[test]
 fn a_rule_that_cannot_be_compiled_is_refused() {
+    let list = |pattern: &str| equation(LISTS, "grow", pattern, "none{}()", ALWAYS);
     let int = |pattern: &str, right: &str| {
         equation(("SortInt{}", "SortInt{}"), "sum", pattern, right, ALWAYS)
     };
     let cases = [
         (int(N, "VarM:SortInt{}"), "the variable M isn't on the left side"),
         (int("down{}(VarN:SortInt{})", ZERO), "down is a function, on a left side"),
+        (
+            list("both{}(VarA:SortList{}, VarB:SortList{})"),
+            "the pattern of a list may have only one variable for the rest",
+        ),
+        (
+            list("both{}(VarA:SortList{}, grow{}(none{}()))"),
+            "this can't be in the pattern of a list",
+        ),
     ];
     for (rule, message) in cases {
         assert_eq!(refusal(&rule), format!("small.kore:3: {message}"));

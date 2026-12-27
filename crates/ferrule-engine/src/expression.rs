@@ -3,8 +3,10 @@
 //! The instructions work on a stack, the parts of a term before the term itself. A term can be
 //! very deep, so this uses a list of what is still to be written and no recursion.
 
-use crate::code::{Instruction, Pc, Register};
-use crate::compile::{Way, number};
+use crate::code::{Instruction, Pc};
+use crate::compile::{Part, Way, list_symbols, number, parts};
+use crate::rows::Source;
+use ferrule_kore::{CollectionSymbols, Definition};
 use ferrule_term::{Store, TermId, View};
 use std::collections::{HashMap, HashSet};
 
@@ -17,11 +19,12 @@ pub(crate) enum Finished {
 }
 
 pub(crate) struct Expression<'a> {
+    pub(crate) definition: &'a Definition,
     pub(crate) ways: &'a [Way],
     /// Where the term is.
     pub(crate) store: &'a Store,
     /// Which parts of the term are there already.
-    pub(crate) found: HashMap<TermId, Register>,
+    pub(crate) found: HashMap<TermId, Source>,
     pub(crate) finished: Finished,
 }
 
@@ -31,6 +34,9 @@ enum Work {
     Emit(Instruction),
     Label(u32),
 }
+
+/// The most parts that one `List` instruction can put together.
+const MOST_PARTS: usize = 64;
 
 impl Expression<'_> {
     /// Writes the instructions that put the value of a term on the stack. Gives the finished parts
@@ -110,12 +116,15 @@ impl Expression<'_> {
 
     /// What has to be written for a term, in order.
     fn open_term(&self, term: TermId, labels: &mut Vec<Pc>) -> Result<Vec<Work>, String> {
-        if let Some(&from) = self.found.get(&term) {
-            return Ok(vec![Work::Emit(Instruction::Copy { from })]);
+        if let Some(source) = self.found.get(&term) {
+            return Ok(load(source));
         }
         let View::App { symbol, args } = self.store.view(term) else {
             return Err(self.missing_variable(term));
         };
+        if let Some(symbols) = list_symbols(self.definition, symbol) {
+            return Ok(self.list(&parts(self.store, term, symbols), symbols));
+        }
         let count = number(args.len());
         let instruction = match self.ways[symbol.0 as usize] {
             Way::Build => Instruction::Build { symbol, count },
@@ -143,6 +152,36 @@ impl Expression<'_> {
         let name = name.strip_prefix("Var").unwrap_or(name);
         format!("the variable {name} isn't on the left side")
     }
+
+    fn list(&self, parts: &[Part], symbols: CollectionSymbols) -> Vec<Work> {
+        let sort = self.definition.symbol(symbols.unit).result;
+        let mut work = Vec::new();
+        let (mut count, mut lists) = (0, 0);
+        for part in parts {
+            if count as usize == MOST_PARTS {
+                // What is there so far becomes the first part of the rest.
+                work.push(Work::Emit(Instruction::List { sort, count, lists }));
+                (count, lists) = (1, 1);
+            }
+            let (term, is_list) = match *part {
+                Part::Item(item) => (item, false),
+                Part::List(list) => (list, true),
+            };
+            work.push(Work::Term(term));
+            count += 1;
+            lists = lists << 1 | u64::from(is_list);
+        }
+        work.push(Work::Emit(Instruction::List { sort, count, lists }));
+        work
+    }
+}
+
+/// Puts a part of the left side on the stack.
+fn load(source: &Source) -> Vec<Work> {
+    vec![Work::Emit(match *source {
+        Source::Register(from) => Instruction::Copy { from },
+        Source::Middle(list, shape) => Instruction::Middle { list, shape },
+    })]
 }
 
 fn new_label(labels: &mut Vec<Pc>) -> u32 {

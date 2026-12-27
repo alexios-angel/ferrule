@@ -69,6 +69,14 @@ pub(crate) enum Instruction {
         then: Pc,
         otherwise: Pc,
     },
+    /// Takes items from both ends of a list. `exact` says that nothing else may be in it.
+    Items {
+        list: Register,
+        shape: Shape,
+        to: Register,
+        then: Pc,
+        otherwise: Pc,
+    },
     /// Puts a register on the stack.
     Copy {
         from: Register,
@@ -77,10 +85,22 @@ pub(crate) enum Instruction {
     Constant {
         term: TermId,
     },
+    /// Puts the part of a list on the stack that `Items` left.
+    Middle {
+        list: Register,
+        shape: Shape,
+    },
     /// Takes the arguments from the stack and builds a term.
     Build {
         symbol: SymbolId,
         count: u32,
+    },
+    /// Takes parts from the stack and puts them together. A one in `lists` marks a part that is a
+    /// list itself, the last part first.
+    List {
+        sort: SortId,
+        count: u32,
+        lists: u64,
     },
     /// Computes a built-in operation.
     Builtin {
@@ -128,6 +148,14 @@ pub(crate) enum Instruction {
         symbol: SymbolId,
         count: u32,
     },
+}
+
+/// How many items a pattern takes from the ends of a list.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Shape {
+    pub(crate) front: u16,
+    pub(crate) back: u16,
+    pub(crate) exact: bool,
 }
 
 /// Where to go on for each symbol, or for each value.

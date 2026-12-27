@@ -134,7 +134,17 @@ impl<'c, 'd> Tree<'c, 'd> {
         fail: Pc,
     ) -> Result<Pc, Refusal> {
         match self.rules.view(pattern) {
-            View::App { .. } => self.symbols(rows, term, next, fail),
+            View::App { symbol, .. } => match self.rules.list_symbols(symbol) {
+                None => self.symbols(rows, term, next, fail),
+                Some(symbols) => {
+                    let shape = self.rules.list_pattern(&rows[0], pattern, symbols)?.shape();
+                    self.fill(next + u32::from(shape.front) + u32::from(shape.back));
+                    let facts = [Fact::HasItems(term, shape, next), Fact::LacksItems(term, shape)];
+                    let (then, otherwise) = self.branch(rows, facts, fail)?;
+                    let items = Instruction::Items { list: term, shape, to: next, then, otherwise };
+                    Ok(self.compiler.emit(items))
+                }
+            },
             View::Unknown { sort, .. } => self.sort(rows, term, sort, fail),
             _ => self.values(rows, term, fail),
         }
@@ -144,6 +154,11 @@ impl<'c, 'd> Tree<'c, 'd> {
         let facts = [true, false].map(|has| Fact::HasSort(term, sort, has));
         let (then, otherwise) = self.branch(rows, facts, fail)?;
         Ok(self.compiler.emit(Instruction::Sort { term, sort, then, otherwise }))
+    }
+
+    /// Notes that an instruction fills the registers before `end`, whether or not a row uses them.
+    fn fill(&mut self, end: Register) {
+        self.registers = self.registers.max(end);
     }
 
     /// Compiles what every row learns from a fact.
@@ -169,7 +184,9 @@ impl<'c, 'd> Tree<'c, 'd> {
         fail: Pc,
     ) -> Result<Pc, Refusal> {
         let mut wanted: BTreeSet<SymbolId> = self.wanted(rows, term, |pattern| match pattern {
-            (View::App { symbol, .. }, _) => Some(symbol),
+            (View::App { symbol, .. }, _) if self.rules.list_symbols(symbol).is_none() => {
+                Some(symbol)
+            }
             _ => None,
         });
         for symbol in wanted.clone() {
@@ -178,9 +195,7 @@ impl<'c, 'd> Tree<'c, 'd> {
         let otherwise = self.learn(rows, Fact::IsNoneOf(term, &wanted), fail)?;
         let mut targets = Vec::new();
         for &symbol in &wanted {
-            // The instruction fills these registers whether or not a row uses them.
-            let end = next + number(self.rules.definition.symbol(symbol).args.len());
-            self.registers = self.registers.max(end);
+            self.fill(next + number(self.rules.definition.symbol(symbol).args.len()));
             targets.push((symbol, self.learn(rows, Fact::IsSymbol(term, symbol, next), fail)?));
         }
         if let [(symbol, then)] = targets[..] {
