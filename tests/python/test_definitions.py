@@ -114,6 +114,8 @@ def test_the_side_of_an_assignment_that_comes_first() -> None:
         ("c", "uint8 f(uint8 a) { return a +% 200; }", [(100, 8)], "an operator that c"),
         ("c", "uint32 f(uint32 a) { return !a; }", [(1, 32)], "returned(0p32)"),
         ("c", "int64 f() { return -2147483648 - 1; }", [], "returned(18446744071562067967p64)"),
+        # The result of ~ is an int here, as its operand is, though the number is written the same.
+        ("c", "int64 f() { return ~2147483647 - 1; }", [], "undefined"),
         ("java", "int32 f() { return -2147483648 - 1; }", [], "returned(2147483647p32)"),
         (
             "c",

@@ -589,7 +589,11 @@ module TREE-VALUES
      andBool (language =/=String "rust" orBool kind(T) ==String "signed")
   rule negated(_) => noOperator [owise]
   rule inverted(V) => jsInt(~Bits jsBits(js(V))) requires language ==String "javascript"
-  rule inverted(I:Int) => -1 -Int I requires language =/=String "javascript"
+  // Where a plain number has a type of its own, the result has that type: ~2147483647 is an int in C.
+  rule inverted(I:Int) => inverted(val(to(typeOf(I), I), typeOf(I)))
+    requires says(implicitConversion) ==String "any"
+  rule inverted(I:Int) => -1 -Int I
+    requires language =/=String "javascript" andBool says(implicitConversion) =/=String "any"
   rule inverted(val(B, T)) => val(~Bits to(promoted(T), val(B, T)), promoted(T))
     requires language =/=String "javascript" andBool isInteger(promoted(T))
   rule inverted(_) => noOperator [owise]
