@@ -46,7 +46,7 @@ pub(crate) fn compare<'py>(
 }
 
 /// Runs a question while other Python threads go on. Ctrl-C stops it.
-fn detached<T: Send>(
+pub(crate) fn detached<T: Send>(
     py: Python,
     question: impl FnOnce(Interrupted<'_>) -> T + Send,
 ) -> PyResult<T> {

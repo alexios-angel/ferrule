@@ -15,7 +15,7 @@ def test_the_examples_run(
     monkeypatch.chdir(ROOT)
     exec("\n".join(examples), {})
     printed = capsys.readouterr().out.splitlines()
-    assert len(examples) == 7
+    assert len(examples) == 8
     assert printed == [
         "returned(11p32) returned(11p32)",
         'returned(2147483649p32) undefined("a signed overflow")',
@@ -33,4 +33,5 @@ def test_the_examples_run(
         "False {'A at call 1': '-624616135'}",
         "True",
         "True",
+        *[f"tests/proofs/imp-loops.k:{line} Proved" for line in (9, 17, 23, 29)],
     ]

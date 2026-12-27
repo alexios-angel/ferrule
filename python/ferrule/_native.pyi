@@ -4,7 +4,7 @@ The part of Ferrule that is written in Rust.
 """
 
 from collections.abc import Callable
-from ferrule._answers import Always, Different, GaveUp, NotAlways, Same, Summary, Values
+from ferrule._answers import Always, Different, GaveUp, NotAlways, Proved, Same, Summary, Values
 from ferrule._limits import Limits
 from os import PathLike
 from typing import Any, Final, SupportsIndex, final
@@ -105,6 +105,11 @@ class Definition:
     def parse_kore(self, /, text: str) -> Term:
         """
         Reads a term from KORE text.
+        """
+    def prove(self, /, *, limits: Limits | None = None) -> dict[str, Proved | GaveUp]:
+        """
+        Tries to prove every claim of the definition, and gives the answer for each by its file and
+        line. A claim with `[trusted]` has no answer. The limits are for each claim.
         """
     def run(self, /, program: Any, input: Any | None = None, *, depth: SupportsIndex | None = None, limits: Limits | None = None) -> Run:
         """

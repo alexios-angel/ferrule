@@ -436,6 +436,7 @@ dependencies = [
  "ferrule-engine",
  "ferrule-front",
  "ferrule-kore",
+ "ferrule-prove",
  "ferrule-symbolic",
  "ferrule-term",
  "num-bigint",

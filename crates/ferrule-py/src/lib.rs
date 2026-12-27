@@ -11,6 +11,7 @@ mod definition;
 mod errors;
 mod language;
 mod places;
+mod prove;
 mod question;
 mod term;
 

@@ -126,10 +126,16 @@ class Different(_Answer):
 
 
 @dataclass(frozen=True)
+class Proved(_Answer):
+    """The claim holds for every input, if the claims in `trusted` do."""
+
+
+@dataclass(frozen=True)
 class GaveUp(_Answer):
     """There is no answer, and `reason` says why.
 
-    `timed_out` says that it was the clock, so another try can end in another way.
+    `timed_out` says that it was the clock, so another try can end in another way. For a claim,
+    `configuration` is where the proof got stuck, and `conditions` what holds on the way there.
     """
 
     same: ClassVar[Literal[False]] = False
@@ -138,3 +144,5 @@ class GaveUp(_Answer):
 
     reason: str
     timed_out: bool = False
+    configuration: Term | None = field(default=None, kw_only=True)
+    conditions: tuple[str, ...] = field(default=(), kw_only=True)

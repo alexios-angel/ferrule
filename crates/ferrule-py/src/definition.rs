@@ -5,6 +5,7 @@ use crate::builtin::{self, Target};
 use crate::convert::Converter;
 use crate::errors::{mistake, refusal};
 use crate::language::{Language, Source, Terms};
+use crate::prove::{ProofAnswers, prove_all};
 use crate::question::{Given, Limits, Run, evaluate, run, search};
 use crate::term::Term;
 use ferrule_engine::{Engine, Reach, Refusal};
@@ -301,6 +302,14 @@ impl Definition {
     ) -> PyResult<SummaryAnswer<'py>> {
         let settings = Settings { limits, save_queries };
         self.ask(program, None, Question::Summarize, &settings).map(SummaryAnswer)
+    }
+
+    /// Tries to prove every claim of the definition, and gives the answer for each by its file and
+    /// line. A claim with `[trusted]` has no answer. The limits are for each claim.
+    #[pyo3(signature = (*, limits = None))]
+    fn prove<'py>(&self, py: Python<'py>, limits: Option<Limits>) -> PyResult<ProofAnswers<'py>> {
+        let settings = Settings { limits, save_queries: None };
+        prove_all(py, &self.0, &settings)
     }
 
     fn __getattr__(&self, name: &str) -> PyResult<Constructor> {
