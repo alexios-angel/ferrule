@@ -36,6 +36,9 @@ pub enum Problem {
 /// The largest number of bits or items that one operation may make at once.
 const LARGEST: u64 = 1 << 27;
 
+/// The most multiplications of two digits that one operation may take. That is a few seconds.
+const LONGEST: u64 = 1 << 32;
+
 impl<'a> Call<'a> {
     pub(crate) fn view(&self, index: usize) -> View<'_> {
         self.store.view(self.args[index])
@@ -162,4 +165,11 @@ pub(crate) fn not_negative(value: &BigInt) -> Result<Option<usize>, Problem> {
 /// Refuses a result with too many bits or items, before it is made.
 pub(crate) fn check_size(size: u64) -> Result<(), Problem> {
     if size > LARGEST { Err(Problem::TooLarge) } else { Ok(()) }
+}
+
+/// Refuses an operation that takes too long, because nobody can interrupt it. It goes over every
+/// combination of the 64-bit digits in numbers with so many bits.
+pub(crate) fn check_work<const N: usize>(bits: [u64; N]) -> Result<(), Problem> {
+    let work = bits.iter().fold(1u64, |work, bits| work.saturating_mul(bits.div_ceil(64)));
+    if work > LONGEST { Err(Problem::TooLarge) } else { Ok(()) }
 }

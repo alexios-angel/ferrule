@@ -1,7 +1,7 @@
 //! `INT`: integers of any size.
 
 use crate::Builtin;
-use crate::call::{Call, Outcome, Problem, check_size, not_negative};
+use crate::call::{Call, Outcome, Problem, check_size, check_work, not_negative};
 use ferrule_term::Int;
 use num_bigint::{BigInt, Sign};
 use std::cmp::Ordering;
@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 pub(crate) const TABLE: &[Builtin] = &[
     Builtin { hook: "INT.add", args: 2, run: |call| exact(call, i64::checked_add, |a, b| a + b) },
     Builtin { hook: "INT.sub", args: 2, run: |call| exact(call, i64::checked_sub, |a, b| a - b) },
-    Builtin { hook: "INT.mul", args: 2, run: |call| exact(call, i64::checked_mul, |a, b| a * b) },
+    Builtin { hook: "INT.mul", args: 2, run: multiply },
     Builtin { hook: "INT.tdiv", args: 2, run: |call| divide(call, i64::checked_div, |a, b| a / b) },
     Builtin { hook: "INT.tmod", args: 2, run: |call| divide(call, i64::checked_rem, |a, b| a % b) },
     Builtin {
@@ -72,6 +72,19 @@ fn exact(
     Ok(call.store.int(&value))
 }
 
+fn multiply(call: &mut Call) -> Outcome {
+    check_size(bits(call.int(0)?) + bits(call.int(1)?))?;
+    exact(call, i64::checked_mul, |a, b| a * b)
+}
+
+/// How long an integer is. All small ones count as equally long.
+fn bits(value: Int) -> u64 {
+    match value {
+        Int::Small(_) => 64,
+        value @ Int::Big(_) => value.to_big().bits(),
+    }
+}
+
 fn divide(
     call: &mut Call,
     small: fn(i64, i64) -> Option<i64>,
@@ -80,6 +93,9 @@ fn divide(
     if call.int(1)? == Int::Small(0) {
         return Err(Problem::Undefined);
     }
+    // Each digit of the result takes a pass over the divisor.
+    let (all, divisor) = (bits(call.int(0)?), bits(call.int(1)?));
+    check_work([all.saturating_sub(divisor), divisor])?;
     exact(call, small, big)
 }
 
@@ -157,6 +173,8 @@ fn power_modulo(call: &mut Call) -> Outcome {
         return Err(Problem::Undefined);
     }
     let modulus = BigInt::from(c.magnitude().clone());
+    // Each bit of the exponent takes a multiplication and a division.
+    check_work([64 * b.bits(), modulus.bits(), modulus.bits()])?;
     let value = if b.sign() == Sign::Minus {
         let inverse = a.modinv(&modulus).ok_or(Problem::Undefined)?;
         inverse.modpow(&-b.into_owned(), &modulus)

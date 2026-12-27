@@ -457,3 +457,10 @@ file = "crates/ferrule-engine/src/machine.rs"
 old = "&& definition.have_common_subsort(wanted, sort)"
 new = "&& definition.is_subsort(wanted, sort)"
 test = "test -p ferrule-engine --test small"
+
+[[break]]
+why = "a multiplication that takes minutes is started"
+file = "crates/ferrule-builtins/src/int.rs"
+old = "    check_size(bits(call.int(0)?) + bits(call.int(1)?))?;\n"
+new = ""
+test = "test -p ferrule-builtins --test operations"

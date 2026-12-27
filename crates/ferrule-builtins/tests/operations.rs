@@ -356,6 +356,32 @@ fn a_huge_result_is_not_an_undefined_one() {
     }
 }
 
+/// Nobody can interrupt an operation, so one that would take minutes isn't started.
+#[test]
+fn an_operation_that_takes_too_long_is_refused() {
+    let store = &mut Store::new();
+    let [long, half, three] = [1 << 26, 1 << 25, 1].map(|bits: u32| (BigInt::from(1) << bits) + 1);
+    let [long, half, three] = [long, half, three].map(|value| store.int(&value));
+    for (hook, args) in [
+        ("INT.mul", &[long, long][..]),
+        ("INT.tdiv", &[long, half]),
+        ("INT.tmod", &[long, half]),
+        ("INT.ediv", &[long, half]),
+        ("INT.emod", &[long, half]),
+        ("INT.powmod", &[three, half, half]),
+    ] {
+        assert_eq!(apply(store, hook, args), Err(Problem::TooLarge), "{hook}");
+    }
+    // One of the two may be long.
+    for (hook, args) in [
+        ("INT.mul", &[long, three][..]),
+        ("INT.tdiv", &[long, three]),
+        ("INT.tmod", &[three, long]),
+    ] {
+        assert!(apply(store, hook, args).is_ok(), "{hook}");
+    }
+}
+
 /// Two unknown items may turn out to be the same, and the order depends on what they are.
 #[test]
 fn unknown_keys_leave_the_order_and_the_number_open() {
