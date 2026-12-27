@@ -9,6 +9,7 @@ mod form;
 mod formula;
 mod hooks;
 mod input;
+mod join;
 mod memory;
 mod op;
 #[cfg(test)]

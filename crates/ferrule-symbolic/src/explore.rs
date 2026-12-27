@@ -5,11 +5,13 @@
 //! one again, so the number of states doesn't double with every branch.
 
 use crate::hooks::{Context, handle};
+use crate::join::{How, join};
+use crate::memory::Memory;
 use crate::question::{GaveUp, Possible, Question, stopped};
 use crate::state::State;
-use crate::value::ValueId;
+use crate::value::{ValueId, Values};
 use ferrule_engine::{Engine, Pause};
-use ferrule_term::{Collection, SortId, Store, TermId, View};
+use ferrule_term::{Store, TermId, View};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -337,13 +339,6 @@ impl Question<'_> {
     }
 }
 
-fn is_bool(store: &Store, term: TermId) -> bool {
-    match store.view(term) {
-        View::Bool(_) => true,
-        _ => matches!(handle(store, term), Some(('b', _))),
-    }
-}
-
 /// The first unknown machine value or integer inside a term.
 fn find_unknown(store: &Store, term: TermId) -> Option<ValueId> {
     let mut open = vec![term];
@@ -386,6 +381,20 @@ impl Context {
     }
 }
 
+/// Joins two states. The first of two values counts if this holds.
+struct Choice(ValueId);
+
+impl How for Choice {
+    fn value(&mut self, values: &mut Values, all: &[ValueId]) -> ValueId {
+        values.if_else(self.0, all[0], all[1])
+    }
+
+    fn memory(&mut self, context: &mut Context, all: &[Memory]) -> Option<Memory> {
+        let Context { values, aliasing, .. } = context;
+        all[0].merge(&all[1], values, aliasing, self.0).ok()
+    }
+}
+
 /// Two states as one.
 impl Question<'_> {
     /// The two states as one, if they are at the same place and differ in values only.
@@ -403,8 +412,7 @@ impl Question<'_> {
         // What was asked about addresses until now stays apart from what merging asks.
         let asked = std::mem::take(&mut self.context.aliasing.asked);
         self.context.aliasing.facts = std::mem::take(&mut state.facts);
-        let term = Merger { context: &mut self.context, side, condition, done: HashMap::new() }
-            .merge(a.term, b.term);
+        let term = join(&mut self.context, side, &[a.term, b.term], &mut Choice(condition));
         state.facts = std::mem::take(&mut self.context.aliasing.facts);
         self.context.aliasing.asked = asked;
         state.term = term?;
@@ -465,100 +473,4 @@ fn write_out(
     });
     state.term = term.ok_or_else(|| GaveUp::because("two keys of a map can be the same"))?;
     Ok(())
-}
-
-struct Merger<'a, 's, 'e> {
-    context: &'a mut Context,
-    side: &'s mut Side<'e>,
-    /// The first of the two terms counts if this holds.
-    condition: ValueId,
-    done: HashMap<(TermId, TermId), TermId>,
-}
-
-impl Merger<'_, '_, '_> {
-    fn merge(&mut self, a: TermId, b: TermId) -> Option<TermId> {
-        if a == b {
-            return Some(a);
-        }
-        if let Some(&done) = self.done.get(&(a, b)) {
-            return Some(done);
-        }
-        let result = stacker::maybe_grow(1 << 16, 1 << 20, || match self.merge_values(a, b) {
-            Some(result) => Some(result),
-            None => self.merge_parts(a, b),
-        })?;
-        self.done.insert((a, b), result);
-        Some(result)
-    }
-
-    /// Machine values, Booleans and memories.
-    fn merge_values(&mut self, a: TermId, b: TermId) -> Option<TermId> {
-        let store = &self.side.store;
-        let sort = self.side.engine.definition().sort_of(store, a);
-        let values = (self.context.value(store, a), self.context.value(store, b));
-        if let (Ok(left), Ok(right)) = values {
-            let widths = [left, right].map(|value| self.context.values.width(value));
-            if is_bool(store, a) != is_bool(store, b) || widths[0] != widths[1] {
-                return None;
-            }
-            let value = self.context.values.if_else(self.condition, left, right);
-            return Some(match is_bool(store, a) {
-                true => self.context.bool_term(&mut self.side.store, sort, value),
-                false => self.context.bits_term(&mut self.side.store, sort, value),
-            });
-        }
-        self.merge_memories(sort, a, b)
-    }
-
-    fn merge_memories(&mut self, sort: SortId, a: TermId, b: TermId) -> Option<TermId> {
-        let store = &self.side.store;
-        let names = self.side.engine.names();
-        let (left, right) = (
-            self.context.memory_of(store, names, a).ok()?,
-            self.context.memory_of(store, names, b).ok()?,
-        );
-        if left.is_nothing() && right.is_nothing() {
-            return None;
-        }
-        let Context { values, aliasing, .. } = &mut *self.context;
-        let both = left.merge(&right, values, aliasing, self.condition).ok()?;
-        let index = self.context.memory_index(both);
-        Some(Context::memory_term(&mut self.side.store, sort, index))
-    }
-
-    fn merge_parts(&mut self, a: TermId, b: TermId) -> Option<TermId> {
-        let store = &self.side.store;
-        let (parts, others) = (store.parts(a), store.parts(b));
-        match (store.view(a), store.view(b)) {
-            (View::App { symbol, .. }, View::App { symbol: other, .. }) if symbol == other => {
-                let parts = self.merge_all(&parts, &others)?;
-                Some(self.side.store.app(symbol, &parts))
-            }
-            (View::List { sort, .. }, View::List { .. }) if parts.len() == others.len() => {
-                let parts = self.merge_all(&parts, &others)?;
-                Some(self.side.store.list(sort, &parts))
-            }
-            (View::Map(map), View::Map(other)) if map.size == other.size => {
-                let entries = store.entries(map);
-                entries.into_iter().try_fold(a, |all, entry| self.merge_entry(all, entry, other))
-            }
-            _ => None,
-        }
-    }
-
-    /// A map with an entry made one with that of another map.
-    fn merge_entry(
-        &mut self,
-        map: TermId,
-        (key, value): (TermId, TermId),
-        other: Collection,
-    ) -> Option<TermId> {
-        let merged = self.merge(value, self.side.store.get(other, key)?)?;
-        let View::Map(map) = self.side.store.view(map) else { return None };
-        Some(self.side.store.insert_entry(map, key, merged))
-    }
-
-    fn merge_all(&mut self, parts: &[TermId], others: &[TermId]) -> Option<Vec<TermId>> {
-        parts.iter().zip(others).map(|(&a, &b)| self.merge(a, b)).collect()
-    }
 }
