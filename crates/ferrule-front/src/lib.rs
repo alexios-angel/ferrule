@@ -24,6 +24,7 @@ mod modules;
 mod outer;
 mod rule;
 mod scanner;
+mod show;
 mod source;
 mod streams;
 mod term;
@@ -33,6 +34,6 @@ mod typing;
 mod compile;
 mod program;
 
-pub use compile::compile;
+pub use compile::{compile, compile_with};
 pub use ferrule_kore::Error;
 pub use program::Compiled;

@@ -10,7 +10,7 @@ use crate::source::{Place, Problem, problem};
 use crate::term::{Side, Term};
 use crate::tree::{Node, NodeKind, NodeRef, describe};
 use std::collections::{BTreeMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The body of a sentence, and its conditions.
 pub(crate) struct Typed {
@@ -28,10 +28,10 @@ struct Bounds {
     casts: Vec<SortId>,
 }
 
-type Sorts = BTreeMap<Rc<str>, SortId>;
+type Sorts = BTreeMap<Arc<str>, SortId>;
 
 /// For each variable, where it stands and what that says about its sort.
-type AllBounds = BTreeMap<Rc<str>, (Place, Bounds)>;
+type AllBounds = BTreeMap<Arc<str>, (Place, Bounds)>;
 
 pub(crate) struct Typer<'t> {
     pub(crate) language: &'t Language,
@@ -192,7 +192,7 @@ impl Typer<'_> {
             {
                 let kind = NodeKind::Apply(smaller, args.clone());
                 return self.visit(
-                    &Rc::new(Node { place: node.place, kind }),
+                    &Arc::new(Node { place: node.place, kind }),
                     expected,
                     side,
                     bounds,
@@ -375,7 +375,7 @@ impl Typer<'_> {
 }
 
 /// What is known about a variable, which stands here as well.
-fn bounds_of<'b>(bounds: &'b mut AllBounds, name: &Rc<str>, node: &Node) -> &'b mut Bounds {
+fn bounds_of<'b>(bounds: &'b mut AllBounds, name: &Arc<str>, node: &Node) -> &'b mut Bounds {
     let known = bounds.entry(name.clone()).or_default();
     known.0 = node.place;
     &mut known.1

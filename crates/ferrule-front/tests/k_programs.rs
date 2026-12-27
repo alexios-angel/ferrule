@@ -36,8 +36,18 @@ fn check(language: &str, file: &str) {
         let name = &program.recorded.program;
         let text = read(&folder(language).join("programs").join(name));
         let term = compiled.parse(name, &text, None).unwrap_or_else(|error| panic!("{error}"));
-        let term = engine.definition().parse_term(&mut program.store, name, &term);
-        program.check_start(term.unwrap_or_else(|error| panic!("{error}")));
+        let definition = engine.definition();
+        let term = definition.parse_term(&mut program.store, name, &term);
+        let term = term.unwrap_or_else(|error| panic!("{error}"));
+        let shown = compiled.show(definition, &program.store, term);
+        let again = compiled
+            .parse("shown", &shown, None)
+            .and_then(|again| definition.parse_term(&mut program.store, "shown", &again));
+        let again = again.unwrap_or_else(|error| panic!("{error}\n{shown}"));
+        assert_eq!(compiled.show(definition, &program.store, again), shown, "{name}");
+        // This macro makes groups of statements that nobody can write.
+        assert!(again == term || text.contains("for"), "{name} was printed as {shown}");
+        program.check_start(term);
         program.check(false);
     });
 }

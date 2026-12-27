@@ -9,7 +9,7 @@ use crate::scanner::{Scanner, TokenId};
 use crate::source::{Problem, number, problem};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct FormId(pub(crate) u32);
@@ -105,8 +105,8 @@ pub(crate) struct Grammar {
     pub(crate) loose: Order,
     /// Every production that can be used.
     pub(crate) productions: BTreeSet<ProductionId>,
-    pub(crate) sort_names: Rc<HashMap<String, SortId>>,
-    priorities: Rc<Priorities>,
+    pub(crate) sort_names: Arc<HashMap<String, SortId>>,
+    priorities: Arc<Priorities>,
     cell_sorts: BTreeSet<SortId>,
     starts: RefCell<HashMap<Slot, Starts>>,
 }
@@ -216,8 +216,8 @@ impl Grammar {
             order: order(language, &productions, false),
             loose: order(language, &productions, true),
             productions,
-            sort_names: Rc::new(names.collect()),
-            priorities: Rc::new(Priorities::new(language)),
+            sort_names: Arc::new(names.collect()),
+            priorities: Arc::new(Priorities::new(language)),
             cell_sorts: BTreeSet::new(),
             starts: RefCell::default(),
         }
@@ -383,6 +383,18 @@ impl Grammar {
             list.push(FormId(number(index)));
         }
         starts
+    }
+
+    /// Whether the priorities let a production hold another one at this step, which may be at its
+    /// left or right edge.
+    pub(crate) fn may_stand(
+        &self,
+        parent: ProductionId,
+        child: ProductionId,
+        dot: usize,
+        edges: [bool; 2],
+    ) -> bool {
+        self.priorities.allow(parent, child, dot, edges)
     }
 
     /// Whether the priorities let a form hold another one at this step.

@@ -2,18 +2,18 @@
 
 use crate::cells::CellId;
 use crate::language::{Language, SortId, SymbolId};
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Term {
     /// The sort fills in the parameter of a symbol such as `#if`. Others don't look at it.
     Apply(SymbolId, SortId, Vec<Term>),
     Token(SortId, String),
-    Variable(Rc<str>, SortId),
+    Variable(Arc<str>, SortId),
     Rewrite(Box<Term>, Box<Term>),
     /// Joined with `~>`. If the last item has the sort K, it stands for the rest.
     Sequence(Vec<Term>),
-    Alias(Box<Term>, Rc<str>, SortId),
+    Alias(Box<Term>, Arc<str>, SortId),
     /// A cell of a rule, and whether it has dots at each end.
     Cell(CellId, [bool; 2], Box<Term>),
     /// Several cells, or none.
@@ -73,7 +73,7 @@ impl Term {
     }
 
     /// The variables in it, each time that they stand there.
-    pub(crate) fn names(&self) -> Vec<Rc<str>> {
+    pub(crate) fn names(&self) -> Vec<Arc<str>> {
         let mut names = Vec::new();
         self.visit(&mut |term| {
             if let Term::Variable(name, _) | Term::Alias(_, name, _) = term {

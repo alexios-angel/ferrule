@@ -7,7 +7,7 @@ use crate::source::{Place, Problem, number, problem};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::hash::Hash;
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub(crate) struct SortId(pub(crate) u32);
@@ -666,7 +666,7 @@ pub(crate) fn sorts_in(parts: &[Part]) -> Vec<SortId> {
 #[derive(Clone, Default)]
 pub(crate) struct Order {
     /// For each sort, the ones below it, itself included.
-    below: Rc<Vec<HashSet<SortId>>>,
+    below: Arc<Vec<HashSet<SortId>>>,
 }
 
 impl Order {
@@ -682,7 +682,7 @@ impl Order {
         let all: HashSet<SortId> = (0..count).map(|sort| SortId(number(sort))).collect();
         below[SortId::ITEM.0 as usize] = &all - &HashSet::from([SortId::K]);
         below[SortId::K.0 as usize] = all;
-        Order { below: Rc::new(below) }
+        Order { below: Arc::new(below) }
     }
 
     /// Whether every term of the first sort is one of the second.

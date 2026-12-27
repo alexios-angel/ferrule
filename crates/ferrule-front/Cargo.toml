@@ -9,13 +9,13 @@ publish.workspace = true
 
 [dependencies]
 ferrule-kore.workspace = true
+ferrule-term.workspace = true
 regex-automata.workspace = true
 stacker.workspace = true
 
 [dev-dependencies]
 num-bigint.workspace = true
 ferrule-engine.workspace = true
-ferrule-term.workspace = true
 proptest.workspace = true
 
 [lints]

@@ -4,7 +4,7 @@ use crate::language::{Language, Order, SymbolId};
 use crate::rule::Rule;
 use crate::term::{Side, Term};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// What a macro turns into.
 struct Expansion {
@@ -16,7 +16,7 @@ pub(crate) struct Macros {
     expansions: HashMap<SymbolId, Vec<Expansion>>,
 }
 
-type Found = HashMap<Rc<str>, Term>;
+type Found = HashMap<Arc<str>, Term>;
 
 impl Macros {
     pub(crate) fn new(rules: Vec<Rule>) -> Result<Macros, (crate::source::Place, String)> {

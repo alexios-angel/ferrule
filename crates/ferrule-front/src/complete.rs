@@ -7,7 +7,7 @@ use crate::cells::{CellId, Cells, Collection, Count};
 use crate::language::{Language, SortId};
 use crate::term::Term;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The left and the right side of a rule. A cell can be mentioned on one of them or on both.
 type Sides = [bool; 2];
@@ -25,7 +25,7 @@ pub(crate) struct Completer<'c> {
     /// The number of variables that were made for what isn't mentioned.
     count: usize,
     /// For each variable that stands for cells: the cell that they are in, and which they are.
-    bags: HashMap<Rc<str>, (CellId, Vec<CellId>)>,
+    bags: HashMap<Arc<str>, (CellId, Vec<CellId>)>,
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -94,7 +94,7 @@ impl Completer<'_> {
 
     /// Finds the variables such as `!X`, which stand for values that were never used. They come
     /// from a counter, which is a cell of its own.
-    fn fresh(&self, mentions: &mut Vec<Mention>) -> Result<Vec<(Rc<str>, Term)>> {
+    fn fresh(&self, mentions: &mut Vec<Mention>) -> Result<Vec<(Arc<str>, Term)>> {
         let names = fresh_names(mentions);
         if names.is_empty() {
             return Ok(Vec::new());
@@ -114,7 +114,11 @@ impl Completer<'_> {
     }
 
     /// What makes the value of a variable such as `!X` from a number.
-    fn new_value(&self, (name, sort): (Rc<str>, SortId), number: Term) -> Result<(Rc<str>, Term)> {
+    fn new_value(
+        &self,
+        (name, sort): (Arc<str>, SortId),
+        number: Term,
+    ) -> Result<(Arc<str>, Term)> {
         let Some(generator) = self.language.generator(sort) else {
             let sort = self.language.sort_name(sort);
             return Err(format!("nothing makes new values of the sort {sort} for '{name}'"));
@@ -131,7 +135,7 @@ impl Completer<'_> {
         dots: bool,
     ) -> Result<Vec<Term>> {
         let children = self.cells.cell(parent).children.clone();
-        let mut bags: [Option<Rc<str>>; 2] = [None, None];
+        let mut bags: [Option<Arc<str>>; 2] = [None, None];
         let mut by_child: Vec<Vec<Mention>> = vec![Vec::new(); children.len()];
         for mention in mentions {
             match mention.term {
@@ -165,8 +169,8 @@ impl Completer<'_> {
     fn set_bag(
         &self,
         parent: CellId,
-        bags: &mut [Option<Rc<str>>; 2],
-        name: &Rc<str>,
+        bags: &mut [Option<Arc<str>>; 2],
+        name: &Arc<str>,
         sides: Sides,
     ) -> Result<()> {
         for (bag, _) in bags.iter_mut().zip(sides).filter(|(_, is_there)| *is_there) {
@@ -178,7 +182,7 @@ impl Completer<'_> {
     }
 
     /// Remembers which cells a variable stands for, which has to be the same everywhere.
-    fn cover(&mut self, parent: CellId, bag: &Rc<str>, covered: Vec<CellId>) -> Result<()> {
+    fn cover(&mut self, parent: CellId, bag: &Arc<str>, covered: Vec<CellId>) -> Result<()> {
         let known = self.bags.entry(bag.clone()).or_insert((parent, covered.clone()));
         if *known == (parent, covered) {
             Ok(())
@@ -464,8 +468,8 @@ impl Completer<'_> {
 }
 
 /// The variables such as `!X`, once each.
-fn fresh_names(mentions: &[Mention]) -> Vec<(Rc<str>, SortId)> {
-    let mut names: Vec<(Rc<str>, SortId)> = Vec::new();
+fn fresh_names(mentions: &[Mention]) -> Vec<(Arc<str>, SortId)> {
+    let mut names: Vec<(Arc<str>, SortId)> = Vec::new();
     for mention in mentions {
         mention.term.visit(&mut |term| match term {
             Term::Variable(name, sort) if name.starts_with('!') => {
@@ -484,6 +488,6 @@ struct Context {
     parent: CellId,
     sides: Sides,
     /// The variables that stand for all other cells on each side.
-    bags: [Option<Rc<str>>; 2],
+    bags: [Option<Arc<str>>; 2],
     dots: bool,
 }

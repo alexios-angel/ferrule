@@ -7,7 +7,7 @@ use crate::language::{Kind, Language, ProductionId, SortId};
 use crate::scanner::Token;
 use crate::source::{Place, Problem, problem};
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// A piece of a rule or a program, before its sorts are known.
 #[derive(Clone, PartialEq, Debug)]
@@ -16,14 +16,14 @@ pub(crate) struct Node {
     pub(crate) kind: NodeKind,
 }
 
-pub(crate) type NodeRef = Rc<Node>;
+pub(crate) type NodeRef = Arc<Node>;
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum NodeKind {
     Apply(ProductionId, Vec<NodeRef>),
     Token(SortId, String),
-    Variable(Rc<str>),
-    ConfigVariable(Rc<str>),
+    Variable(Arc<str>),
+    ConfigVariable(Arc<str>),
     Cast(SortId, NodeRef),
     Project(SortId, NodeRef),
     Rewrite(NodeRef, NodeRef),
@@ -81,7 +81,7 @@ impl Reader<'_> {
     }
 }
 
-type Nodes = Rc<Vec<NodeRef>>;
+type Nodes = Arc<Vec<NodeRef>>;
 
 struct Builder<'b> {
     reader: &'b Reader<'b>,
@@ -91,14 +91,14 @@ struct Builder<'b> {
     chart: &'b Chart,
     in_program: bool,
     nodes: HashMap<ItemId, Nodes>,
-    children: HashMap<ItemId, Rc<Vec<Vec<NodeRef>>>>,
+    children: HashMap<ItemId, Arc<Vec<Vec<NodeRef>>>>,
 }
 
 impl Builder<'_> {
     /// Every tree for a finished item.
     fn nodes(&mut self, id: ItemId) -> Result<Nodes, Problem> {
         if let Some(known) = self.nodes.get(&id) {
-            return Ok(Rc::clone(known));
+            return Ok(Arc::clone(known));
         }
         let item = self.chart.item(id);
         let (form, start) = (item.form, item.start);
@@ -108,15 +108,15 @@ impl Builder<'_> {
         for children in children.iter() {
             nodes.push(self.node(form, start, id.end, children)?);
         }
-        let nodes = Rc::new(nodes);
-        self.nodes.insert(id, Rc::clone(&nodes));
+        let nodes = Arc::new(nodes);
+        self.nodes.insert(id, Arc::clone(&nodes));
         Ok(nodes)
     }
 
     /// Every way to fill the slots before the dot of an item.
-    fn children(&mut self, id: ItemId) -> Result<Rc<Vec<Vec<NodeRef>>>, Problem> {
+    fn children(&mut self, id: ItemId) -> Result<Arc<Vec<Vec<NodeRef>>>, Problem> {
         if let Some(known) = self.children.get(&id) {
-            return Ok(Rc::clone(known));
+            return Ok(Arc::clone(known));
         }
         let item = self.chart.item(id);
         let mut all: Vec<Vec<NodeRef>> = Vec::new();
@@ -135,8 +135,8 @@ impl Builder<'_> {
         if all.len() > MOST_WAYS {
             return problem(self.place_of(item.start), "there are too many ways to read this");
         }
-        let all = Rc::new(all);
-        self.children.insert(id, Rc::clone(&all));
+        let all = Arc::new(all);
+        self.children.insert(id, Arc::clone(&all));
         Ok(all)
     }
 
@@ -167,7 +167,7 @@ impl Builder<'_> {
         children: &[NodeRef],
     ) -> Result<NodeRef, Problem> {
         let place = self.place_of(start);
-        let child = |index: usize| Rc::clone(&children[index]);
+        let child = |index: usize| Arc::clone(&children[index]);
         let kind = match self.reader.grammar.form(form).act {
             Act::Group => return Ok(child(0)),
             Act::Apply(production) => NodeKind::Apply(production, children.to_vec()),
@@ -192,7 +192,7 @@ impl Builder<'_> {
             ),
             act => self.word(act, start, end, children)?,
         };
-        Ok(Rc::new(Node { place, kind }))
+        Ok(Arc::new(Node { place, kind }))
     }
 
     /// What says something with its last token.
@@ -215,8 +215,8 @@ impl Builder<'_> {
             Act::Variable if text == "_" => NodeKind::Variable(format!("_{start}").into()),
             Act::Variable => NodeKind::Variable(text.into()),
             Act::ConfigVariable => NodeKind::ConfigVariable(text.into()),
-            Act::Cast => NodeKind::Cast(sort()?, Rc::clone(&children[0])),
-            Act::Project => NodeKind::Project(sort()?, Rc::clone(&children[0])),
+            Act::Cast => NodeKind::Cast(sort()?, Arc::clone(&children[0])),
+            Act::Project => NodeKind::Project(sort()?, Arc::clone(&children[0])),
             _ => unreachable!("`node` has dealt with the others"),
         })
     }
@@ -224,10 +224,10 @@ impl Builder<'_> {
     /// Puts a list together from its elements, the last one first.
     fn list(&self, place: Place, list: usize, elements: &[NodeRef]) -> NodeRef {
         let list = &self.reader.language.lists[list];
-        let empty = Rc::new(Node { place, kind: NodeKind::Apply(list.empty, Vec::new()) });
+        let empty = Arc::new(Node { place, kind: NodeKind::Apply(list.empty, Vec::new()) });
         elements.iter().fold(empty, |rest, element| {
-            let kind = NodeKind::Apply(list.cons, vec![Rc::clone(element), rest]);
-            Rc::new(Node { place: element.place, kind })
+            let kind = NodeKind::Apply(list.cons, vec![Arc::clone(element), rest]);
+            Arc::new(Node { place: element.place, kind })
         })
     }
 

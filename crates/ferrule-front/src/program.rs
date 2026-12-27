@@ -5,10 +5,12 @@ use crate::emit::Emitter;
 use crate::grammar::{Grammar, Slot};
 use crate::language::{Language, Order, SortId};
 use crate::macros::Macros;
+use crate::show::{Shapes, Writer};
 use crate::source::{Place, Sources};
 use crate::tree::Reader;
 use crate::typing::Typer;
-use ferrule_kore::Error;
+use ferrule_kore::{Definition, Error};
+use ferrule_term::{Store, TermId};
 use std::collections::HashSet;
 
 /// A definition as KORE, with the parser for its programs.
@@ -20,12 +22,28 @@ pub struct Compiled {
     pub(crate) macros: Macros,
     /// The sort of whole programs.
     pub(crate) start: SortId,
+    pub(crate) cells: Cells,
+    pub(crate) shapes: Shapes,
+    /// The files it was read from, with their text.
+    pub(crate) files: Vec<(String, String)>,
 }
 
 impl Compiled {
     /// The definition in KORE.
     pub fn kore(&self) -> &str {
         &self.kore
+    }
+
+    /// The files that the definition was read from, with their text. The first is the one that
+    /// was asked for.
+    pub fn files(&self) -> &[(String, String)] {
+        &self.files
+    }
+
+    /// The term in the syntax of the language. The definition is the one that [`Compiled::kore`]
+    /// gives when it is loaded.
+    pub fn show(&self, definition: &Definition, store: &Store, term: TermId) -> String {
+        Writer { compiled: self, definition, store }.whole(term)
     }
 
     /// Reads a program, or a term of the sort that is given, and writes it as a KORE term.

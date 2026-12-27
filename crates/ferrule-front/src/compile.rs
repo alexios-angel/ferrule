@@ -11,6 +11,7 @@ use crate::modules::Modules;
 use crate::outer::{self, Module, Sentence, Text, TextKind};
 use crate::program::Compiled;
 use crate::rule::{Heating, Rule, RuleKind};
+use crate::show::Shapes;
 use crate::source::{Place, Problem, Sources, problem};
 use crate::streams;
 use crate::term::{Side, Term};
@@ -19,6 +20,7 @@ use crate::typing::{Typed, Typer};
 use ferrule_kore::Error;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
+use std::{fs, io};
 
 /// The module for the rules that Ferrule adds.
 const ADDED: &str = "FERRULE-ADDED";
@@ -31,10 +33,29 @@ const ADDED: &str = "FERRULE-ADDED";
 ///
 /// If something in the file is wrong or not supported. The error says where.
 pub fn compile(file: &str, text: &str, main: Option<&str>) -> Result<Compiled, Error> {
+    compile_with(file, text, main, |name| fs::read_to_string(name))
+}
+
+/// Like [`compile`], but gets the files that `requires` names from this function.
+///
+/// # Errors
+///
+/// The same.
+pub fn compile_with(
+    file: &str,
+    text: &str,
+    main: Option<&str>,
+    read: impl Fn(&str) -> io::Result<String>,
+) -> Result<Compiled, Error> {
     let mut sources = Sources::default();
-    let modules = Modules::read(&mut sources, file, text.to_owned())?;
-    let result = Compiler::new(&mut sources, modules, file, main).and_then(Compiler::run);
-    result.map_err(|(place, message)| sources.error(place, message))
+    let modules = Modules::read(&mut sources, file, text.to_owned(), &read)?;
+    // The library comes first, and what Ferrule writes itself is added later.
+    let files = sources.files[1..].iter().map(|file| (file.name.clone(), file.text.clone()));
+    let files = files.collect();
+    match Compiler::new(&mut sources, modules, file, main).and_then(Compiler::run) {
+        Ok(compiled) => Ok(Compiled { files, ..compiled }),
+        Err((place, message)) => Err(sources.error(place, message)),
+    }
 }
 
 /// The text of a rule, claim or context.
@@ -120,10 +141,24 @@ impl<'s> Compiler<'s> {
         let (macros, rules) = self.all_rules(parsed, &order)?;
         let emitter = Emitter { language: &self.language, order: &order };
         let kore = emitter.definition(&self.cells, &rules, self.sources)?;
+        let mut compiled = Compiled {
+            kore,
+            grammar: self.program_grammar()?,
+            start: self.start_sort(),
+            language: self.language,
+            order,
+            macros,
+            cells: self.cells,
+            shapes: Shapes::default(),
+            files: Vec::new(),
+        };
+        compiled.shapes = Shapes::new(&compiled);
+        Ok(compiled)
+    }
+
+    fn program_grammar(&self) -> Result<Grammar, Problem> {
         let visible = self.modules.visible(self.syntax, true);
-        let grammar = Grammar::for_programs(&self.language, &self.sentences(&visible), &visible)?;
-        let start = self.start_sort();
-        Ok(Compiled { kore, language: self.language, grammar, order, macros, start })
+        Grammar::for_programs(&self.language, &self.sentences(&visible), &visible)
     }
 
     /// The macros, and every rule with the whole configuration in it.

@@ -4,11 +4,14 @@ use crate::outer::{self, Module};
 use crate::source::{Place, Problem, Sources, problem};
 use ferrule_kore::Error;
 use std::collections::{BTreeSet, HashMap};
-use std::fs;
+use std::io;
 use std::path::Path;
 
 /// The modules that K brings along, in a file of our own.
 const LIBRARY: &str = include_str!("library.k");
+
+/// Gives the text of a file.
+pub(crate) type ReadFile<'r> = dyn Fn(&str) -> io::Result<String> + 'r;
 
 /// Every module that the main module needs.
 pub(crate) struct Modules {
@@ -18,7 +21,12 @@ pub(crate) struct Modules {
 
 impl Modules {
     /// Reads a file, the ones that it requires, and the library.
-    pub(crate) fn read(sources: &mut Sources, name: &str, text: String) -> Result<Modules, Error> {
+    pub(crate) fn read(
+        sources: &mut Sources,
+        name: &str,
+        text: String,
+        read: &ReadFile,
+    ) -> Result<Modules, Error> {
         let mut all = Vec::new();
         // Errors name the first file after the library where they have no better place.
         let mut open = vec![sources.add("library.k", LIBRARY.to_owned()), sources.add(name, text)];
@@ -27,7 +35,7 @@ impl Modules {
             let parsed = parsed.map_err(|(place, message)| sources.error(place, message))?;
             all.extend(parsed.modules);
             for (place, path) in parsed.requires {
-                open.extend(require(sources, place, &path)?);
+                open.extend(require(sources, place, &path, read)?);
             }
         }
         let mut modules = Modules { list: Vec::new(), names: HashMap::new() };
@@ -101,7 +109,12 @@ impl Modules {
 }
 
 /// Reads a file that another one asks for. K's own files are in the library.
-fn require(sources: &mut Sources, place: Place, path: &str) -> Result<Option<u32>, Error> {
+fn require(
+    sources: &mut Sources,
+    place: Place,
+    path: &str,
+    read: &ReadFile,
+) -> Result<Option<u32>, Error> {
     if ["domains", "prelude", "kast"].iter().any(|name| path.strip_suffix(".md") == Some(name)) {
         return Ok(None);
     }
@@ -114,7 +127,7 @@ fn require(sources: &mut Sources, place: Place, path: &str) -> Result<Option<u32
     if sources.files.iter().any(|source| source.name == name) {
         return Ok(None);
     }
-    let text = fs::read_to_string(&full);
+    let text = read(&name);
     let text = text.map_err(|error| sources.error(place, format!("{name}: {error}")))?;
     Ok(Some(sources.add(&name, text)))
 }
