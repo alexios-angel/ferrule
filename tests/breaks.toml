@@ -261,3 +261,10 @@ file = "crates/ferrule-symbolic/src/value.rs"
 old = "rest.add_all(&whole, &ones(width));"
 new = "rest.add_all(&whole, &BigUint::from(1u32));"
 test = "test -p ferrule-symbolic --lib tests::simplified"
+
+[[break]]
+why = "every float with a full exponent is a NaN"
+file = "crates/ferrule-symbolic/src/hooks.rs"
+old = "            self.values.and(is_odd, is_nan)"
+new = "            let _ = is_nan;\n            is_odd"
+test = "test -p ferrule-symbolic --test questions"

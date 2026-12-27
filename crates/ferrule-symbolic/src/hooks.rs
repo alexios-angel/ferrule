@@ -292,6 +292,7 @@ impl Context {
                 let value = self.values.minus(a, b);
                 Ok(self.bits_term(call.store, call.sort, value))
             }
+            ("BITS", "fnan" | "ffinite") => self.kind_of_float(hook, call),
             ("BITS", _) => self.in_table(hook, call),
             ("BOOL", "not" | "eq") => {
                 let mut value = self.argument(call, 0)?;
@@ -471,7 +472,7 @@ impl Context {
         };
         Ok(match (hook, is_integer) {
             (_, true) => self.int_term(call.store, call.sort, value),
-            ("BITS.feq" | "BITS.flt" | "BITS.fle" | "BITS.fnan", _) => {
+            ("BITS.feq" | "BITS.flt" | "BITS.fle" | "BITS.fnan" | "BITS.ffinite", _) => {
                 self.bool_term(call.store, call.sort, value)
             }
             _ => self.bits_term(call.store, call.sort, value),
@@ -517,16 +518,36 @@ impl Context {
 
     /// Only a finite float has an integer near it.
     fn require_finite(&mut self, call: &mut Call, float: ValueId) -> Result<(), Problem> {
+        let (is_odd, _) = self.is_odd(float).ok_or(Problem::Unknown)?;
+        let is_finite = self.values.not(is_odd);
+        self.require(call, is_finite)
+    }
+
+    /// Whether a float is an infinity or not a number, and where its fraction ends. The exponent
+    /// says that.
+    fn is_odd(&mut self, float: ValueId) -> Option<(ValueId, u32)> {
         let (low, width) = match self.values.width(float) {
             32 => (23, 8),
             64 => (52, 11),
-            _ => return Err(Problem::Unknown),
+            _ => return None,
         };
         let exponent = self.values.part(float, low, width);
         let most = self.values.number(width, &crate::op::ones(width));
-        let is_odd = self.values.equal(exponent, most);
-        let is_finite = self.values.not(is_odd);
-        self.require(call, is_finite)
+        Some((self.values.equal(exponent, most), low))
+    }
+
+    fn kind_of_float(&mut self, hook: &str, call: &mut Call) -> Outcome {
+        let float = self.argument(call, 0)?;
+        let Some((is_odd, end)) = self.is_odd(float) else { return self.in_table(hook, call) };
+        let is_kind = if hook == "BITS.ffinite" {
+            self.values.not(is_odd)
+        } else {
+            let (fraction, zero) = (self.values.part(float, 0, end), self.values.small(end, 0));
+            let is_infinite = self.values.equal(fraction, zero);
+            let is_nan = self.values.not(is_infinite);
+            self.values.and(is_odd, is_nan)
+        };
+        Ok(self.bool_term(call.store, call.sort, is_kind))
     }
 
     /// Whether two terms are equal, as a condition on the unknown values in them.

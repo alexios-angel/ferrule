@@ -71,9 +71,6 @@ module OBSERVE
        sext(A, 2 *Int width(A)) *Bits sext(B, 2 *Int width(A)) ==Bits sext(A *Bits B, 2 *Int width(A))
   rule divOverflows(A, B) => A ==Bits smallest(width(A)) andBool B ==Bits bits(-1, width(A))
 
-  syntax Bool ::= "isFinite" "(" Bits ")" [function]
-  rule isFinite(A) => feq(fsub(A, A), fsub(A, A))
-
   syntax Bits ::= "smallest" "(" Int ")" [function]
   rule smallest(Width) => bits(1, Width) <<Bits bits(Width -Int 1, 32)
 endmodule

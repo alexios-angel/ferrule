@@ -210,6 +210,10 @@ proptest! {
             prop_assert_eq!(apply(store, hook, &args), Ok(TermId::from_bool(wanted)));
         }
         prop_assert_eq!(apply(store, "BITS.fnan", &args[..1]), Ok(TermId::from_bool(a.is_nan())));
+        prop_assert_eq!(
+            apply(store, "BITS.ffinite", &args[..1]),
+            Ok(TermId::from_bool(a.is_finite()))
+        );
         for (hook, wanted) in [("BITS.fneg", -a), ("BITS.fabs", a.abs())] {
             let found = apply(store, hook, &args[..1]).unwrap();
             prop_assert_eq!(value(store, found), wanted.to_bits());

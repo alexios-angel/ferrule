@@ -441,6 +441,7 @@ module FLOAT-BITS
                 | "flt" "(" Bits "," Bits ")" [function, hook(BITS.flt)]
                 | "fle" "(" Bits "," Bits ")" [function, hook(BITS.fle)]
                 | "fnan" "(" Bits ")"         [function, hook(BITS.fnan)]
+                | "isFinite" "(" Bits ")"     [function, hook(BITS.ffinite)]
 endmodule
 
 // Not in K. The last argument of `load` and `store` says whether the byte at the lowest address is

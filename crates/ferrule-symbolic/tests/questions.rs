@@ -65,6 +65,24 @@ fn values_of_a_jump_target() {
     assert_eq!(PCODE.values(&watched), Ok(vec![4096, 4100, 4104, 4108]));
 }
 
+/// An infinity has the same exponent as a NaN, and nothing after it.
+#[test]
+fn a_nan_is_no_infinity() {
+    let is_kind = |after: &str| {
+        PCODE.always(&format!(
+            "watch(block(0, 0 |-> instruction(
+                ListItem(INT_LEFT(unique(0, 8), register(0, 8), const(1, 1)))
+                ListItem(INT_EQUAL(unique(8, 1), unique(0, 8), const(18437736874454810624, 8)))
+                ListItem(FLOAT_NAN(unique(9, 1), register(0, 8)))
+                ListItem(BOOL_AND(unique(10, 1), unique(8, 1), unique(9, 1)))
+                ListItem(BOOL_NEGATE(unique(11, 1), unique(10, 1)))
+                ListItem({after}), 4)), unique(12, 1))"
+        ))
+    };
+    assert_eq!(is_kind("COPY(unique(12, 1), unique(11, 1))"), Ok(true));
+    assert_eq!(is_kind("BOOL_NEGATE(unique(12, 1), unique(9, 1))"), Ok(false));
+}
+
 #[test]
 fn a_jump_goes_to_each_of_its_targets() {
     // return RDI & 1 ? 5 : 7, where the address to go to is computed.

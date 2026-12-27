@@ -27,6 +27,7 @@ pub(crate) const TABLE: &[Builtin] = &[
     Builtin { hook: "BITS.flt", args: 2, run: |call| test(call, Test::Less) },
     Builtin { hook: "BITS.fle", args: 2, run: |call| test(call, Test::LessOrEqual) },
     Builtin { hook: "BITS.fnan", args: 1, run: |call| test(call, Test::NotANumber) },
+    Builtin { hook: "BITS.ffinite", args: 1, run: |call| test(call, Test::Finite) },
     Builtin { hook: "BITS.float2int", args: 1, run: to_int },
     Builtin { hook: "BITS.int2float", args: 2, run: from_int },
     Builtin { hook: "BITS.float2float", args: 2, run: convert },
@@ -63,6 +64,7 @@ enum Test {
     Less,
     LessOrEqual,
     NotANumber,
+    Finite,
 }
 
 /// The bits of an argument, and how many there are. No format has more than 128.
@@ -175,6 +177,7 @@ fn test(call: &mut Call, kind: Test) -> Outcome {
             Test::Less => a < b,
             Test::LessOrEqual => a <= b,
             Test::NotANumber => a.is_nan(),
+            Test::Finite => a.is_finite(),
         }
     }
     let (a, b, width) = read_all(call)?;

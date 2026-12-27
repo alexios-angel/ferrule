@@ -162,7 +162,6 @@ impl Writer<'_> {
             "BITS.feq" if is_common => return format!("(ite (fp.eq {floats}) #b1 #b0)"),
             "BITS.flt" if is_common => return format!("(ite (fp.lt {floats}) #b1 #b0)"),
             "BITS.fle" if is_common => return format!("(ite (fp.leq {floats}) #b1 #b0)"),
-            "BITS.fnan" if is_common => return format!("(ite (fp.isNaN {floats}) #b1 #b0)"),
             "BITS.popcount" | "BITS.lzcount" => return count_bits(hook, args[0], width),
             _ => {}
         }
