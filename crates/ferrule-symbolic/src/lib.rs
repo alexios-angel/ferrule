@@ -4,6 +4,7 @@
 
 mod form;
 mod input;
+mod memory;
 mod op;
 #[cfg(test)]
 mod tests;
