@@ -14,7 +14,14 @@ dynamic = ["version"]
 ferrule = "ferrule.__main__:main"
 
 [dependency-groups]
-dev = ["maturin>=1.17", "mypy>=1.19", "pytest>=9", "ruff>=0.17", "ty>=0.0.1"]
+dev = [
+    "lark>=1.3.1",
+    "maturin>=1.17",
+    "mypy>=1.19",
+    "pytest>=9",
+    "ruff>=0.17",
+    "ty>=0.0.1",
+]
 
 [build-system]
 requires = ["maturin>=1.17,<2"]
@@ -38,12 +45,13 @@ cache-keys = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
+pythonpath = ["tests/compilers"]
 addopts = "--strict-markers --strict-config"
 filterwarnings = ["error"]
 
 [tool.ruff]
 line-length = 100
-src = ["python", "tests/python", "tests/k"]
+src = ["python", "tests/python", "tests/k", "tests/compilers"]
 # Maturin writes it.
 extend-exclude = ["_native.pyi"]
 
@@ -56,7 +64,7 @@ select = ["ANN", "ARG", "B", "C90", "D1", "E", "F", "I", "PTH", "RUF", "SIM", "U
 [tool.mypy]
 strict = true
 files = ["python", "tests"]
-mypy_path = ["python", "tests/python", "tests/k"]
+mypy_path = ["python", "tests/python", "tests/k", "tests/compilers"]
 
 [tool.ty.environment]
-root = ["python", "tests/python", "tests/k"]
+root = ["python", "tests/python", "tests/k", "tests/compilers"]
