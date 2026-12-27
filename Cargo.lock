@@ -355,6 +355,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "ferrule-engine",
+ "ferrule-front",
  "ferrule-kore",
  "ferrule-term",
 ]

@@ -2,6 +2,7 @@
 
 use clap::{Args, Parser, Subcommand};
 use ferrule_engine::{Engine, Limits, Reach, SearchError, Stop};
+use ferrule_front::{Compiled, compile};
 use ferrule_kore::Definition;
 use ferrule_term::{Store, TermId};
 use std::ffi::OsString;
@@ -42,10 +43,13 @@ enum Command {
 
 #[derive(Args)]
 struct Program {
-    /// The definition, as KORE text
+    /// The definition: a .k file, or the KORE text that K compiles one to
     definition: PathBuf,
-    /// The program or a whole configuration, as KORE text
+    /// The program in its own language, or as KORE text if the definition or this file is .kore
     program: PathBuf,
+    /// The main module of a .k file, if it isn't the name of the file in capitals
+    #[arg(long, value_name = "MODULE")]
+    main: Option<String>,
     /// A file with what the program can read from its standard input
     #[arg(long, value_name = "FILE")]
     input: Option<PathBuf>,
@@ -96,12 +100,25 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> u8 {
 /// A program that is ready to run.
 struct Ready {
     engine: Engine,
+    /// The syntax of the language, if the definition was a .k file.
+    syntax: Option<Compiled>,
     store: Store,
     start: TermId,
     limits: Limits,
 }
 
-fn text(error: impl Display) -> String {
+impl Ready {
+    /// A configuration in the syntax of the language, or as KORE if nothing is known about that.
+    fn show(&self, term: TermId) -> String {
+        let definition = self.engine.definition();
+        match &self.syntax {
+            Some(syntax) => syntax.show(definition, &self.store, term) + "\n",
+            None => format!("{}\n", definition.print(&self.store, term)),
+        }
+    }
+}
+
+fn display(error: impl Display) -> String {
     error.to_string()
 }
 
@@ -109,47 +126,74 @@ fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn prepare(program: &Program) -> Result<Ready, String> {
+/// Loads the definition, and its syntax if it is a `.k` file.
+fn load(program: &Program) -> Result<(Engine, Option<Compiled>), String> {
     let file = program.definition.to_string_lossy();
-    let definition = Definition::from_kore(&file, &read(&program.definition)?).map_err(text)?;
-    let engine = Engine::new(definition).map_err(text)?;
+    let text = read(&program.definition)?;
+    let is_k = program.definition.extension().is_some_and(|extension| extension == "k");
+    let syntax = is_k.then(|| compile(&file, &text, program.main.as_deref()));
+    let syntax = syntax.transpose().map_err(display)?;
+    let kore = syntax.as_ref().map_or(&text[..], Compiled::kore);
+    let definition = Definition::from_kore(&file, kore).map_err(display)?;
+    Ok((Engine::new(definition).map_err(display)?, syntax))
+}
+
+/// Reads the program with the syntax of the language, or as KORE.
+fn read_program(
+    path: &Path,
+    definition: &Definition,
+    syntax: Option<&Compiled>,
+    store: &mut Store,
+) -> Result<TermId, String> {
+    let file = path.to_string_lossy();
+    let mut text = read(path)?;
+    let is_kore = path.extension().is_some_and(|extension| extension == "kore");
+    if let Some(syntax) = syntax.filter(|_| !is_kore) {
+        text = syntax.parse(&file, &text, None).map_err(display)?;
+    }
+    definition.parse_term(store, &file, &text).map_err(display)
+}
+
+fn limits(program: &Program) -> Result<Limits, String> {
+    let time = program.seconds.map(Duration::try_from_secs_f64).transpose().map_err(display)?;
+    let memory = program.memory.saturating_mul(1 << 20);
+    Ok(Limits { steps: program.steps, time: time.unwrap_or(Duration::MAX), memory })
+}
+
+fn prepare(program: &Program) -> Result<Ready, String> {
+    let limits = limits(program)?;
+    let (engine, syntax) = load(program)?;
     let definition = engine.definition();
     let mut store = Store::above(Arc::clone(&definition.store));
-    let file = program.program.to_string_lossy();
-    let term = definition.parse_term(&mut store, &file, &read(&program.program)?);
+    let term = read_program(&program.program, definition, syntax.as_ref(), &mut store)?;
     let input = program.input.as_deref().map_or(Ok(String::new()), read)?;
-    let start = engine.start(&mut store, term.map_err(text)?, &input)?;
-    let time = match program.seconds {
-        Some(seconds) => Duration::try_from_secs_f64(seconds).map_err(text)?,
-        None => Duration::MAX,
-    };
-    let limits =
-        Limits { steps: program.steps, time, memory: program.memory.saturating_mul(1 << 20) };
-    Ok(Ready { engine, store, start, limits })
+    let start = engine.start(&mut store, term, &input)?;
+    Ok(Ready { engine, syntax, store, start, limits })
 }
 
 fn run_program(program: &Program, statistics: bool) -> Result<String, String> {
-    let Ready { engine, mut store, start, limits } = prepare(program)?;
+    let mut ready = prepare(program)?;
     let began = Instant::now();
-    let run = engine.run(&mut store, start, program.depth, limits, &mut || false);
-    let run = run.map_err(|stop| explain(&engine, &store, stop))?;
+    let Ready { engine, store, start, limits, .. } = &mut ready;
+    let run = engine.run(store, *start, program.depth, *limits, &mut || false);
+    let run = run.map_err(|stop| explain(engine, store, stop))?;
     let took = began.elapsed();
     if statistics {
         eprintln!("{} steps in {:.3} s", run.steps, took.as_secs_f64());
     }
-    Ok(format!("{}\n", engine.definition().print(&store, run.term)))
+    Ok(ready.show(run.term))
 }
 
 fn search(program: &Program, endings: usize) -> Result<String, String> {
-    let Ready { engine, mut store, start, limits } = prepare(program)?;
+    let mut ready = prepare(program)?;
+    let Ready { engine, store, start, limits, .. } = &mut ready;
     let reach = Reach { depth: program.depth, endings };
-    let ends = engine.search(&mut store, start, reach, limits, &mut || false);
+    let ends = engine.search(store, *start, reach, *limits, &mut || false);
     let ends = ends.map_err(|error| match error {
-        SearchError::Stop(stop) => explain(&engine, &store, stop),
+        SearchError::Stop(stop) => explain(engine, store, stop),
         SearchError::Refusal(refusal) => refusal.to_string(),
     })?;
-    let print = |end| format!("{}\n", engine.definition().print(&store, end));
-    Ok(ends.into_iter().map(print).collect())
+    Ok(ends.into_iter().map(|end| ready.show(end)).collect())
 }
 
 fn explain(engine: &Engine, store: &Store, stop: Stop) -> String {

@@ -34,6 +34,26 @@ fn it_prints_where_a_program_ends() {
     assert_eq!((ends, errors.as_str(), code), (answer, "", Some(0)));
 }
 
+/// Nothing that K has compiled is needed for this.
+#[test]
+fn it_runs_a_program_from_its_own_text() {
+    let files = [recorded("imp/imp.k"), recorded("imp/programs/sum.imp")];
+    let (answer, errors, code) = output(ferrule().arg("run").args(&files));
+    let end = "\
+<generatedTop>
+  <T>
+    <k> .K </k>
+    <state> n |-> 0 sum |-> 5050 </state>
+  </T>
+  <generatedCounter> 0 </generatedCounter>
+</generatedTop>
+";
+    assert_eq!((answer.as_str(), errors.as_str(), code), (end, "", Some(0)));
+    let (_, errors, code) = output(ferrule().arg("run").args(&files).args(["--main", "NONE"]));
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("there is no module 'NONE'"), "{errors}");
+}
+
 #[test]
 fn it_says_why_there_is_no_answer() {
     let (answer, reason, code) = imp("run", "sum.imp", &["--steps", "10"]);
