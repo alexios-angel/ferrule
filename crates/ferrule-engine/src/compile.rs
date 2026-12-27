@@ -1,10 +1,10 @@
-//! Compiles a definition: a decision tree for each function.
+//! Compiles a definition: a decision tree for each function, and one for the rewrite rules.
 
 use crate::code::{Code, Function, Instruction, Pc, Table};
 use crate::condition::{SortTests, tested_sort};
 use crate::expression::{Expression, Finished};
 use crate::rows::Source;
-use crate::tree::Tree;
+use crate::tree::{Goal, Tree};
 use ferrule_builtins::Builtin;
 use ferrule_kore::{
     CollectionSymbols, Definition, Origin, Role, Rule, RuleKind, SortKind, readable,
@@ -59,11 +59,13 @@ pub(crate) struct Compiler<'d> {
 }
 
 impl<'d> Compiler<'d> {
-    /// Compiles every function.
+    /// Compiles every function, and the rewrite rules.
     pub(crate) fn compile(definition: &'d Definition) -> Result<Code, Refusal> {
         let mut equations: BTreeMap<SymbolId, Vec<&Rule>> = BTreeMap::new();
+        let mut rewrites = Vec::new();
         for rule in &definition.rules {
             match (rule.kind, definition.store.view(rule.left)) {
+                (RuleKind::Rewrite, _) => rewrites.push(rule),
                 (RuleKind::Equation, View::App { symbol, .. }) => {
                     equations.entry(symbol).or_default().push(rule);
                 }
@@ -71,8 +73,8 @@ impl<'d> Compiler<'d> {
                     let message = "the left side of a function rule has to be a call".to_owned();
                     return Err(Refusal { origin: rule.origin.clone(), message });
                 }
-                // These are for whole configurations, and for terms with unknowns.
-                (RuleKind::Rewrite | RuleKind::Simplification, _) => {}
+                // These are only for terms with unknowns.
+                (RuleKind::Simplification, _) => {}
             }
         }
         let ways = choose_ways(definition, &equations);
@@ -87,6 +89,7 @@ impl<'d> Compiler<'d> {
                 compiler.code.functions.push(function);
             }
         }
+        compiler.code.step = compiler.steps(rewrites)?;
         Ok(compiler.code)
     }
 
@@ -97,7 +100,21 @@ impl<'d> Compiler<'d> {
             Role::Rewritten => Instruction::Keep { symbol, count },
             _ => Instruction::Undefined { symbol, count },
         };
-        Tree::compile(self, rules, &declared.args, none_fits)
+        Tree::compile(self, rules, Goal::Function, &declared.args, none_fits)
+    }
+
+    fn steps(&mut self, rules: Vec<&'d Rule>) -> Result<Function, Refusal> {
+        let definition = self.definition;
+        let sort_of = |rule: &Rule| definition.sort_of(&definition.store, rule.left);
+        let sort = match definition.initializer {
+            Some(initializer) => definition.symbol(initializer).result,
+            None => rules.first().map_or(SortId(0), |rule| sort_of(rule)),
+        };
+        if let Some(rule) = rules.iter().find(|rule| sort_of(rule) != sort) {
+            let message = "a rewrite rule has to be about the whole configuration".to_owned();
+            return Err(Refusal { origin: rule.origin.clone(), message });
+        }
+        Tree::compile(self, rules, Goal::Step, &[sort], Instruction::Finished)
     }
 
     /// The place of the next instruction.

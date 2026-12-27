@@ -25,7 +25,10 @@ pub(crate) struct Machine<'a> {
     choices: Vec<Choice>,
     /// The entries that the choices still have to try, keys and values in turn, last one first.
     entries: Vec<TermId>,
-    /// How many rules were applied.
+    /// How many rewrite rules were applied, and how many may be.
+    pub(crate) depth: u64,
+    pub(crate) most_depth: u64,
+    /// How many rules were applied, those of functions included.
     pub(crate) applied: u64,
     limits: Limits,
     deadline: Option<Instant>,
@@ -53,6 +56,14 @@ struct Choice {
     otherwise: Pc,
 }
 
+/// How a run ended by itself.
+pub(crate) enum End {
+    /// With the value of the term that it was given.
+    Value(TermId),
+    /// In a configuration that no rule fits, or at the depth that was asked for.
+    Configuration { term: TermId, finished: bool },
+}
+
 impl<'a> Machine<'a> {
     pub(crate) fn new(
         engine: &'a Engine,
@@ -70,6 +81,8 @@ impl<'a> Machine<'a> {
             frames: Vec::new(),
             choices: Vec::new(),
             entries: Vec::new(),
+            depth: 0,
+            most_depth: u64::MAX,
             applied: 0,
             limits,
             deadline: Instant::now().checked_add(limits.time),
@@ -86,14 +99,28 @@ impl<'a> Machine<'a> {
         registers: Vec<TermId>,
     ) -> Result<TermId, Stop> {
         self.stack = registers;
-        self.execute(code, 0)
+        match self.execute(code, 0)? {
+            End::Value(term) => Ok(term),
+            _ => unreachable!("only the code for the rewrite rules ends in a configuration"),
+        }
+    }
+
+    /// Applies rewrite rules to a configuration.
+    pub(crate) fn rewrite(&mut self, configuration: TermId) -> Result<End, Stop> {
+        let Function { start, registers } = self.code.step;
+        self.stack.clear();
+        self.stack.push(configuration);
+        self.stack.resize(registers as usize, TermId::FALSE);
+        self.choices.clear();
+        self.entries.clear();
+        self.execute(&self.code.instructions, start)
     }
 
     #[expect(
         clippy::too_many_lines,
         reason = "one long match, with a few simple lines to each case"
     )]
-    fn execute(&mut self, code: &'a [Instruction], start: Pc) -> Result<TermId, Stop> {
+    fn execute(&mut self, code: &'a [Instruction], start: Pc) -> Result<End, Stop> {
         let (mut code, mut pc) = (code, start);
         loop {
             let instruction = code[pc as usize];
@@ -166,14 +193,14 @@ impl<'a> Machine<'a> {
                 }
                 Instruction::Return => match self.leave() {
                     Ok(frame) => (code, pc) = frame,
-                    Err(term) => return Ok(term),
+                    Err(term) => return Ok(End::Value(term)),
                 },
                 Instruction::Keep { symbol, count } => {
                     let term = self.build_call(symbol, count);
                     self.stack.push(term);
                     match self.leave() {
                         Ok(frame) => (code, pc) = frame,
-                        Err(term) => return Ok(term),
+                        Err(term) => return Ok(End::Value(term)),
                     }
                 }
                 Instruction::Undefined { symbol, count } => {
@@ -198,6 +225,19 @@ impl<'a> Machine<'a> {
                     if self.applied >= self.next_check {
                         self.check_limits()?;
                     }
+                }
+
+                Instruction::Step => {
+                    let term = self.pop();
+                    self.depth += 1;
+                    if self.depth == self.most_depth {
+                        return Ok(End::Configuration { term, finished: false });
+                    }
+                    self.start_step(term)?;
+                    pc = self.code.step.start;
+                }
+                Instruction::Finished => {
+                    return Ok(End::Configuration { term: self.get(0), finished: true });
                 }
             }
         }
@@ -537,7 +577,7 @@ impl Machine<'_> {
     }
 }
 
-/// Calls and limits.
+/// Calls, steps and limits.
 impl<'a> Machine<'a> {
     /// Starts a function whose arguments are on the stack.
     fn enter(&mut self, function: u32) -> Result<(&'a [Instruction], Pc), Stop> {
@@ -558,6 +598,17 @@ impl<'a> Machine<'a> {
         self.stack.push(result);
         self.base = base;
         Ok((code, next))
+    }
+
+    fn start_step(&mut self, configuration: TermId) -> Result<(), Stop> {
+        self.drop_choices(0);
+        self.stack[0] = configuration;
+        if self.store.bytes_used() >= self.collect_at {
+            // Whatever the last step has left in the registers isn't needed any more.
+            self.stack[1..].fill(TermId::FALSE);
+            self.collect()?;
+        }
+        Ok(())
     }
 
     /// Throws away the terms that nothing needs any more, once there are enough of them.

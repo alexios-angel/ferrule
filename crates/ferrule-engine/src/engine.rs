@@ -3,7 +3,7 @@
 use crate::code::{Code, Instruction};
 use crate::compile::{Compiler, Refusal, name};
 use crate::expression::{Expression, Finished};
-use crate::machine::Machine;
+use crate::machine::{End, Machine};
 use ferrule_kore::{Definition, SortKind};
 use ferrule_term::{SortId, Store, SymbolId, TermId};
 use std::collections::HashMap;
@@ -22,7 +22,7 @@ pub struct Engine {
 /// What a question may use. If it needs more, it stops.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Limits {
-    /// How many rules may be applied.
+    /// How many rules may be applied, those of functions included.
     pub steps: u64,
     /// How much time may pass.
     pub time: Duration,
@@ -97,6 +97,17 @@ impl Display for Explained<'_> {
     }
 }
 
+/// Where a run has ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Run {
+    /// The last configuration.
+    pub term: TermId,
+    /// How many rewrite rules were applied to get there.
+    pub steps: u64,
+    /// Whether no rule fits it. If not, the run has only reached the depth that was asked for.
+    pub finished: bool,
+}
+
 /// Answers whether the caller wants to stop. It is asked often, but not for every step.
 pub type Interrupted<'a> = &'a mut dyn FnMut() -> bool;
 
@@ -127,6 +138,26 @@ impl Engine {
         self.results[symbol.0 as usize]
     }
 
+    /// The first configuration of a program that can read `input` from its standard input. A whole
+    /// configuration is its own start. Functions in the result are still to be computed.
+    pub fn start(
+        &self,
+        store: &mut Store,
+        program: TermId,
+        input: &str,
+    ) -> Result<TermId, &'static str> {
+        let definition = &self.definition;
+        let top = definition.initializer.map(|initializer| definition.symbol(initializer).result);
+        if top == Some(definition.sort_of(store, program)) {
+            let given = "a whole configuration already has its input";
+            return if input.is_empty() { Ok(program) } else { Err(given) };
+        }
+        // Input and output stay inside the configuration, so nothing can touch the system.
+        let (input, mode) = (store.string(input), store.string("off"));
+        let values = [("PGM", program), ("STDIN", input), ("IO", mode)];
+        definition.start(store, &values).ok_or("the definition has no configuration")
+    }
+
     /// Computes every function in a term.
     pub fn evaluate(
         &self,
@@ -152,5 +183,28 @@ impl Engine {
         let registers = expression.compile(term, &mut code);
         code.push(Instruction::Return);
         (code, registers.expect("an input has no variables that could be missing"))
+    }
+
+    /// Applies rewrite rules to a configuration, one after the other, until none fits or `depth`
+    /// of them were applied. Functions in the configuration are computed first.
+    pub fn run(
+        &self,
+        store: &mut Store,
+        configuration: TermId,
+        depth: u64,
+        limits: Limits,
+        interrupted: Interrupted,
+    ) -> Result<Run, Stop> {
+        let (code, registers) = self.input(store, configuration);
+        let mut machine = Machine::new(self, &self.code, store, limits, interrupted);
+        let term = machine.value(&code, registers)?;
+        if depth == 0 {
+            return Ok(Run { term, steps: 0, finished: false });
+        }
+        machine.most_depth = depth;
+        let End::Configuration { term, finished } = machine.rewrite(term)? else {
+            unreachable!("a step ends with a configuration")
+        };
+        Ok(Run { term, steps: machine.depth, finished })
     }
 }

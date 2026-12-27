@@ -14,9 +14,19 @@ use ferrule_term::{SortId, SymbolId, TermId, View};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
+/// How the tree is used.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Goal {
+    /// The rules of a function: the first one that fits gives the result.
+    Function,
+    /// The rewrite rules: the first one that fits makes the step.
+    Step,
+}
+
 pub(crate) struct Tree<'c, 'd> {
     compiler: &'c mut Compiler<'d>,
     rules: Rules<'d>,
+    goal: Goal,
     /// The code for each table of rows that came up before, and where it goes on when none fits.
     known: HashMap<(Rows, Pc), Pc>,
     /// The code of a right side, for each way in which its variables were found.
@@ -42,6 +52,7 @@ impl<'c, 'd> Tree<'c, 'd> {
     pub(crate) fn compile(
         compiler: &'c mut Compiler<'d>,
         mut rules: Vec<&'d Rule>,
+        goal: Goal,
         sorts: &[SortId],
         none_fits: Instruction,
     ) -> Result<Function, Refusal> {
@@ -52,6 +63,7 @@ impl<'c, 'd> Tree<'c, 'd> {
         let mut tree = Tree {
             rules: Rules { definition, rules: rules.into_iter().map(candidate).collect() },
             compiler,
+            goal,
             known: HashMap::new(),
             right_sides: HashMap::new(),
             kept: arguments,
@@ -60,8 +72,10 @@ impl<'c, 'd> Tree<'c, 'd> {
         let mut rows = Vec::new();
         for (index, candidate) in tree.rules.rules.iter().enumerate() {
             let mut row = Row { rule: index, open: Vec::new(), found: Vec::new() };
-            let View::App { args: patterns, .. } = tree.rules.view(candidate.rule.left) else {
-                unreachable!("the caller has found their symbol")
+            let left = &candidate.rule.left;
+            let patterns = match (goal, tree.rules.view(*left)) {
+                (Goal::Function, View::App { args, .. }) => args,
+                _ => std::slice::from_ref(left),
             };
             for ((term, &pattern), &sort) in (0..).zip(patterns).zip(sorts) {
                 tree.rules.expect(&mut row, term, pattern, sort)?;
@@ -377,7 +391,10 @@ impl<'c, 'd> Tree<'c, 'd> {
         }
         let right = self.compiler.emit(Instruction::Chosen);
         self.expression(row, rule.right)?;
-        self.compiler.emit(Instruction::Return);
+        self.compiler.emit(match self.goal {
+            Goal::Function => Instruction::Return,
+            Goal::Step => Instruction::Step,
+        });
         self.compiler.mark_tail_calls(right);
         self.right_sides.insert(key, right);
         Ok(start)

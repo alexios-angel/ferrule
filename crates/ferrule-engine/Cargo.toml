@@ -1,6 +1,6 @@
 [package]
 name = "ferrule-engine"
-description = "Compiles functions to decision trees and computes them"
+description = "Compiles rules to decision trees and runs them"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

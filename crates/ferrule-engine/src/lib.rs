@@ -1,4 +1,4 @@
-//! Compiles the functions of a definition to decision trees, and computes them.
+//! Compiles the rules of a definition to decision trees, and runs them.
 
 mod code;
 mod compile;
@@ -10,4 +10,4 @@ mod rows;
 mod tree;
 
 pub use compile::Refusal;
-pub use engine::{Engine, Interrupted, Limit, Limits, Stop};
+pub use engine::{Engine, Interrupted, Limit, Limits, Run, Stop};

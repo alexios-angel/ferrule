@@ -1,8 +1,9 @@
 //! The instructions that rules are compiled to.
 //!
-//! A function starts with a decision tree. It looks at each part of the arguments once and ends at a
-//! rule that fits. The rule's side condition and right side follow as instructions that work on a
-//! stack. A decision jumps, and all others go on to the next instruction.
+//! A function, and the set of all rewrite rules, starts with a decision tree. It looks at each part
+//! of the term once and ends at a rule that fits. The rule's side condition and right side follow
+//! as instructions that work on a stack. A decision jumps, and all others go on to the next
+//! instruction.
 
 use crate::compile::Way;
 use ferrule_builtins::Builtin;
@@ -20,12 +21,14 @@ pub(crate) struct Code {
     pub(crate) instructions: Vec<Instruction>,
     pub(crate) tables: Vec<Table>,
     pub(crate) functions: Vec<Function>,
+    /// The rewrite rules, with the configuration in the first register.
+    pub(crate) step: Function,
     /// How each symbol is computed.
     pub(crate) ways: Vec<Way>,
 }
 
 /// Where the instructions of a function start, and how much room they need.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Function {
     pub(crate) start: Pc,
     /// The arguments are in the first registers.
@@ -177,6 +180,10 @@ pub(crate) enum Instruction {
     Chosen,
     /// The result of a function is on the stack.
     Return,
+    /// The next configuration is on the stack.
+    Step,
+    /// No rule fits the configuration.
+    Finished,
     /// No rule fits this call.
     Undefined {
         symbol: SymbolId,

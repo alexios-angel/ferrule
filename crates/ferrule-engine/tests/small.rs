@@ -1,7 +1,7 @@
-//! Small functions, written by hand. They show what the engine does, where it stops and
+//! Small functions and rules, written by hand. They show what the engine does, where it stops and
 //! what it refuses.
 
-use ferrule_engine::{Engine, Limits, Stop};
+use ferrule_engine::{Engine, Limits, Run, Stop};
 use ferrule_kore::Definition;
 use ferrule_term::{Store, TermId};
 use std::sync::Arc;
@@ -9,11 +9,15 @@ use std::time::Duration;
 
 const SIGNATURE: &str = r#"
   sort SortKItem{} []
+  sort SortState{} []
+  sort SortKConfigVar{} [token{}(), hasDomainValues{}()]
   hooked-sort SortInt{} [hook{}("INT.Int")]
   hooked-sort SortBool{} [hook{}("BOOL.Bool")]
   hooked-sort SortList{} [hook{}("LIST.List"), unit{}(none{}()), element{}(item{}()), concat{}(both{}())]
   hooked-sort SortMap{} [hook{}("MAP.Map"), unit{}(empty{}()), element{}(entry{}()), concat{}(maps{}())]
   symbol inj{From, To}(From) : To [sortInjection{}()]
+  symbol state{}(SortInt{}) : SortState{} [constructor{}()]
+  symbol start{}(SortMap{}) : SortState{} [function{}()]
   symbol sum{}(SortInt{}) : SortInt{} [function{}()]
   symbol down{}(SortInt{}) : SortInt{} [function{}()]
   symbol grow{}(SortList{}) : SortList{} [function{}()]
@@ -30,6 +34,7 @@ const SIGNATURE: &str = r#"
   hooked-symbol entry{}(SortKItem{}, SortKItem{}) : SortMap{} [function{}(), hook{}("MAP.element")]
   hooked-symbol maps{}(SortMap{}, SortMap{}) : SortMap{} [function{}(), hook{}("MAP.concat")]
   axiom{R} \top{R}() [subsort{SortInt{}, SortKItem{}}()]
+  axiom{R} \top{R}() [subsort{SortKConfigVar{}, SortKItem{}}()]
 "#;
 
 const N: &str = "VarN:SortInt{}";
@@ -47,6 +52,14 @@ const SWAPPED: &str =
 const ENTRY: &str = r#"
   maps{}(entry{}(VarK:SortKItem{}, inj{SortInt{}, SortKItem{}}(VarN:SortInt{})), VarM:SortMap{})"#;
 const SUM: &str = "plus{}(VarN:SortInt{}, total{}(VarM:SortMap{}))";
+/// The entry of the program in the map that the first configuration is made from.
+const PROGRAM: &str = r#"
+  maps{}(
+    entry{}(
+      inj{SortKConfigVar{}, SortKItem{}}(\dv{SortKConfigVar{}}("$PGM")),
+      inj{SortInt{}, SortKItem{}}(VarN:SortInt{})),
+    VarOthers:SortMap{})"#;
+
 /// `NAME(PATTERN) => RIGHT requires CONDITION`, as K writes it for a function from one sort to
 /// another.
 fn equation(
@@ -64,6 +77,16 @@ fn equation(
     )
 }
 
+/// `LEFT => RIGHT requires CONDITION` for whole states.
+fn rewrite(left: &str, right: &str, condition: &str) -> String {
+    let sort = "SortState{}";
+    format!(
+        "axiom{{}} \\rewrites{{{sort}}}(\\and{{{sort}}}({left}, \
+           \\equals{{SortBool{{}}, {sort}}}({condition}, \\dv{{SortBool{{}}}}(\"true\"))), \
+         \\and{{{sort}}}({right}, \\top{{{sort}}}())) []\n"
+    )
+}
+
 /// The functions count down to zero. Below it, one of them isn't defined, and the other never ends.
 fn rules() -> String {
     let int = ("SortInt{}", "SortInt{}");
@@ -76,15 +99,18 @@ fn rules() -> String {
         equation(int, "down", ZERO, ZERO, ALWAYS),
         equation(int, "down", r#"\dv{SortInt{}}("-1")"#, &down("-1"), ALWAYS),
         equation(LISTS, "grow", list, &format!("grow{{}}({twice})"), ALWAYS),
+        equation(("SortMap{}", "SortState{}"), "start", PROGRAM, "state{}(VarN:SortInt{})", ALWAYS),
         equation(LISTS, "swap", ENDS, SWAPPED, ALWAYS),
         equation(("SortMap{}", "SortInt{}"), "total", "empty{}()", ZERO, ALWAYS),
         equation(("SortMap{}", "SortInt{}"), "total", ENTRY, SUM, ALWAYS),
+        rewrite(&format!("state{{}}({N})"), &format!("state{{}}({LESS})"), POSITIVE),
     ]
     .concat()
 }
 
 fn definition(more: &str) -> Definition {
-    let text = format!("[]\nmodule TEST\n{more}{SIGNATURE}{}endmodule []\n", rules());
+    let start = "topCellInitializer{}(start{}())";
+    let text = format!("[{start}]\nmodule TEST\n{more}{SIGNATURE}{}endmodule []\n", rules());
     Definition::from_kore("small.kore", &text).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -98,6 +124,10 @@ fn down(from: &str) -> String {
 
 fn sum(to: &str) -> String {
     format!("sum{{}}(\\dv{{SortInt{{}}}}(\"{to}\"))")
+}
+
+fn state(number: i64) -> String {
+    format!("state{{}}(\\dv{{SortInt{{}}}}(\"{number}\"))")
 }
 
 /// A number where any item can be.
@@ -239,6 +269,37 @@ fn the_caller_can_stop_it() {
     assert_eq!((answer, asked), (Err(Stop::Interrupted), 3));
 }
 
+#[test]
+fn a_run_ends_at_the_depth_or_when_no_rule_fits() {
+    let engine = engine();
+    let definition = engine.definition();
+    let store = &mut Store::above(Arc::clone(&definition.store));
+    let mut state = |number| definition.parse_term(store, "state", &state(number)).unwrap();
+    let (three, one, zero) = (state(3), state(1), state(0));
+    let mut run =
+        |depth| engine.run(store, three, depth, Limits::default(), &mut || false).unwrap();
+    assert_eq!(run(0), Run { term: three, steps: 0, finished: false });
+    assert_eq!(run(2), Run { term: one, steps: 2, finished: false });
+    // Whether it is finished is only known after looking for another rule.
+    assert_eq!(run(3), Run { term: zero, steps: 3, finished: false });
+    assert_eq!(run(4), Run { term: zero, steps: 3, finished: true });
+}
+
+#[test]
+fn a_run_can_start_with_a_program_or_with_a_whole_configuration() {
+    let engine = engine();
+    let definition = engine.definition();
+    let store = &mut Store::above(Arc::clone(&definition.store));
+    let two = store.small_int(2);
+    let start = engine.start(store, two, "what the program can read").unwrap();
+    let run = engine.run(store, start, u64::MAX, Limits::default(), &mut || false).unwrap();
+    let end = definition.print(store, run.term).to_string();
+    assert_eq!((end, run.steps), (state(0), 2));
+    assert_eq!(engine.start(store, run.term, ""), Ok(run.term));
+    let refused = Err("a whole configuration already has its input");
+    assert_eq!(engine.start(store, run.term, "more"), refused);
+}
+
 /// The refusal of a definition that has another rule, on line 3.
 fn refusal(rule: &str) -> String {
     match Engine::new(definition(rule)) {
@@ -264,6 +325,7 @@ fn a_rule_that_cannot_be_compiled_is_refused() {
             list("both{}(VarA:SortList{}, grow{}(none{}()))"),
             "this can't be in the pattern of a collection",
         ),
+        (rewrite(ZERO, ZERO, ALWAYS), "a rewrite rule has to be about the whole configuration"),
     ];
     for (rule, message) in cases {
         assert_eq!(refusal(&rule), format!("small.kore:3: {message}"));
