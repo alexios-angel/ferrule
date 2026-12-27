@@ -12,6 +12,11 @@
 //   program and its registers it gives a list with the stack pointer at the start, and how many
 //   bytes from there on belong to the function as well. It is empty for a piece of code.
 // - The cell `<at>` says which place in the source is running.
+// - `enter(Place)` comes first in the cell `<k>` whenever the program gets to a place where a hint can
+//   say that two programs meet, such as the start of each round of a loop. The next step puts the
+//   place into `<at>`, and everything that the program goes on with is in the configuration then.
+// - The function `valueOf` says for such hints what a variable, a register or a stack slot has. It
+//   takes the name and the cell around all others.
 // - For `check_rule`, the function `ruleCases` takes the code before, the code after and the
 //   conditions, and gives a list of pairs of programs with the types that they are for. In those a hole
 //   calls a function. `ruleInput` says for an input what the holes and the variables have.
@@ -47,6 +52,8 @@ module OBSERVE
                | "refused" "(" String ")"     [symbol(refused)]
                // The language or the processor allows several things, or doesn't say which.
                | "unspecified" "(" String ")" [symbol(unspecified)]
+
+  syntax KItem ::= "enter" "(" Int ")" [symbol(enter)]
 
   // Goes on with one of two things.
   syntax KItem ::= "choose" "(" Bool "," K "," K ")"

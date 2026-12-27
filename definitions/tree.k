@@ -685,6 +685,10 @@ module TREE-PROGRAMS
     requires isInteger(T) andBool (isFinite(B) andThenBool (feq(ftrunc(B), B) andBool fits(float2int(B), T)))
   rule sentNumber(_, _) => unspecified("a number that the type of the result can't hold") [owise]
 
+  // What a hint says about a variable.
+  syntax Bits ::= "valueOf" "(" Id "," TreeCell ")" [function, symbol(valueOf)]
+  rule valueOf(X, <tree>... <locals> ... X |-> local(_, val(B, _)) ... </locals> ...</tree>) => B
+
   // The end. Nothing that was still to be done happens.
 
   rule <k> _:End ~> (_:KItem ~> _ => .K) </k>
@@ -733,18 +737,28 @@ module TREE-PROGRAMS
   rule <k> test(V:Value, Then, Else) => choose(isTrue(V), Then, Else) ...</k> requires isCondition(V)
   rule <k> test(V:Value, _, _) => noConversion ...</k> requires notBool isCondition(V)
 
-  // Loops. `turn` tests the condition, and the last argument is what comes after each round.
-  syntax KItem ::= "turn" "(" Exp "," Stmt "," K ")"
+  // Loops. Each round starts at the place of the loop. The last argument of `turn` is what comes after
+  // each round, and `do` tests its condition after it.
+  syntax KItem ::= "turn" "(" Int "," Exp "," Stmt "," K ")"
+                 | "turn" "(" Int "," Stmt "," Exp ")"
                  | "endOfLoop" "(" Set ")"
                  | "endOfRound" "(" Set ")"
-  rule <k> while (E) S => turn(E, S, .K) ~> endOfLoop(keys(Locals)) ...</k> <locals> Locals </locals>
-  rule <k> do S while (E); => S ~> endOfRound(keys(Locals)) ~> turn(E, S, .K) ~> endOfLoop(keys(Locals)) ...</k>
+  rule <k> while (E) S => turn(At, E, S, .K) ~> endOfLoop(keys(Locals)) ...</k>
+       <at> At </at>
        <locals> Locals </locals>
-  rule <k> for (First E; Step) S => First ~> turn(E, S, Step;) ~> endOfLoop(keys(Locals)) ...</k>
+  rule <k> do S while (E); => turn(At, S, E) ~> endOfLoop(keys(Locals)) ...</k>
+       <at> At </at>
        <locals> Locals </locals>
-  rule <k> turn(E, S, Step)
-        => test(ordered(E), S ~> endOfRound(keys(Locals)) ~> Step ~> turn(E, S, Step), .K) ...</k>
+  rule <k> for (First E; Step) S => First ~> turn(At, E, S, Step;) ~> endOfLoop(keys(Locals)) ...</k>
+       <at> At </at>
        <locals> Locals </locals>
+  rule <k> turn(At, E, S, Step)
+        => enter(At) ~> test(ordered(E), S ~> endOfRound(keys(Locals)) ~> Step ~> turn(At, E, S, Step), .K) ...</k>
+       <locals> Locals </locals>
+  rule <k> turn(At, S, E)
+        => enter(At) ~> S ~> endOfRound(keys(Locals)) ~> test(ordered(E), turn(At, S, E), .K) ...</k>
+       <locals> Locals </locals>
+  rule <k> enter(At) => .K ...</k> <at> _ => At </at>
   rule <k> endOfRound(Names) => endOfBlock(Names) ...</k>
   rule <k> endOfLoop(Names) => endOfBlock(Names) ...</k>
   rule <k> break; ~> endOfLoop(Names) => endOfBlock(Names) ...</k>

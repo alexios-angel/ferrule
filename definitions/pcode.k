@@ -193,7 +193,7 @@ module PCODE
        <unique> U </unique>
        <memory> M </memory>
 
-  syntax KItem ::= "enter" "(" Int ")" | "operation" "(" Int ")"
+  syntax KItem ::= "operation" "(" Int ")"
   rule <k> enter(Address) ~> _ => operation(0) </k>
        <at> _ => Address </at>
        <code> _:Map (Address |-> instruction(Ops, Next)) </code>
@@ -375,6 +375,24 @@ module PCODE
   rule <k> return(To) => enter(unsigned(To)) ...</k> <back> Back </back> requires notBool To ==Bits Back
 
   // Interfaces.
+
+  // What a hint says about a place. A stack slot counts from the stack pointer at the start.
+  syntax Bits ::= "valueOf" "(" Varnode "," PcodeCell ")" [function, symbol(valueOf)]
+  rule valueOf(V, <pcode>... <registers> R </registers> <unique> U </unique> <memory> M </memory> ...</pcode>)
+    => value(V, state(R, U, M))
+    requires notBool isOnStack(V)
+  rule valueOf(V, <pcode>...
+                    <registers> R </registers>
+                    <unique> U </unique>
+                    <memory> M </memory>
+                    <interface> interface(_, _, _, _, Popped, _) </interface>
+                    <kept> ListItem(Pointer:Bits) _ </kept>
+                  ...</pcode>)
+    => fetch(V, state(R, U, M), Pointer -Bits address(Popped))
+    requires isOnStack(V)
+  syntax Bool ::= "isOnStack" "(" Varnode ")" [function, total]
+  rule isOnStack(stack(_, _)) => true
+  rule isOnStack(_) => false [owise]
 
   // How many bits each argument has.
   syntax List ::= "parameterWidths" "(" Function ")" [function, symbol(parameterWidths)]
