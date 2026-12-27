@@ -1,0 +1,2 @@
+names a b c; names ; names one; path a; path a.b.c;
+show tuple(1 + 1, true, "x" + "y"); show tuple(); show tuple(tuple(1), 2);

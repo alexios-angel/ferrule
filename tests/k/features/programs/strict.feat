@@ -1,0 +1,2 @@
+show twice(1 + 2); show late(twice(5), 1 + 1); show some(1 + 1, 1 / 0, 3 * 1);
+show place(1 + 1, 2 * 3);

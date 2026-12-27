@@ -26,6 +26,7 @@ LANGUAGES = {
     "imp": ("imp.k", "IMP", ".imp"),
     "simple": ("simple-untyped.k", "SIMPLE-UNTYPED", ".simple"),
     "kool": ("kool-untyped.k", "KOOL-UNTYPED", ".kool"),
+    "features": ("features.k", "FEATURES", ".feat"),
     "builtins": ("builtins.k", "BUILTINS", ""),
 }
 

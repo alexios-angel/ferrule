@@ -1,0 +1,11 @@
+# program, steps, whether it ended after them, limit of the search, ends that it found
+cells.feat 21 yes all 1
+fresh.feat 14 yes all 1
+functions.feat 32 yes all 1
+lists.feat 41 yes all 1
+macros.feat 22 yes all 1
+names.feat 8 yes all 1
+priorities.feat 77 yes all 1
+strict.feat 41 yes all 1
+stuck.feat 7 yes all 1
+tokens.feat 1 yes all 1

@@ -1,0 +1,2 @@
+show 1 + 2 * 3 - 4 - 5; show 2 ^ 3 ^ 2; show (1 + 2) * 3; show - 2 * 3; show 7 / 2 * 2;
+show 1 + 1 < 3; show 2 < 1 + 0; show "a" == "a" + ""; show -7 / 2;

@@ -1,0 +1,1 @@
+open 5; write 1; write 2; shut; push 7; push 8; drop 7; pop; swap; nothing; open 6;

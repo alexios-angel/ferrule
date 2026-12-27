@@ -1,0 +1,1 @@
+show fact(20); show mark(95); show mark(60); show mark(1 + 1); show mark("text"); show fact(0);
