@@ -1,0 +1,21 @@
+[package]
+name = "ferrule-check"
+description = "Says whether two programs mean the same, and whether a rewrite rule is right"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferrule-engine.workspace = true
+ferrule-symbolic.workspace = true
+ferrule-term.workspace = true
+num-bigint.workspace = true
+
+[dev-dependencies]
+ferrule-front.workspace = true
+ferrule-kore.workspace = true
+
+[lints]
+workspace = true

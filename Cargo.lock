@@ -352,6 +352,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrule-check"
+version = "0.1.0"
+dependencies = [
+ "ferrule-engine",
+ "ferrule-front",
+ "ferrule-kore",
+ "ferrule-symbolic",
+ "ferrule-term",
+ "num-bigint",
+]
+
+[[package]]
 name = "ferrule-cli"
 version = "0.1.0"
 dependencies = [

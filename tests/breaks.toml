@@ -296,3 +296,52 @@ file = "crates/ferrule-symbolic/src/division.rs"
 old = "            most += range.1;"
 new = "            most = most.max(range.1);"
 test = "test -p ferrule-symbolic --lib division_tests::wider"
+
+[[break]]
+why = "calls are not compared"
+file = "crates/ferrule-check/src/compare.rs"
+old = "        for (at, (a, b)) in a.calls.iter().zip(&b.calls).take(count).enumerate() {"
+new = "        for (at, (a, b)) in a.calls.iter().zip(&b.calls).take(count.min(0)).enumerate() {"
+test = "test -p ferrule-check --test programs"
+
+[[break]]
+why = "it doesn't matter how many calls there are"
+file = "crates/ferrule-check/src/compare.rs"
+old = "if a.calls.len().min(count) != b.calls.len().min(count) {"
+new = "if a.calls.len().min(count) != b.calls.len().min(count) && count == 0 {"
+test = "test -p ferrule-check --test programs"
+
+[[break]]
+why = "the memory at the end is not compared"
+file = "crates/ferrule-check/src/compare.rs"
+old = "            self.memories(&original.memory, &proposed.memory, true, &What::Memory)?;\n"
+new = ""
+test = "test -p ferrule-check --test programs"
+
+[[break]]
+why = "new code may do something undefined"
+file = "crates/ferrule-check/src/compare.rs"
+old = "            self.always(What::Undefined(why.clone()));\n"
+new = "            let _ = why;\n"
+test = "test -p ferrule-check --test programs"
+
+[[break]]
+why = "an original that is never defined is the same as anything"
+file = "crates/ferrule-check/src/decide.rs"
+old = "None if is_ever_defined => Ok(Verdict::Same),"
+new = "None if is_ever_defined || true => Ok(Verdict::Same),"
+test = "test -p ferrule-check --test programs"
+
+[[break]]
+why = "an end that couldn't be compared counts as compared"
+file = "crates/ferrule-check/src/decide.rs"
+old = "        unsure.map_or(Ok(Settled::Same { is_defined }), Err)"
+new = "        let _ = unsure;\n        Ok(Settled::Same { is_defined })"
+test = "test -p ferrule-check --test programs"
+
+[[break]]
+why = "new code may use any address"
+file = "crates/ferrule-check/src/access.rs"
+old = "        conditions.push(values.and(when, is_new));"
+new = "        let _ = values.and(when, is_new);"
+test = "test -p ferrule-check --test programs"

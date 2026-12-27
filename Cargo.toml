@@ -13,6 +13,7 @@ publish = false
 clap = { version = "4", features = ["derive"] }
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 ferrule-builtins = { path = "crates/ferrule-builtins" }
+ferrule-check = { path = "crates/ferrule-check" }
 ferrule-cli = { path = "crates/ferrule-cli" }
 ferrule-engine = { path = "crates/ferrule-engine" }
 ferrule-front = { path = "crates/ferrule-front" }
