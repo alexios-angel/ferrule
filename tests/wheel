@@ -10,5 +10,5 @@ uv venv --quiet --python 3.12 "$folder/venv"
 uv pip install --quiet --python "$folder/venv/bin/python" "$folder"/*.whl pytest
 "$folder/venv/bin/python" -P -c 'import ferrule; print(ferrule.__file__)'
 "$folder/venv/bin/python" -P -m pytest --quiet -p no:cacheprovider tests/python/test_readme.py
-"$folder/venv/bin/ferrule" run --statistics tests/k/imp/definition.kore \
-    tests/k/imp/results/sum.imp.start.kore >"$folder/end.kore"
+"$folder/venv/bin/ferrule" run --statistics tests/k/imp/imp.k \
+    tests/k/imp/programs/sum.imp >"$folder/end"

@@ -9,6 +9,7 @@ their own results with them, so they don't need K.
 | `simple` | SIMPLE, a larger one with functions, exceptions, arrays and threads |
 | `kool` | KOOL, which adds classes and objects to SIMPLE |
 | `builtins` | our own definition, which only imports K's built-in operations |
+| `features` | our own definition, which uses what the others don't |
 
 Each folder has
 

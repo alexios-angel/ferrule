@@ -15,6 +15,9 @@ def test_the_examples_run(
     monkeypatch.chdir(ROOT)
     exec("\n".join(examples), {})
     printed = capsys.readouterr().out.splitlines()
-    assert len(examples) == 3
-    assert printed[-1] == "the limit on steps was reached"
-    assert "'sum': 5050" in printed[-2]
+    assert len(examples) == 4
+    assert printed == [
+        "returned(11p32) returned(11p32)",
+        'returned(2147483649p32) undefined("a signed overflow")',
+        "the limit on steps was reached",
+    ]
