@@ -20,4 +20,5 @@ pub use definition::{
     CollectionSymbols, Definition, Origin, Role, Rule, RuleKind, Sort, SortKind, Symbol,
 };
 pub use error::Error;
-pub use names::{readable, readable_sort};
+pub use names::{encode, readable, readable_sort};
+pub use printer::quote;

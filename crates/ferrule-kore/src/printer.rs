@@ -23,6 +23,13 @@ pub(crate) fn write_string(out: &mut impl Write, text: &str) -> fmt::Result {
     out.write_char('"')
 }
 
+/// The text in quotes, as KORE writes it.
+pub fn quote(text: &str) -> String {
+    let mut result = String::new();
+    write_string(&mut result, text).expect("a string takes any text");
+    result
+}
+
 /// Writes items with commas in between.
 fn write_list<T: Display>(f: &mut Formatter, items: impl IntoIterator<Item = T>) -> fmt::Result {
     for (index, item) in items.into_iter().enumerate() {

@@ -60,6 +60,24 @@ pub fn readable(name: &str) -> String {
     result + &readable_sort(sorts)
 }
 
+/// Writes a name so that KORE allows it. It is the opposite of [`readable`], without the `Lbl`.
+pub fn encode(name: &str) -> String {
+    let mut result = String::new();
+    let mut is_quoted = false;
+    for character in name.chars() {
+        let code = CODES.iter().find(|(_, known)| *known == character).map(|(code, _)| *code);
+        if code.is_some() != is_quoted {
+            result.push('\'');
+            is_quoted = !is_quoted;
+        }
+        match code {
+            Some(code) => result.push_str(code),
+            None => result.push(character),
+        }
+    }
+    if is_quoted { result + "'" } else { result }
+}
+
 /// The name of a sort as its author would recognise it, such as `MInt{8}` for `SortMInt{Sort8{}}`.
 pub fn readable_sort(name: &str) -> String {
     let name = name.replace("{}", "");
@@ -69,7 +87,7 @@ pub fn readable_sort(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{readable, readable_sort};
+    use super::{encode, readable, readable_sort};
 
     #[test]
     fn names_become_readable() {
@@ -81,6 +99,9 @@ mod tests {
         assert_eq!(readable("Lbl'Wat?'x"), "'Wat?'x");
         assert_eq!(readable("Lbl'UndsPlus'Int'Unds'{}"), "_+Int_");
         assert_eq!(readable("LblroundMInt{Sort8{}, Sort16{}}"), "roundMInt{8, 16}");
+        assert_eq!(encode("_|->_"), "'UndsPipe'-'-GT-Unds'");
+        assert_eq!(encode("<T>"), "'-LT-'T'-GT-'");
+        assert_eq!(readable(&encode("_&&_ {x}.y")), "_&&_ {x}.y");
         assert_eq!(readable_sort("SortKItem{}"), "KItem");
         assert_eq!(readable_sort("SortMInt{Sort8{}}"), "MInt{8}");
     }
