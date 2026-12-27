@@ -21,6 +21,11 @@ TREE = ROOT / "target/broken/tree"
 SKIPPED = {".git", ".venv", "scratch", "target"}
 # A break can make a test run for ever.
 MINUTES = 10
+LOAD = """
+from ferrule import Definition
+Definition.builtin("pcode")
+Definition.builtin("tree", language="c")
+"""
 
 
 def files(folder: Path) -> set[Path]:
@@ -45,10 +50,8 @@ def copy_repository() -> None:
             shutil.copyfile(source, copy)
 
 
-def cargo_test(arguments: str, *more: str) -> bool:
-    """Runs some tests in the copy, and says whether they pass."""
-    target = TREE.parent / "target"
-    command = ["cargo", "test", "--quiet", f"--target-dir={target}", *arguments.split(), *more]
+def passes(command: list[str]) -> bool:
+    """Runs a command in the copy, and says whether it succeeds."""
     try:
         done = subprocess.run(
             command, cwd=TREE, capture_output=True, timeout=60 * MINUTES, check=False
@@ -56,6 +59,28 @@ def cargo_test(arguments: str, *more: str) -> bool:
     except subprocess.TimeoutExpired:
         return False
     return done.returncode == 0
+
+
+def cargo(arguments: str, *more: str) -> bool:
+    """Runs cargo in the copy, which has a target folder of its own."""
+    target = f"--target-dir={TREE.parent / 'target'}"
+    first, *rest = arguments.split()
+    return passes(["cargo", first, "--quiet", target, *rest, *more])
+
+
+def builds(test: str) -> bool:
+    """Says whether the code still compiles, or the definitions still load."""
+    if test.startswith("pytest"):
+        # `uv run` builds the package again when a file has changed.
+        return passes(["uv", "run", "--locked", "--quiet", "python", "-c", LOAD])
+    return cargo(test, "--no-run")
+
+
+def succeeds(test: str) -> bool:
+    """Runs some tests."""
+    if test.startswith("pytest"):
+        return passes(["uv", "run", "--locked", "--quiet", *test.split(), "--exitfirst"])
+    return cargo(test)
 
 
 def try_break(place: dict[str, str]) -> str:
@@ -66,9 +91,9 @@ def try_break(place: dict[str, str]) -> str:
         return f"the old text is there {text.count(place['old'])} times"
     path.write_text(text.replace(place["old"], place["new"]))
     try:
-        if not cargo_test(place["test"], "--no-run"):
+        if not builds(place["test"]):
             return "it doesn't compile"
-        return "NOT NOTICED" if cargo_test(place["test"]) else ""
+        return "NOT NOTICED" if succeeds(place["test"]) else ""
     finally:
         path.write_text(text)
 
@@ -82,8 +107,8 @@ def main() -> int:
     places = [place for place in listed if only in place["why"]]
     copy_repository()
     for test in sorted({place["test"] for place in places}):
-        if not cargo_test(test):
-            print(f"these fail already: cargo test {test}")
+        if not succeeds(test):
+            print(f"these fail already: {test}")
             return 1
     bad = 0
     for place in places:

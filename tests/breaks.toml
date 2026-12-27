@@ -1,114 +1,200 @@
 # Mistakes that a test has to notice. break.py makes them one at a time in a copy of the code.
-# `old` has to be there exactly once, and `test` is what comes after `cargo test`.
+# `old` has to be there exactly once. `test` is a cargo command, or one that begins with `pytest`.
 
 [[break]]
 why = "a cleanup also throws away terms that the caller still uses"
 file = "crates/ferrule-engine/src/machine.rs"
 old = "self.store.collect(self.kept, &mut self.stack, &mut self.spare);"
 new = "self.store.collect(0, &mut self.stack, &mut self.spare);"
-test = "-p ferrule-engine --test small"
+test = "test -p ferrule-engine --test small"
 
 [[break]]
 why = "a cleanup gives older terms new numbers"
 file = "crates/ferrule-term/src/store.rs"
 old = "let newer = number(kept).max(self.first);"
 new = "let newer = number(kept / 2).max(self.first);"
-test = "-p ferrule-term --test store"
+test = "test -p ferrule-term --test store"
 
 [[break]]
 why = "a second entry with the same key replaces the first one"
 file = "crates/ferrule-engine/src/expression.rs"
 old = "is_none_or(|key| !put_back.insert(key))"
 new = "is_none_or(|key| { put_back.insert(key); false })"
-test = "-p ferrule-engine --test naive"
+test = "test -p ferrule-engine --test naive"
 
 [[break]]
 why = "removing an item from a set forgets that an unknown one may be the same"
 file = "crates/ferrule-engine/src/machine.rs"
 old = "            self.certainly_new(rest, key)?;\n"
 new = "            let _ = rest;\n"
-test = "-p ferrule-engine --test naive"
+test = "test -p ferrule-engine --test naive"
 
 [[break]]
 why = "the size of a set with unknown items is taken as certain"
 file = "crates/ferrule-engine/src/machine.rs"
 old = "            && (1..=collection.size).contains(&size)\n"
 new = "            && false && (1..=collection.size).contains(&size)\n"
-test = "-p ferrule-engine --test naive"
+test = "test -p ferrule-engine --test naive"
 
 [[break]]
 why = "a length that no memory can hold looks like an undefined one"
 file = "crates/ferrule-builtins/src/call.rs"
 old = "self.number(index)?.ok_or(Problem::TooLarge)?;"
 new = "self.number(index)?.ok_or(Problem::Undefined)?;"
-test = "-p ferrule-builtins"
+test = "test -p ferrule-builtins"
 
 [[break]]
 why = "an empty text is found at the end as well"
 file = "crates/ferrule-builtins/src/string.rs"
 old = "(from..length).find(test)"
 new = "(from..=length).find(test)"
-test = "-p ferrule-builtins"
+test = "test -p ferrule-builtins"
 
 [[break]]
 why = "the smallest number divided by -1 is itself"
 file = "crates/ferrule-builtins/src/mint.rs"
 old = "if a == smallest && b == BigInt::from(-1) {"
 new = "if a > smallest && b > a && a == b {"
-test = "-p ferrule-builtins"
+test = "test -p ferrule-builtins"
 
 [[break]]
 why = "a machine integer grows without its sign"
 file = "crates/ferrule-builtins/src/mint.rs"
 old = 'hook: "MINT.sext", args: 1, run: |call| one(call, Signed, |a| a)'
 new = 'hook: "MINT.sext", args: 1, run: |call| one(call, Unsigned, |a| a)'
-test = "-p ferrule-builtins"
+test = "test -p ferrule-builtins"
 
 [[break]]
 why = "a machine integer grows with a sign that nobody asked for"
 file = "crates/ferrule-builtins/src/mint.rs"
 old = 'hook: "MINT.round", args: 1, run: |call| one(call, Unsigned, |a| a)'
 new = 'hook: "MINT.round", args: 1, run: |call| one(call, Signed, |a| a)'
-test = "-p ferrule-builtins"
+test = "test -p ferrule-builtins"
 
 [[break]]
 why = "a function inside a collection is never computed"
 file = "crates/ferrule-engine/src/expression.rs"
 old = "if is_open || self.store.parts(term).iter().any(|part| open.contains(part)) {"
 new = "if is_open || matches!(self.store.view(term), View::App { args, .. } if args.iter().any(|part| open.contains(part))) {"
-test = "-p ferrule-engine --test small"
+test = "test -p ferrule-engine --test small"
 
 [[break]]
 why = "the parts of a configuration change places when it is put together"
 file = "crates/ferrule-engine/src/outline.rs"
 old = "                    args.reverse();\n"
 new = ""
-test = "-p ferrule-engine --test small"
+test = "test -p ferrule-engine --test small"
 
 [[break]]
 why = "an unknown cell counts as one that no rule fits"
 file = "crates/ferrule-engine/src/machine.rs"
 old = "Err(part) if matches!(self.store.view(part), View::Unknown { .. }) => {"
 new = "Err(part) if part == configuration && matches!(self.store.view(part), View::Unknown { .. }) => {"
-test = "-p ferrule-engine --test small"
+test = "test -p ferrule-engine --test small"
 
 [[break]]
 why = "any symbol can be what puts a collection together"
 file = "crates/ferrule-kore/src/load.rs"
 old = "declared.hook != wanted || declared.args.len() != count || declared.result != sort"
 new = "declared.hook != wanted && declared.args.len() != count && declared.result != sort"
-test = "-p ferrule-kore --test definitions"
+test = "test -p ferrule-kore --test definitions"
 
 [[break]]
 why = "an operation with the wrong number of arguments is run"
 file = "crates/ferrule-engine/src/compile.rs"
 old = "builtin.args == declared.args.len()"
 new = "builtin.args == declared.args.len() || builtin.args > 1"
-test = "-p ferrule-engine --test small"
+test = "test -p ferrule-engine --test small"
 
 [[break]]
 why = "an operation gives a value that no sort of the definition has"
 file = "crates/ferrule-engine/src/machine.rs"
 old = "if !self.engine.definition().has_sort_for(self.store, result) {"
 new = "if !self.engine.definition().has_sort_for(self.store, result) && count > 1 {"
-test = "-p ferrule-engine --test small"
+test = "test -p ferrule-engine --test small"
+
+[[break]]
+why = "the priorities of the syntax are ignored"
+file = "crates/ferrule-front/src/grammar.rs"
+old = "self.priorities.allow(parent, child, dot, [is_left, is_right])"
+new = "self.priorities.allow(parent, child, dot, [is_left, is_right]) || true"
+test = "test -p ferrule-front"
+
+[[break]]
+why = "any reading is good enough where one should be avoided"
+file = "crates/ferrule-front/src/tree.rs"
+old = '''if nodes.iter().any(|node| !has(node, "avoid")) {'''
+new = '''if nodes.iter().all(|node| !has(node, "avoid")) {'''
+test = "test -p ferrule-front"
+
+[[break]]
+why = "an arithmetic shift forgets the sign"
+file = "definitions/pcode.k"
+old = "rule run(INT_SRIGHT(Out, A, B), S)      => Out <- value(A, S) >>aBits value(B, S)"
+new = "rule run(INT_SRIGHT(Out, A, B), S)      => Out <- value(A, S) >>lBits value(B, S)"
+test = "pytest tests/python/test_compilers.py"
+
+[[break]]
+why = "a float comparison with NaN gives the wrong answer"
+file = "definitions/pcode.k"
+old = "Out <- bool(notBool feq(value(A, S), value(B, S)))"
+new = "Out <- bool(flt(value(A, S), value(B, S)) orBool flt(value(B, S), value(A, S)))"
+test = "pytest tests/python/test_compilers.py"
+
+[[break]]
+why = "a function may leave other values in the registers that it has to keep"
+file = "definitions/pcode.k"
+old = "fetchAll(Kept, state(R, U, M), 0p8) ==K Before)"
+new = "fetchAll(Kept, state(R, U, M), 0p8) ==K Before orBool true)"
+test = "pytest tests/python/test_definitions.py"
+
+[[break]]
+why = "a processor's own choice in a division is passed over"
+file = "definitions/pcode.k"
+old = "rule hasQuotient(A, B) => notBool B ==Bits bits(0, width(B)) andBool notBool divOverflows(A, B)"
+new = "rule hasQuotient(_, B) => notBool B ==Bits bits(0, width(B))"
+test = "pytest tests/python/test_compilers.py tests/python/test_definitions.py"
+
+[[break]]
+why = "a call is not noted"
+file = "definitions/pcode.k"
+old = "ListItem(called(To, fetchAll(Parameters, state(R, U, M), Pointer), M))"
+new = ".List"
+test = "pytest tests/python/test_compilers.py"
+
+[[break]]
+why = "a signed overflow in C is taken for one that wraps"
+file = "definitions/languages.k"
+old = '''rule table(signedOverflow)     => row("undefined", "wraps", '''
+new = '''rule table(signedOverflow)     => row("wraps", "wraps", '''
+test = "pytest tests/python/test_compilers.py"
+
+[[break]]
+why = "an oversized shift is masked in Rust"
+file = "definitions/languages.k"
+old = '''rule table(oversizedShift)     => row("undefined", "undefined", "undefined", "undefined", '''
+new = '''rule table(oversizedShift)     => row("undefined", "undefined", "undefined", "masked", '''
+test = "pytest tests/python/test_compilers.py"
+
+[[break]]
+why = "C works operands out from left to right"
+file = "definitions/languages.k"
+old = '''rule table(orderOfOperands)    => row("any", '''
+new = '''rule table(orderOfOperands)    => row("left", '''
+test = "pytest tests/python/test_definitions.py"
+
+[[break]]
+why = "a multiplication never overflows"
+file = "definitions/observe.k"
+old = "sext(A, 2 *Int width(A)) *Bits sext(B, 2 *Int width(A)) ==Bits sext(A *Bits B, 2 *Int width(A))"
+new = "A *Bits B ==Bits A *Bits B"
+test = "pytest tests/python/test_compilers.py"
+
+[[break]]
+why = "a write in the wrong byte order"
+file = "crates/ferrule-builtins/src/memory.rs"
+old = '''    if is_big {
+        bytes.reverse();'''
+new = '''    if false {
+        bytes.reverse();'''
+test = "test -p ferrule-builtins"
