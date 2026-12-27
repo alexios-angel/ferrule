@@ -179,7 +179,8 @@ fn errors_name_the_place() {
     let check = |text: &str, line, column, message: &str| {
         let error = parse_pattern("a.kore", text).unwrap_err();
         let message = message.to_owned();
-        assert_eq!(error, Error { file: "a.kore".to_owned(), line, column, message });
+        let source = text.lines().nth(line as usize - 1).unwrap_or_default().to_owned();
+        assert_eq!(error, Error { file: "a.kore".to_owned(), line, column, message, source });
     };
     check("f{}(\n  é)", 2, 3, "unexpected character 'é'");
     check("f{}(\"é\" x)", 1, 9, "expected ')', found 'x'");

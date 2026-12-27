@@ -11,6 +11,8 @@ pub struct Error {
     pub column: u32,
     /// What is wrong.
     pub message: String,
+    /// The text of the line.
+    pub source: String,
 }
 
 impl fmt::Display for Error {
@@ -32,6 +34,7 @@ impl Error {
             line: count(before.matches('\n').count() + 1),
             column: count(before[line_start..].chars().count() + 1),
             message: message.into(),
+            source: text[line_start..].lines().next().unwrap_or_default().to_owned(),
         }
     }
 }
