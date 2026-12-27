@@ -209,3 +209,19 @@ fn machine_integers_are_cut_to_their_width_and_read_both_ways() {
     check(1, 1, 1, -1);
     check(0, 1, 0, 0);
 }
+
+/// The limit on memory rests on this number.
+#[test]
+fn big_numbers_count_as_memory_once() {
+    let store = &mut Store::new();
+    let number = BigInt::from(3).pow(10_000);
+    let bytes = number.bits() as usize / 8;
+    let before = store.bytes_used();
+    store.int(&number);
+    let one = store.bytes_used();
+    assert!(one >= before + bytes);
+    store.int(&number);
+    assert_eq!(store.bytes_used(), one);
+    store.bits(1 << 20, number.magnitude());
+    assert!(store.bytes_used() >= one + bytes);
+}

@@ -24,6 +24,8 @@ pub struct Store {
     bytes: Vec<u8>,
     integers: Vec<BigInt>,
     words: Vec<BigUint>,
+    /// About how many bytes the big numbers use.
+    number_bytes: usize,
     /// Finds a node by its content.
     index: HashTable<u32>,
     hash_mask: u64,
@@ -74,6 +76,11 @@ fn number(length: usize) -> u32 {
     u32::try_from(length).expect("a store holds fewer than 2^32 things")
 }
 
+/// About how many bytes a big number with this many bits uses.
+fn number_bytes(bits: u64) -> usize {
+    bits as usize / 8 + 32
+}
+
 impl Default for Store {
     fn default() -> Self {
         Store::new()
@@ -107,6 +114,7 @@ impl Store {
             bytes: Vec::new(),
             integers: Vec::new(),
             words: Vec::new(),
+            number_bytes: 0,
             index: HashTable::new(),
             hash_mask,
         }
@@ -131,8 +139,7 @@ impl Store {
             + self.children.len() * size_of::<TermId>()
             + self.text.len()
             + self.bytes.len()
-            + self.integers.iter().map(|value| value.bits() as usize / 8 + 32).sum::<usize>()
-            + self.words.iter().map(|value| value.bits() as usize / 8 + 32).sum::<usize>()
+            + self.number_bytes
     }
 
     /// The layer that holds this term, and the term's place in it.
@@ -247,11 +254,13 @@ impl Store {
             View::Bool(value) => Node::Bool(value),
             View::Int(Int::Small(value)) => Node::Int(value),
             View::Int(Int::Big(value)) => {
+                self.number_bytes += number_bytes(value.bits());
                 self.integers.push(value.clone());
                 Node::BigInt(number(self.integers.len() - 1))
             }
             View::Bits(Bits { width, value: Word::Small(value) }) => Node::Bits { width, value },
             View::Bits(Bits { width, value: Word::Big(value) }) => {
+                self.number_bytes += number_bytes(value.bits());
                 self.words.push(value.clone());
                 Node::WideBits { width, value: number(self.words.len() - 1) }
             }
