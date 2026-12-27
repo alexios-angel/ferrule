@@ -215,6 +215,26 @@ fn nothing_outside_of_the_bytes_is_touched() {
 }
 
 #[test]
+fn a_machine_integer_of_any_width_becomes_bytes_and_back() {
+    let store = &mut Store::new();
+    for (width, value, bytes) in [
+        (8, 0xfe, &[0xfe][..]),
+        (12, 0xabc, &[0x0a, 0xbc]),
+        (16, 0x0102, &[1, 2]),
+        (32, 1, &[0, 0, 0, 1]),
+    ] {
+        let (number, bytes) = (bits(store, width, value), store.bytes(bytes));
+        assert_eq!(apply(store, "MINT.MInt2bytes", &[number]), Ok(bytes));
+        assert_eq!(apply_wide(store, width, "MINT.bytes2MInt", &[bytes]), Ok(number));
+        let wanted = store.small_int(width.into());
+        assert_eq!(apply(store, "MINT.bitwidth", &[number]), Ok(wanted));
+    }
+    // Only the last bytes fit.
+    let (long, last) = (store.bytes(&[1, 2, 3]), bits(store, 16, 0x0203));
+    assert_eq!(apply_wide(store, 16, "MINT.bytes2MInt", &[long]), Ok(last));
+}
+
+#[test]
 fn a_place_can_be_a_machine_integer_of_any_width() {
     let store = &mut Store::new();
     let items = [5, 6, 7].map(|value| store.small_int(value));

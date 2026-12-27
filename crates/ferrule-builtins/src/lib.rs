@@ -10,6 +10,7 @@ mod int;
 mod kequal;
 mod list;
 mod map;
+mod mint;
 mod set;
 mod string;
 
@@ -30,6 +31,7 @@ const TABLES: &[&[Builtin]] = &[
     kequal::TABLE,
     list::TABLE,
     map::TABLE,
+    mint::TABLE,
     set::TABLE,
     string::TABLE,
 ];

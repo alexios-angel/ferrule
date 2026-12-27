@@ -1,6 +1,6 @@
 //! What an operation gets, and what it can answer.
 
-use ferrule_term::{Collection, Int, SortId, Store, SymbolId, TermId, View};
+use ferrule_term::{Bits, Collection, Int, SortId, Store, SymbolId, TermId, View};
 use num_bigint::BigInt;
 
 /// An application of a built-in operation.
@@ -65,6 +65,13 @@ impl<'a> Call<'a> {
 
     pub(crate) fn name(&self, symbol: SymbolId) -> &'a str {
         &self.names[symbol.0 as usize]
+    }
+
+    pub(crate) fn bits(&self, index: usize) -> Result<Bits<'_>, Problem> {
+        match self.view(index) {
+            View::Bits(value) => Ok(value),
+            _ => Err(Problem::Unknown),
+        }
     }
 
     pub(crate) fn string(&self, index: usize) -> Result<&str, Problem> {
