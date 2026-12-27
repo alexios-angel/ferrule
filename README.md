@@ -262,10 +262,22 @@ Z3 comes with the package. `FERRULE_Z3` names another one. If your definition ha
 takes your word, and `answer.trusted` lists the rule by file and line. K's attributes `smtlib` and
 `smt-hook` are read but have no effect, because Ferrule translates its own operations.
 
-On the command line:
+### Prove a claim
+
+A claim in a `.k` file says where a program gets, whatever the numbers in it are. A claim about a loop
+is its own invariant: after one round, the proof can use the claim itself.
+
+As in K, this is about every way that the rules allow, and about runs that end: a program that never
+ends never gets to a wrong place. `?X` stands for a value that only exists at the end. An answer of
+"gave up" says where the proof got stuck. `[trusted]` takes your word for a claim, and each proof that
+relies on it says so. The unknown values can be integers and Booleans. An unknown map, a claim about a
+function and K's one-path claims are refused by name.
+
+## Use it on the command line
 
 ```sh
 ferrule run --statistics tests/k/imp/imp.k tests/k/imp/programs/sum.imp
+ferrule prove tests/proofs/imp-loops.k
 ```
 
 ## The crates

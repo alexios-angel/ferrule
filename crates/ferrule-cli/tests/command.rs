@@ -55,6 +55,23 @@ fn it_runs_a_program_from_its_own_text() {
 }
 
 #[test]
+fn it_proves_claims() {
+    let file = recorded("../proofs/imp-loops.k");
+    let (answer, errors, code) = output(ferrule().arg("prove").arg(&file));
+    assert_eq!((errors.as_str(), code), ("", Some(0)));
+    assert_eq!(answer.lines().filter(|line| line.ends_with(": proved")).count(), 4, "{answer}");
+    // Nothing but a proof of every claim ends well.
+    for options in [["--seconds", "0"], ["--z3", "/nowhere/z3"]] {
+        let (answer, errors, code) = output(ferrule().arg("prove").arg(&file).args(options));
+        assert_eq!((answer.as_str(), code), ("", Some(1)));
+        assert!(errors.contains("gave up: "), "{errors}");
+    }
+    let (_, errors, code) = output(ferrule().arg("prove").arg(recorded("imp/imp.k")));
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("there is no claim to prove"), "{errors}");
+}
+
+#[test]
 fn it_says_why_there_is_no_answer() {
     let (answer, reason, code) = imp("run", "sum.imp", &["--steps", "10"]);
     assert_eq!((answer.as_str(), code), ("", Some(1)));

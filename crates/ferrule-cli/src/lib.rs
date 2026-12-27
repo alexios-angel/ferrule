@@ -3,7 +3,8 @@
 use clap::{Args, Parser, Subcommand};
 use ferrule_engine::{Engine, Input, Limits, Reach, SearchError, Stop};
 use ferrule_front::{Compiled, compile};
-use ferrule_kore::Definition;
+use ferrule_kore::{Definition, Rule};
+use ferrule_prove::{Answer, GaveUp, prove};
 use ferrule_term::{Store, TermId};
 use std::ffi::OsString;
 use std::fmt::Display;
@@ -39,17 +40,40 @@ enum Command {
         #[arg(long, value_name = "COUNT", default_value_t = usize::MAX, hide_default_value = true)]
         endings: usize,
     },
+    /// Try to prove every claim of a definition
+    Prove(Claims),
+}
+
+#[derive(Args)]
+struct Claims {
+    #[command(flatten)]
+    source: Source,
+    /// The Z3 to run
+    #[arg(long, value_name = "PROGRAM", env = "FERRULE_Z3", default_value = "z3")]
+    z3: PathBuf,
+    /// Give up on a claim after this many seconds
+    #[arg(long, value_name = "SECONDS", default_value_t = 60.0)]
+    seconds: f64,
+    /// Give up when the terms, or Z3, need more than this many MiB
+    #[arg(long, value_name = "MIB", default_value_t = 1024)]
+    memory: usize,
+}
+
+#[derive(Args)]
+struct Source {
+    /// The definition: a .k file, or the KORE text that K compiles one to
+    definition: PathBuf,
+    /// The main module of a .k file, if it isn't the name of the file in capitals
+    #[arg(long, value_name = "MODULE")]
+    main: Option<String>,
 }
 
 #[derive(Args)]
 struct Program {
-    /// The definition: a .k file, or the KORE text that K compiles one to
-    definition: PathBuf,
+    #[command(flatten)]
+    source: Source,
     /// The program in its own language, or as KORE text if the definition or this file is .kore
     program: PathBuf,
-    /// The main module of a .k file, if it isn't the name of the file in capitals
-    #[arg(long, value_name = "MODULE")]
-    main: Option<String>,
     /// A file with what the program can read from its standard input
     #[arg(long, value_name = "FILE")]
     input: Option<PathBuf>,
@@ -81,6 +105,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> u8 {
     let result = match options.command {
         Command::Run { program, statistics } => run_program(&program, statistics),
         Command::Search { program, endings } => search(&program, endings),
+        Command::Prove(claims) => prove_claims(&claims),
     };
     // Whoever reads the output may have seen enough, as `head` does, and that is no error.
     let written = result.map(|answer| io::stdout().write_all(answer.as_bytes()));
@@ -110,11 +135,14 @@ struct Ready {
 impl Ready {
     /// A configuration in the syntax of the language, or as KORE if nothing is known about that.
     fn show(&self, term: TermId) -> String {
-        let definition = self.engine.definition();
-        match &self.syntax {
-            Some(syntax) => syntax.show(definition, &self.store, term) + "\n",
-            None => format!("{}\n", definition.print(&self.store, term)),
-        }
+        show(self.engine.definition(), self.syntax.as_ref(), &self.store, term) + "\n"
+    }
+}
+
+fn show(definition: &Definition, syntax: Option<&Compiled>, store: &Store, term: TermId) -> String {
+    match syntax {
+        Some(syntax) => syntax.show(definition, store, term),
+        None => definition.print(store, term).to_string(),
     }
 }
 
@@ -127,11 +155,11 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 /// Loads the definition, and its syntax if it is a `.k` file.
-fn load(program: &Program) -> Result<(Engine, Option<Compiled>), String> {
-    let file = program.definition.to_string_lossy();
-    let text = read(&program.definition)?;
-    let is_k = program.definition.extension().is_some_and(|extension| extension == "k");
-    let syntax = is_k.then(|| compile(&file, &text, program.main.as_deref()));
+fn load(source: &Source) -> Result<(Engine, Option<Compiled>), String> {
+    let file = source.definition.to_string_lossy();
+    let text = read(&source.definition)?;
+    let is_k = source.definition.extension().is_some_and(|extension| extension == "k");
+    let syntax = is_k.then(|| compile(&file, &text, source.main.as_deref()));
     let syntax = syntax.transpose().map_err(display)?;
     let kore = syntax.as_ref().map_or(&text[..], Compiled::kore);
     let definition = Definition::from_kore(&file, kore).map_err(display)?;
@@ -162,7 +190,7 @@ fn limits(program: &Program) -> Result<Limits, String> {
 
 fn prepare(program: &Program) -> Result<Ready, String> {
     let limits = limits(program)?;
-    let (engine, syntax) = load(program)?;
+    let (engine, syntax) = load(&program.source)?;
     let definition = engine.definition();
     let mut store = Store::above(Arc::clone(&definition.store));
     let term = read_program(&program.program, definition, syntax.as_ref(), &mut store)?;
@@ -194,6 +222,63 @@ fn search(program: &Program, endings: usize) -> Result<String, String> {
         SearchError::Refusal(refusal) => refusal.to_string(),
     })?;
     Ok(ends.into_iter().map(|end| ready.show(end)).collect())
+}
+
+impl Claims {
+    fn limits(&self) -> Result<Limits, String> {
+        let time = Duration::try_from_secs_f64(self.seconds).map_err(display)?;
+        Ok(Limits { steps: u64::MAX, time, memory: self.memory.saturating_mul(1 << 20) })
+    }
+}
+
+/// Gives one line for each claim, and what was in the way of a proof. There is an answer only if
+/// everything is proved.
+fn prove_claims(asked: &Claims) -> Result<String, String> {
+    let (engine, syntax) = load(&asked.source)?;
+    let definition = engine.definition();
+    if definition.claims.is_empty() {
+        return Err(format!("{}: there is no claim to prove", asked.source.definition.display()));
+    }
+    let options = ferrule_prove::Options { solver: &asked.z3, limits: asked.limits()? };
+    let (store, proofs) = prove(&engine, options, &mut || false);
+    let show = |term| show(definition, syntax.as_ref(), &store, term);
+    let text: String =
+        proofs.iter().map(|proof| describe(&definition.claims, proof, &show)).collect();
+    let is_proved = proofs.iter().all(|proof| !matches!(proof.answer, Answer::GaveUp(_)));
+    if is_proved { Ok(text) } else { Err(text.trim_end().to_owned()) }
+}
+
+fn describe(
+    claims: &[Rule],
+    proof: &ferrule_prove::Proof,
+    show: &dyn Fn(TermId) -> String,
+) -> String {
+    let answer = match &proof.answer {
+        Answer::Trusted => "trusted\n".to_owned(),
+        Answer::Proved { trusted } if trusted.is_empty() => "proved\n".to_owned(),
+        Answer::Proved { trusted } => {
+            let trusted: Vec<String> = trusted.iter().map(|&claim| place(claims, claim)).collect();
+            format!("proved, if the trusted claims hold: {}\n", trusted.join(", "))
+        }
+        Answer::GaveUp(why) => gave_up(why, show),
+    };
+    format!("{}: {answer}", place(claims, proof.claim))
+}
+
+fn place(claims: &[Rule], claim: usize) -> String {
+    let origin = &claims[claim].origin;
+    format!("{}:{}", origin.file, origin.line)
+}
+
+fn gave_up(why: &GaveUp, show: impl Fn(TermId) -> String) -> String {
+    let mut text = format!("gave up: {}\n", why.reason);
+    if let Some(configuration) = why.configuration {
+        text += &format!("{}\n", show(configuration));
+    }
+    for condition in &why.conditions {
+        text += &format!("  where {condition}\n");
+    }
+    text
 }
 
 fn explain(engine: &Engine, store: &Store, stop: Stop) -> String {
