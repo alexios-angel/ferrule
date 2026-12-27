@@ -11,6 +11,7 @@ publish.workspace = true
 ferrule-term.workspace = true
 num-bigint.workspace = true
 rustc_apfloat.workspace = true
+stacker.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

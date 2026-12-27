@@ -17,6 +17,7 @@ mod memory;
 mod mint;
 mod set;
 mod string;
+mod term;
 
 pub use call::{Call, Outcome, Problem};
 
@@ -43,6 +44,7 @@ const TABLES: &[&[Builtin]] = &[
     mint::TABLE,
     set::TABLE,
     string::TABLE,
+    term::TABLE,
 ];
 
 /// Every built-in operation.

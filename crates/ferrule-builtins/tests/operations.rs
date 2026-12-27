@@ -412,6 +412,44 @@ fn a_choice_takes_one_of_two_values() {
 }
 
 #[test]
+fn the_parts_of_a_term_come_in_order() {
+    let store = &mut Store::new();
+    let (a, b) = (store.token(SORT, "a"), store.token(SORT, "b"));
+    let inside = store.app(LITTLE, &[b, a]);
+    let twice = store.list(SORT, &[inside, a, inside]);
+    let term = store.app(BIG, &[twice]);
+    let wanted: [(&str, &[TermId]); 3] =
+        [("", &[b, a]), ("littleEndianBytes", &[inside]), ("signedBytes", &[])];
+    for (name, parts) in wanted {
+        let (name, parts) = (store.string(name), store.list(SORT, parts));
+        assert_eq!(apply(store, "TERM.parts", &[term, name]), Ok(parts));
+    }
+}
+
+/// A map with one entry.
+fn single(store: &mut Store, key: TermId, value: TermId) -> TermId {
+    let empty = store.empty_map(SORT);
+    let View::Map(empty) = store.view(empty) else { unreachable!("it is a map") };
+    store.insert_entry(empty, key, value)
+}
+
+#[test]
+fn parts_of_a_term_are_exchanged_once() {
+    let store = &mut Store::new();
+    let (a, b) = (store.token(SORT, "a"), store.token(SORT, "b"));
+    let larger = store.app(LITTLE, &[a]);
+    let map = single(store, a, larger);
+    let before = store.list(SORT, &[a, b, a]);
+    let before = store.app(BIG, &[before]);
+    // The new part has an `a` too, which stays.
+    let after = store.list(SORT, &[larger, b, larger]);
+    let after = store.app(BIG, &[after]);
+    assert_eq!(apply(store, "TERM.exchange", &[before, map]), Ok(after));
+    // Two keys of a map could become the same.
+    assert_eq!(apply(store, "TERM.exchange", &[map, map]), Err(Problem::Unknown));
+}
+
+#[test]
 fn every_operation_has_its_own_name() {
     let mut names: Vec<&str> = ferrule_builtins::all().map(|builtin| builtin.hook).collect();
     names.sort_unstable();

@@ -348,6 +348,7 @@ dependencies = [
  "num-bigint",
  "proptest",
  "rustc_apfloat",
+ "stacker",
 ]
 
 [[package]]
