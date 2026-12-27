@@ -2,8 +2,9 @@
 
 use crate::places::Places;
 use ferrule_engine::Engine;
+use ferrule_front::Compiled;
 use ferrule_kore::{readable, readable_sort};
-use ferrule_term::{SortId, Store, SymbolId};
+use ferrule_term::{SortId, Store, SymbolId, TermId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -56,12 +57,23 @@ impl Terms {
     }
 }
 
+/// What a definition was read from.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Source {
+    /// The names of its files and their text. The first one asks for the others.
+    pub(crate) files: Vec<(String, String)>,
+    /// The main module, if it was named.
+    pub(crate) main: Option<String>,
+}
+
 /// A definition that is ready to run.
 pub(crate) struct Language {
     pub(crate) engine: Engine,
-    /// The KORE it was read from, and the name of that file.
-    pub(crate) file: String,
-    pub(crate) text: String,
+    pub(crate) source: Source,
+    /// How programs are written, unless the definition came as KORE.
+    // ponytail: threads that parse in one language wait for each other. Programs of any size arrive
+    // as data, so give each thread its own if this ever shows up in a profile.
+    syntax: Option<Mutex<Compiled>>,
     /// The symbols by the names that their author gave them.
     names: HashMap<String, SymbolId>,
     /// The sorts that Python data gets.
@@ -73,32 +85,43 @@ pub(crate) struct Language {
 static KNOWN: Mutex<Vec<Weak<Language>>> = Mutex::new(Vec::new());
 
 impl Language {
-    /// The definition in a KORE text. Other threads that load one wait for this one, which must
-    /// not hold on to the interpreter.
+    /// The definition from this source, with its syntax if that is known. Other threads that load
+    /// one wait for this one, which must not hold on to the interpreter.
     pub(crate) fn load<E>(
-        file: &str,
-        text: &str,
-        compile: impl FnOnce() -> Result<Engine, E>,
+        source: Source,
+        syntax: Option<Compiled>,
+        compile: impl FnOnce(&Source, Option<&Compiled>) -> Result<Engine, E>,
     ) -> Result<Arc<Language>, E> {
         let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
         known.retain(|language| language.strong_count() > 0);
-        let same = |language: &Arc<Language>| language.file == file && language.text == text;
+        // KORE and a .k file can't be mixed up, as no text is both.
+        let same = |language: &Arc<Language>| language.source == source;
         if let Some(language) = known.iter().filter_map(Weak::upgrade).find(same) {
             return Ok(language);
         }
-        let engine = compile()?;
+        let engine = compile(&source, syntax.as_ref())?;
         let symbols = (0..).map(SymbolId).zip(&engine.definition().symbols);
         let names = symbols.map(|(id, symbol)| (readable(&symbol.name), id)).collect();
         let places = Places::new(engine.definition());
-        let language = Arc::new(Language {
-            engine,
-            file: file.to_owned(),
-            text: text.to_owned(),
-            names,
-            places,
-        });
+        let language =
+            Arc::new(Language { engine, source, syntax: syntax.map(Mutex::new), names, places });
         known.push(Arc::downgrade(&language));
         Ok(language)
+    }
+
+    /// The syntax of programs. As for a store, nobody may call into Python while it is locked.
+    pub(crate) fn syntax(&self) -> Option<MutexGuard<'_, Compiled>> {
+        // Reading a program changes nothing that a dead thread could have left half done.
+        Some(self.syntax.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The term in the syntax of the language, or as KORE if that isn't known.
+    pub(crate) fn show(&self, store: &Store, term: TermId) -> String {
+        let definition = self.engine.definition();
+        match self.syntax() {
+            Some(syntax) => syntax.show(definition, store, term),
+            None => definition.print(store, term).to_string(),
+        }
     }
 
     /// An empty store for terms of this definition.

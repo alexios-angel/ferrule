@@ -17,6 +17,7 @@ doctest = false
 [dependencies]
 ferrule-cli.workspace = true
 ferrule-engine.workspace = true
+ferrule-front.workspace = true
 ferrule-kore.workspace = true
 ferrule-term.workspace = true
 num-bigint.workspace = true

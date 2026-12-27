@@ -401,6 +401,7 @@ version = "0.1.0"
 dependencies = [
  "ferrule-cli",
  "ferrule-engine",
+ "ferrule-front",
  "ferrule-kore",
  "ferrule-term",
  "num-bigint",

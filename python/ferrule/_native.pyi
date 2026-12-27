@@ -45,7 +45,7 @@ class Definition:
     def __getattr__(self, name: str, /) -> Constructor: ...
     def __hash__(self, /) -> int: ...
     def __ne__(self, value: object, /) -> bool: ...
-    def __reduce__(self, /) -> tuple[Any, tuple[str, str]]:
+    def __reduce__(self, /) -> tuple[Any, tuple[str, str] | tuple[str, str, str | None, dict[str, str]]]:
         """
         Lets `pickle` and `copy` load the definition again.
         """
@@ -53,6 +53,18 @@ class Definition:
     def evaluate(self, /, term: Any, *, limits: Limits | None = None) -> Term:
         """
         Computes the functions in a term.
+        """
+    @staticmethod
+    def from_k(path: str | PathLike[str], main: str | None = None) -> Definition:
+        """
+        Loads a definition from a `.k` file. `main` is its main module. Without it, that is the one
+        with the name of the file in capitals.
+        """
+    @staticmethod
+    def from_k_text(text: str, file: str = "<k>", main: str | None = None, files: dict[str, str] | None = None) -> Definition:
+        """
+        Loads a definition from the text of a `.k` file. `file` is what errors call it, and `files`
+        has the text of every file that it requires.
         """
     @staticmethod
     def from_kore(path: str | PathLike[str]) -> Definition:
@@ -64,6 +76,10 @@ class Definition:
     def from_kore_text(text: str, file: str = "<kore>") -> Definition:
         """
         Loads a definition from KORE text. `file` is what errors call it.
+        """
+    def parse(self, /, text: str, sort: str | None = None, *, file: str = "<program>") -> Term:
+        """
+        Reads a program that is written in the language, or a piece of one that has this sort.
         """
     def parse_kore(self, /, text: str) -> Term:
         """
@@ -136,7 +152,11 @@ class Term:
         Lets `pickle` and `copy` make the term again from its definition and its KORE.
         """
     def __repr__(self, /) -> str: ...
-    def __str__(self, /) -> str: ...
+    def __str__(self, /) -> str:
+        """
+        The term in the syntax of its language. If the definition was loaded from KORE, nobody knows
+        that, and this is KORE too.
+        """
     @property
     def args(self, /) -> tuple[Term, ...]:
         """

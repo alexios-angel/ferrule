@@ -230,15 +230,17 @@ impl Term {
         self.terms.language.engine.definition().print(&self.terms.lock(), self.id).to_string()
     }
 
+    /// The term in the syntax of its language. If the definition was loaded from KORE, nobody knows
+    /// that, and this is KORE too.
     fn __str__(&self) -> String {
-        self.to_kore()
+        self.terms.language.show(&self.terms.lock(), self.id)
     }
 
     fn __repr__(&self) -> String {
         let mut short = Short(String::new());
         let store = self.terms.lock();
         // The only error is that the text got too long, and then it says so itself.
-        let _ = write!(short, "{}", self.terms.language.engine.definition().print(&store, self.id));
+        let _ = write!(short, "{}", self.terms.language.show(&store, self.id));
         format!("<Term {}>", short.0)
     }
 

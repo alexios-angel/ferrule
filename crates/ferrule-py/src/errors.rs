@@ -13,9 +13,9 @@ fn new<'py>(py: Python<'py>, class: &str, args: impl pyo3::call::PyCallArgs<'py>
 }
 
 /// A mistake at a place in a text, which Python then prints with the line and a marker.
-pub(crate) fn mistake(py: Python<'_>, error: Error, text: &str) -> PyErr {
-    let line = text.lines().nth(error.line as usize - 1).unwrap_or_default().to_owned();
-    new(py, "DefinitionError", (error.message, (error.file, error.line, error.column, line)))
+pub(crate) fn mistake(py: Python<'_>, error: Error) -> PyErr {
+    let place = (error.file, error.line, error.column, error.source);
+    new(py, "DefinitionError", (error.message, place))
 }
 
 /// A rule that Ferrule can't compile. The place is in the source that its author wrote.

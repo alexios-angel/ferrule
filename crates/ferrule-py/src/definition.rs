@@ -2,10 +2,11 @@
 
 use crate::convert::Converter;
 use crate::errors::{mistake, refusal};
-use crate::language::{Language, Terms};
+use crate::language::{Language, Source, Terms};
 use crate::question::{Limits, Run, evaluate, run, search};
 use crate::term::Term;
 use ferrule_engine::{Engine, Reach, Refusal};
+use ferrule_front::{Compiled, compile_with};
 use ferrule_kore::SortKind;
 use ferrule_term::{SortId, SymbolId};
 use pyo3::exceptions::{PyAttributeError, PyValueError};
@@ -13,7 +14,9 @@ use pyo3::inspect::PyStaticExpr;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use pyo3::{type_hint_identifier, type_hint_subscript};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -42,9 +45,41 @@ enum Failure {
     Refusal(Refusal),
 }
 
-fn compile(file: &str, text: &str) -> Result<Engine, Failure> {
-    let definition = ferrule_kore::Definition::from_kore(file, text).map_err(Failure::Mistake)?;
-    Engine::new(definition).map_err(Failure::Refusal)
+impl Failure {
+    fn raise(self, py: Python<'_>) -> PyErr {
+        match self {
+            Failure::Mistake(error) => mistake(py, error),
+            Failure::Refusal(error) => refusal(py, error),
+        }
+    }
+}
+
+fn load(source: Source, syntax: Option<Compiled>) -> Result<Definition, Failure> {
+    let language = Language::load(source, syntax, |source, syntax| {
+        let (file, text) = &source.files[0];
+        let kore = syntax.map_or(&text[..], Compiled::kore);
+        let definition = ferrule_kore::Definition::from_kore(file, kore);
+        Engine::new(definition.map_err(Failure::Mistake)?).map_err(Failure::Refusal)
+    })?;
+    Ok(Definition(language))
+}
+
+fn from_k(
+    file: &str,
+    text: &str,
+    main: Option<String>,
+    read: impl Fn(&str) -> io::Result<String>,
+) -> Result<Definition, Failure> {
+    let compiled = compile_with(file, text, main.as_deref(), read).map_err(Failure::Mistake)?;
+    let source = Source { files: compiled.files().to_vec(), main };
+    load(source, Some(compiled))
+}
+
+/// What it takes to load a definition again.
+#[derive(IntoPyObject)]
+enum Reload {
+    Kore((String, String)),
+    K((String, String, Option<String>, HashMap<String, String>)),
 }
 
 /// The function that `default=` takes.
@@ -77,12 +112,38 @@ impl Definition {
     #[staticmethod]
     #[pyo3(signature = (text, file = "<kore>"))]
     fn from_kore_text(py: Python<'_>, text: &str, file: &str) -> PyResult<Definition> {
-        let loaded = py.detach(|| Language::load(file, text, || compile(file, text)));
-        match loaded {
-            Ok(language) => Ok(Definition(language)),
-            Err(Failure::Mistake(error)) => Err(mistake(py, error, text)),
-            Err(Failure::Refusal(error)) => Err(refusal(py, error)),
-        }
+        let source = Source { files: vec![(file.to_owned(), text.to_owned())], main: None };
+        py.detach(|| load(source, None)).map_err(|failure| failure.raise(py))
+    }
+
+    /// Loads a definition from a `.k` file. `main` is its main module. Without it, that is the one
+    /// with the name of the file in capitals.
+    #[staticmethod]
+    #[pyo3(signature = (path, main = None))]
+    fn from_k(py: Python<'_>, path: PathBuf, main: Option<String>) -> PyResult<Definition> {
+        let text = std::fs::read_to_string(&path)?;
+        let file = path.to_string_lossy();
+        py.detach(|| from_k(&file, &text, main, |name| std::fs::read_to_string(name)))
+            .map_err(|failure| failure.raise(py))
+    }
+
+    /// Loads a definition from the text of a `.k` file. `file` is what errors call it, and `files`
+    /// has the text of every file that it requires.
+    #[staticmethod]
+    #[pyo3(signature = (text, file = "<k>", main = None, files = None))]
+    fn from_k_text(
+        py: Python<'_>,
+        text: &str,
+        file: &str,
+        main: Option<String>,
+        files: Option<HashMap<String, String>>,
+    ) -> PyResult<Definition> {
+        let files = files.unwrap_or_default();
+        let read = |name: &str| {
+            let missing = || io::Error::new(io::ErrorKind::NotFound, "it isn't among the files");
+            files.get(name).cloned().ok_or_else(missing)
+        };
+        py.detach(|| from_k(file, text, main, read)).map_err(|failure| failure.raise(py))
     }
 
     /// Turns Python data into a term.
@@ -111,11 +172,23 @@ impl Definition {
         }
     }
 
+    /// Reads a program that is written in the language, or a piece of one that has this sort.
+    #[pyo3(signature = (text, sort = None, *, file = "<program>"))]
+    fn parse(&self, py: Python<'_>, text: &str, sort: Option<&str>, file: &str) -> PyResult<Term> {
+        let parsed = py.detach(|| Some(self.0.syntax()?.parse(file, text, sort)));
+        match parsed {
+            Some(kore) => self.parse_kore(py, &kore.map_err(|error| mistake(py, error))?),
+            None => Err(PyValueError::new_err(
+                "this definition was loaded from KORE, which doesn't say how programs are written",
+            )),
+        }
+    }
+
     /// Reads a term from KORE text.
     fn parse_kore(&self, py: Python<'_>, text: &str) -> PyResult<Term> {
         let terms = Terms::current(&self.0);
         let term = self.0.engine.definition().parse_term(&mut terms.lock(), "<kore>", text);
-        let term = term.map_err(|error| mistake(py, error, text))?;
+        let term = term.map_err(|error| mistake(py, error))?;
         Ok(Term::new(&terms, term))
     }
 
@@ -170,14 +243,19 @@ impl Definition {
     }
 
     fn __repr__(&self) -> String {
-        format!("<Definition {}>", self.0.file)
+        format!("<Definition {}>", self.0.source.files[0].0)
     }
 
     /// Lets `pickle` and `copy` load the definition again.
-    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<(Bound<'py, PyAny>, (String, String))> {
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<(Bound<'py, PyAny>, Reload)> {
         let language = &slf.get().0;
-        let load = slf.get_type().getattr("from_kore_text")?;
-        Ok((load, (language.text.clone(), language.file.clone())))
+        let Source { mut files, main } = language.source.clone();
+        let (file, text) = files.remove(0);
+        let (load, args) = match language.syntax() {
+            None => ("from_kore_text", Reload::Kore((text, file))),
+            Some(_) => ("from_k_text", Reload::K((text, file, main, files.into_iter().collect()))),
+        };
+        Ok((slf.get_type().getattr(load)?, args))
     }
 }
 
