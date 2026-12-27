@@ -23,4 +23,12 @@ mod tests;
 mod value;
 
 pub use ask::{Always, Asked, Case, Options};
-pub use question::GaveUp;
+pub use explore::Side;
+pub use hooks::{Access, Context};
+pub use input::Input;
+pub use memory::{Aliasing, Chunk, Frame, Memory, Obstacle, Place, Start};
+pub use question::{GaveUp, Possible, Question, stopped};
+pub use rules::Rules;
+pub use run::{Call, End};
+pub use state::State;
+pub use value::{ValueId, Values};

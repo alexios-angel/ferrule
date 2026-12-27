@@ -63,6 +63,7 @@ fn outcome(question: &mut Question, side: &Side, term: TermId, input: &mut Input
         End::Returned(None) => "returned".to_owned(),
         End::Undefined(why) => format!("undefined {why}"),
         End::Open(why) => format!("open {why}"),
+        End::Refused(why) => format!("refused {why}"),
     };
     let written = ["<registers>", "<memory>"].map(|cell| {
         // The tree has no registers.
@@ -94,7 +95,7 @@ fn check(language: &Language, program: &str, inputs: Vec<Input>) -> Result<(), T
         Options { solver: Path::new("z3"), limits: Limits::default(), save_queries: None };
     let mut interrupted = || false;
     let mut question = Question::new(&options, Rules::default(), &mut interrupted);
-    let start = question.start(&mut side, program).unwrap();
+    let start = question.begin(&mut side, program).unwrap();
     let states = question.explore(&mut side, vec![start]);
     let states = states.map_err(|why| TestCaseError::reject(why.reason))?;
     for input in inputs {
@@ -112,7 +113,7 @@ fn check_input(
 ) -> Result<(), TestCaseError> {
     question.inputs.push(input.clone());
     let index = question.inputs.len() - 1;
-    let term = question.input_term(side, index).unwrap();
+    let term = question.input_term(side, index, 0).unwrap();
     let end = question.run(side, program, term).unwrap();
     let wanted = outcome(question, side, end, &mut input);
     let values = &mut question.context.values;
@@ -313,7 +314,7 @@ fn an_input_that_gives_something_else_is_refused() {
         Options { solver: Path::new("z3"), limits: Limits::default(), save_queries: None };
     let mut interrupted = || false;
     let mut question = Question::new(&options, Rules::default(), &mut interrupted);
-    question.start(&mut side, program).unwrap();
+    question.begin(&mut side, program).unwrap();
     let zero = question.confirm(&mut side, program, (&BigUint::ZERO, 0));
     assert!(zero.is_ok());
     let one = question.confirm(&mut side, program, (&BigUint::from(1u32), 0));

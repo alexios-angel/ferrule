@@ -5,7 +5,7 @@ use crate::hooks::handle;
 use crate::memory::Chunk;
 use crate::question::{GaveUp, Possible, Question};
 use crate::rules::Rules;
-use crate::run::{End, MEMORY};
+use crate::run::{Call, End, MEMORY, MOST_CALLS};
 use crate::show::Printer;
 use crate::state::State;
 use crate::value::ValueId;
@@ -56,7 +56,10 @@ pub struct Case {
     pub when: String,
     /// How it ends, such as `returned(a0 + 1)`.
     pub end: String,
-    /// What it leaves in registers and memory, by the place.
+    /// The calls that it makes, the first one first. `r0` is what the first one gives.
+    pub calls: Vec<String>,
+    /// What it leaves in registers and memory, by the place. After a call, this has only what was
+    /// written since then.
     pub writes: BTreeMap<String, String>,
 }
 
@@ -114,7 +117,7 @@ impl Asked<'_> {
     /// What the program does, as one case for each way that it can end.
     pub fn summarize(&mut self, interrupted: Interrupted) -> Result<Vec<Case>, GaveUp> {
         self.with(interrupted, |question, side, program| {
-            let start = question.start(side, program)?;
+            let start = question.begin(side, program)?;
             let mut cases = Vec::new();
             for state in question.explore(side, vec![start])? {
                 cases.extend(question.case(side, &state)?);
@@ -126,7 +129,14 @@ impl Asked<'_> {
 }
 
 impl Question<'_> {
-    fn is_possible(&mut self, state: &State) -> Result<bool, GaveUp> {
+    /// The first configuration of a program when nothing about its input is known.
+    pub(crate) fn begin(&mut self, side: &mut Side, program: TermId) -> Result<State, GaveUp> {
+        let arguments = self.arguments(&mut [(side, program)])?;
+        self.start(side, program, &arguments)
+    }
+
+    /// Whether any input can get to this state.
+    pub fn is_possible(&mut self, state: &State) -> Result<bool, GaveUp> {
         match self.possible(&state.path, &state.witnesses) {
             Possible::No => Ok(false),
             Possible::Yes(_) => Ok(true),
@@ -141,7 +151,7 @@ impl Question<'_> {
         side: &mut Side,
         program: TermId,
     ) -> Result<Vec<(State, ValueId)>, GaveUp> {
-        let start = self.start(side, program)?;
+        let start = self.begin(side, program)?;
         let mut results = Vec::new();
         for state in self.explore(side, vec![start])? {
             let reason = match self.end(side, state.term) {
@@ -151,7 +161,7 @@ impl Question<'_> {
                 }
                 End::Undefined(_) => continue,
                 End::Returned(None) => "the program returns no value".to_owned(),
-                End::Open(reason) => reason,
+                End::Open(reason) | End::Refused(reason) => reason,
             };
             if self.is_possible(&state)? {
                 return Err(GaveUp::because(reason));
@@ -189,9 +199,13 @@ impl Question<'_> {
         program: TermId,
         (wanted, index): (&BigUint, usize),
     ) -> Result<TermId, GaveUp> {
-        let input = self.input_term(side, index)?;
-        if self.result_for(side, program, input)?.as_ref() == Some(wanted) {
-            return Ok(input);
+        let input = self.input_term(side, index, MOST_CALLS)?;
+        let last = self.run(side, program, input)?;
+        if let End::Returned(Some(value)) = self.end(side, last)
+            && self.context.values.as_number(value) == Some(wanted)
+        {
+            // Only what the calls give that there really are.
+            return self.input_term(side, index, side.calls(last).len());
         }
         let reason = "Z3 has found an input, but running the program on it gives something else";
         Err(GaveUp::because(reason))
@@ -224,12 +238,16 @@ impl Question<'_> {
         let end = self.end(side, state.term);
         let written = [("<registers>", "register"), ("<memory>", MEMORY)]
             .map(|(cell, name)| (name, self.written(side, state, cell)));
+        let mut calls = Vec::new();
+        for call in side.calls(state.term) {
+            calls.push(self.call(side, &call));
+        }
         let mut printer = Printer::new(&mut self.context.values);
         let end = match end {
             End::Returned(None) => "returned".to_owned(),
             End::Returned(Some(value)) => format!("returned({})", printer.print(value)),
             End::Undefined(why) => format!("undefined({why:?})"),
-            End::Open(why) => return Err(GaveUp::because(why)),
+            End::Open(why) | End::Refused(why) => return Err(GaveUp::because(why)),
         };
         let when = printer.conditions(&state.path);
         let writes = written.into_iter().flat_map(|(name, chunks)| {
@@ -240,7 +258,18 @@ impl Question<'_> {
             (place, printer.print(chunk.value))
         });
         let writes = writes.collect();
-        Ok(Some(Case { when, end, writes }))
+        Ok(Some(Case { when, end, calls, writes }))
+    }
+
+    /// A call in words, such as `0x401000(a0 + 1)`.
+    fn call(&mut self, side: &Side, call: &Call) -> String {
+        let mut print = |term| match self.context.value(&side.store, term) {
+            Ok(value) => Printer::new(&mut self.context.values).print(value),
+            Err(_) => side.print(term),
+        };
+        let target = print(call.target);
+        let arguments: Vec<String> = call.arguments.iter().map(|&term| print(term)).collect();
+        format!("{target}({})", arguments.join(", "))
     }
 
     /// What was written in the memory of a cell, with the address of each piece.

@@ -230,8 +230,8 @@ test = "test -p ferrule-symbolic --test questions"
 [[break]]
 why = "an input is reported without running the program on it"
 file = "crates/ferrule-symbolic/src/ask.rs"
-old = "if self.result_for(side, program, input)?.as_ref() == Some(wanted) {"
-new = "if self.result_for(side, program, input)?.as_ref() == Some(wanted) || true {"
+old = "&& self.context.values.as_number(value) == Some(wanted)"
+new = "&& (self.context.values.as_number(value) == Some(wanted) || true)"
 test = "test -p ferrule-symbolic --lib program_tests::an_input"
 
 [[break]]

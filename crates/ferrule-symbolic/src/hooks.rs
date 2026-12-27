@@ -13,50 +13,60 @@ use ferrule_engine::Unknowns;
 use ferrule_term::{SortId, Store, TermId, View};
 use num_bigint::{BigInt, BigUint};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Wider values aren't built, as in the table of built-in operations.
 const WIDEST: u32 = 1 << 16;
 
 /// Everything that the operations of one question share.
 #[derive(Default)]
-pub(crate) struct Context {
-    pub(crate) values: Values,
+pub struct Context {
+    /// All values of the question.
+    pub values: Values,
     memories: Vec<Memory>,
     by_memory: HashMap<Memory, usize>,
     /// What is known in the run that goes on at the moment.
-    pub(crate) aliasing: Aliasing,
+    pub aliasing: Aliasing,
     /// What the current run has read or written in a memory that others can see.
-    pub(crate) accesses: Vec<Access>,
+    pub accesses: Vec<Access>,
     /// The same for a step that isn't complete.
     pending: Vec<Access>,
-    pub(crate) rules: Rules,
+    /// The simplification rules of the program that is worked on.
+    pub rules: Rules,
 }
 
 /// Some bytes that were read or written.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub(crate) struct Access {
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Access {
+    /// The memory, by the name of its start. There is another one after each call.
+    pub memory: Arc<str>,
     /// Whether it happens. `None` if it always does.
-    pub(crate) when: Option<ValueId>,
-    pub(crate) place: Place,
-    pub(crate) is_write: bool,
+    pub when: Option<ValueId>,
+    /// The bytes that it reads or writes.
+    pub place: Place,
+    /// Whether it writes them.
+    pub is_write: bool,
 }
 
 /// Handles.
 impl Context {
-    pub(crate) fn new(rules: Rules) -> Context {
+    /// Starts without any values.
+    pub fn new(rules: Rules) -> Context {
         Context { rules, ..Context::default() }
     }
 
     /// Forgets what a step has read and written that wasn't completed.
-    pub(crate) fn forget_step(&mut self) {
+    pub fn forget_step(&mut self) {
         self.pending.clear();
     }
 
-    pub(crate) fn memory(&self, index: usize) -> &Memory {
+    /// The memory that a term stands for.
+    pub fn memory(&self, index: usize) -> &Memory {
         &self.memories[index]
     }
 
-    pub(crate) fn memory_index(&mut self, memory: Memory) -> usize {
+    /// The number under which a term can stand for a memory.
+    pub fn memory_index(&mut self, memory: Memory) -> usize {
         if let Some(&index) = self.by_memory.get(&memory) {
             return index;
         }
@@ -65,12 +75,13 @@ impl Context {
         self.memories.len() - 1
     }
 
-    pub(crate) fn memory_term(store: &mut Store, sort: SortId, index: usize) -> TermId {
+    /// The term for a memory.
+    pub fn memory_term(store: &mut Store, sort: SortId, index: usize) -> TermId {
         store.unknown(sort, &format!("m{index}"), 0)
     }
 
     /// The term for a value that is read as a machine integer.
-    pub(crate) fn bits_term(&self, store: &mut Store, sort: SortId, value: ValueId) -> TermId {
+    pub fn bits_term(&self, store: &mut Store, sort: SortId, value: ValueId) -> TermId {
         let width = self.values.width(value);
         match self.values.as_number(value) {
             Some(number) => store.bits(width, number),
@@ -78,14 +89,16 @@ impl Context {
         }
     }
 
-    pub(crate) fn bool_term(&self, store: &mut Store, sort: SortId, value: ValueId) -> TermId {
+    /// The term for a Boolean.
+    pub fn bool_term(&self, store: &mut Store, sort: SortId, value: ValueId) -> TermId {
         match self.values.as_number(value) {
             Some(number) => TermId::from_bool(number.bit(0)),
             None => store.unknown(sort, &format!("b{}", value.0), 0),
         }
     }
 
-    pub(crate) fn int_term(&self, store: &mut Store, sort: SortId, value: ValueId) -> TermId {
+    /// The term for an integer, whose value has a sign.
+    pub fn int_term(&self, store: &mut Store, sort: SortId, value: ValueId) -> TermId {
         match self.values.as_number(value) {
             Some(number) => store.int(&crate::op::signed((number, self.values.width(value)))),
             None => store.unknown(sort, &format!("i{}", value.0), 0),
@@ -94,7 +107,7 @@ impl Context {
 }
 
 /// The letter and the number of a handle.
-pub(crate) fn handle(store: &Store, term: TermId) -> Option<(char, u32)> {
+pub fn handle(store: &Store, term: TermId) -> Option<(char, u32)> {
     let View::Unknown { name, .. } = store.view(term) else { return None };
     let View::String(name) = store.view(name) else { return None };
     let letter = name.chars().next()?;
@@ -104,7 +117,7 @@ pub(crate) fn handle(store: &Store, term: TermId) -> Option<(char, u32)> {
 /// Arguments.
 impl Context {
     /// A machine integer or a Boolean.
-    pub(crate) fn value(&mut self, store: &Store, term: TermId) -> Result<ValueId, Problem> {
+    pub fn value(&mut self, store: &Store, term: TermId) -> Result<ValueId, Problem> {
         match store.view(term) {
             View::Bits(bits) => Ok(self.values.number(bits.width, &bits.unsigned())),
             View::Bool(value) => Ok(self.values.bool(value)),
@@ -157,7 +170,7 @@ impl Context {
     }
 
     /// The memory that a term stands for.
-    pub(crate) fn memory_of(
+    pub fn memory_of(
         &mut self,
         store: &Store,
         names: &[String],
@@ -276,7 +289,8 @@ fn meaning(hook: &str) -> Option<Meaning> {
 
 /// Operations.
 impl Context {
-    pub(crate) fn compute(&mut self, hook: &'static str, call: &mut Call) -> Outcome {
+    /// Applies a built-in operation to arguments of which some aren't known.
+    pub fn compute(&mut self, hook: &'static str, call: &mut Call) -> Outcome {
         if let Some(meaning) = meaning(hook) {
             return self.simple(meaning, call);
         }
@@ -551,7 +565,7 @@ impl Context {
     }
 
     /// Whether two terms are equal, as a condition on the unknown values in them.
-    pub(crate) fn same(&mut self, store: &Store, a: TermId, b: TermId) -> Result<ValueId, Problem> {
+    pub fn same(&mut self, store: &Store, a: TermId, b: TermId) -> Result<ValueId, Problem> {
         if a == b || !store.may_be_equal(a, b) {
             return Ok(self.values.bool(a == b));
         }
@@ -582,7 +596,25 @@ impl Context {
 
 /// Memory.
 impl Context {
+    /// The memory after a call. Nothing is known of it, except for the function's own stack frame
+    /// if that is private and the called function hasn't got an address in it.
+    fn exchange(&mut self, call: &mut Call) -> Outcome {
+        let old = self.memory_of(call.store, call.names, call.args[0])?;
+        let mut new = self.memory_of(call.store, call.names, call.args[1])?;
+        let mut given = Vec::new();
+        for argument in call.store.parts(call.args[2]) {
+            given.push(self.value(call.store, argument)?);
+        }
+        new.exchange(&old, &mut self.values, &mut self.aliasing, given)
+            .map_err(|obstacle| self.obstacle(call, obstacle))?;
+        let index = self.memory_index(new);
+        Ok(Context::memory_term(call.store, call.sort, index))
+    }
+
     fn with_memory(&mut self, name: &str, call: &mut Call) -> Outcome {
+        if name == "exchange" {
+            return self.exchange(call);
+        }
         let memory = self.memory_of(call.store, call.names, call.args[0])?;
         let address = self.argument(call, 1)?;
         if name == "load" {
@@ -622,8 +654,11 @@ impl Context {
     }
 
     fn note(&mut self, memory: &Memory, place: Place, is_write: bool) {
-        if matches!(memory.start, Start::Input(_)) {
-            self.pending.push(Access { when: None, place, is_write });
+        if let Start::Input(name) = &memory.start
+            && name.starts_with(crate::run::MEMORY)
+        {
+            let memory = Arc::clone(name);
+            self.pending.push(Access { memory, when: None, place, is_write });
         }
     }
 }

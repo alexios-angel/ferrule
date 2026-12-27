@@ -50,7 +50,7 @@ type Way = (&'static str, Box<[TermId]>);
 
 /// The rules, and what was done with them for one question.
 #[derive(Default)]
-pub(crate) struct Rules {
+pub struct Rules {
     list: Arc<[Rule]>,
     /// How the unknown values were computed.
     ways: HashMap<TermId, Vec<Way>>,
@@ -114,7 +114,8 @@ impl Rule {
 }
 
 impl Rules {
-    pub(crate) fn new(definition: &Definition) -> Result<Rules, GaveUp> {
+    /// Collects the simplification rules of a definition.
+    pub fn new(definition: &Definition) -> Result<Rules, GaveUp> {
         let mut rules = Vec::new();
         for rule in definition.rules.iter().filter(|rule| rule.kind == RuleKind::Simplification) {
             rules.push(Rule::new(definition, rule).map_err(|why| {
@@ -129,7 +130,7 @@ impl Rules {
     }
 
     /// The rules that were used without a proof, because their author vouches for them.
-    pub(crate) fn trusted(&self) -> Vec<String> {
+    pub fn trusted(&self) -> Vec<String> {
         self.trusted.iter().map(|&rule| self.list[rule].place.clone()).collect()
     }
 
@@ -184,7 +185,7 @@ impl Rules {
 
 impl Context {
     /// Computes an operation, with the help of the rules.
-    pub(crate) fn compute_with_rules(&mut self, hook: &'static str, call: &mut Call) -> Outcome {
+    pub fn compute_with_rules(&mut self, hook: &'static str, call: &mut Call) -> Outcome {
         if self.rules.list.is_empty() {
             return self.compute(hook, call);
         }
@@ -259,7 +260,7 @@ impl Context {
 /// Proofs.
 impl Question<'_> {
     /// Proves every rule that was used and that nobody vouches for.
-    pub(crate) fn prove_rules(&mut self, store: &mut Store) -> Result<(), GaveUp> {
+    pub fn prove_rules(&mut self, store: &mut Store) -> Result<(), GaveUp> {
         // Without the rules, so that none is used to prove itself.
         let rules = std::mem::take(&mut self.context.rules);
         for (&(index, _), bound) in &rules.used {

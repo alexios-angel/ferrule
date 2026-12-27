@@ -8,30 +8,41 @@ use std::sync::Arc;
 
 /// An input. What it doesn't mention is 0, or comes from the seed.
 #[derive(Clone, Default, Debug)]
-pub(crate) struct Input {
-    pub(crate) values: HashMap<Arc<str>, BigUint>,
+pub struct Input {
+    /// The arguments and registers, by their names.
+    pub values: HashMap<Arc<str>, BigUint>,
     /// The bytes of each memory by their address.
-    pub(crate) bytes: HashMap<Arc<str>, HashMap<BigUint, u8>>,
+    pub bytes: HashMap<Arc<str>, HashMap<BigUint, u8>>,
     /// Fills in what isn't mentioned, always in the same way for the same number.
-    pub(crate) seed: Option<u64>,
+    pub seed: Option<u64>,
     /// What was worked out for it so far.
     known: HashMap<ValueId, BigUint>,
 }
 
 impl Input {
-    pub(crate) fn from_seed(seed: u64) -> Input {
+    /// An input whose values and bytes all come from a number.
+    pub fn from_seed(seed: u64) -> Input {
         Input { seed: Some(seed), ..Input::default() }
     }
 
     fn value(&self, name: &Arc<str>, width: u32) -> BigUint {
         match (self.values.get(name), self.seed) {
             (Some(value), _) => value & ones(width),
-            (None, Some(seed)) => likely_mistake(mix(seed, name.as_bytes()), width),
+            (None, Some(seed)) => {
+                let random = mix(seed, name.as_bytes());
+                match width {
+                    // Random bits seldom make two floats that are close enough to each other for
+                    // rounding to matter.
+                    32 | 64 if seed % 8 == 7 => near_one(random, width),
+                    _ => likely_mistake(random, width),
+                }
+            }
             (None, None) => BigUint::ZERO,
         }
     }
 
-    pub(crate) fn byte(&self, memory: &str, address: &BigUint) -> u8 {
+    /// The byte at an address of one of the memories.
+    pub fn byte(&self, memory: &str, address: &BigUint) -> u8 {
         let known = self.bytes.get(memory).and_then(|bytes| bytes.get(address));
         match (known, self.seed) {
             (Some(&byte), _) => byte,
@@ -53,6 +64,14 @@ fn mix(seed: u64, bytes: &[u8]) -> u64 {
     state = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     state = (state ^ (state >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     state ^ (state >> 31)
+}
+
+/// A float of 32 or 64 bits that is neither large nor small.
+fn near_one(random: u64, width: u32) -> BigUint {
+    let (bias, digits) = if width == 32 { (127, 23) } else { (1023, 52) };
+    let exponent = bias - 4 + (random & 7);
+    let fraction = mix(random, b"fraction") >> (64 - digits);
+    BigUint::from((random >> 40 & 1) << (width - 1) | exponent << digits | fraction)
 }
 
 /// Every other number is one at which code often goes wrong: the smallest and largest ones, those
@@ -81,7 +100,7 @@ fn likely_mistake(random: u64, width: u32) -> BigUint {
 
 impl Values {
     /// What a value is for this input.
-    pub(crate) fn evaluate(&mut self, value: ValueId, input: &mut Input) -> BigUint {
+    pub fn evaluate(&mut self, value: ValueId, input: &mut Input) -> BigUint {
         // The parts of a value have smaller numbers, but only some of those are parts of it.
         let mut open = vec![value];
         while let Some(&next) = open.last() {
@@ -106,11 +125,12 @@ impl Values {
     }
 
     /// Whether a condition holds for this input.
-    pub(crate) fn holds(&mut self, condition: ValueId, input: &mut Input) -> bool {
+    pub fn holds(&mut self, condition: ValueId, input: &mut Input) -> bool {
         self.evaluate(condition, input).bit(0)
     }
 
-    pub(crate) fn parts_of(&self, value: ValueId) -> &[ValueId] {
+    /// The values that a value was made from directly.
+    pub fn parts_of(&self, value: ValueId) -> &[ValueId] {
         match self.node(value) {
             Node::Op(_, args) => args,
             Node::Byte(_, address) => std::slice::from_ref(address),
@@ -135,7 +155,7 @@ impl Values {
     }
 
     /// Puts one value in the place of another, everywhere inside.
-    pub(crate) fn replace(
+    pub fn replace(
         &mut self,
         value: ValueId,
         old: ValueId,

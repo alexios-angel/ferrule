@@ -383,6 +383,18 @@ module PCODE
   rule widthsOf(.List) => .List
   rule widthsOf(ListItem(V:Varnode) Rest) => ListItem(bitsOf(V)) widthsOf(Rest)
 
+  // The stack pointer, and where the last of those places on the stack ends that belong to the
+  // function: the address to return to, and the parameters.
+  syntax List ::= "stackFrame" "(" Function "," Memory ")" [function, symbol(stackFrame)]
+  syntax Int ::= "endOnStack" "(" List ")" [function]
+  rule stackFrame(function(_, _, interface(Parameters, _, Place, Back, _, _), _), R)
+    => ListItem(value(Place, state(R, nowhere, nowhere))) ListItem(endOnStack(ListItem(Back) Parameters))
+  rule stackFrame(block(_, _), _) => .List
+  rule stackFrame(watch(F, _), R) => stackFrame(F, R)
+  rule endOnStack(.List) => 0
+  rule endOnStack(ListItem(stack(N, Size)) Rest) => maxInt(N +Int Size, endOnStack(Rest))
+  rule endOnStack(ListItem(_) Rest) => endOnStack(Rest) [owise]
+
   // Reads some places, given the registers, the memory and the stack pointer.
   syntax Bits ::= "fetch" "(" Varnode "," State "," Bits ")" [function]
   rule fetch(stack(N, Size), state(_, _, M), Pointer)
@@ -412,8 +424,9 @@ module PCODE
   rule <k> begin(function(Start, Code, interface(Parameters, Result, Place, Back, Popped, Kept), Callees),
                  input(Arguments, M, Answers, R))
         => begin(Start, value(Place, state(R, nowhere, M))) ...</k>
-       <registers> _ => toRegisters(R, Parameters, Arguments) </registers>
-       <memory> _ => toStack(M, Parameters, Arguments, value(Place, state(R, nowhere, M))) </memory>
+       <registers> _ => toRegisters(R, Parameters, fitted(Arguments, widthsOf(Parameters))) </registers>
+       <memory> _ => toStack(M, Parameters, fitted(Arguments, widthsOf(Parameters)),
+                             value(Place, state(R, nowhere, M))) </memory>
        <answers> _ => Answers </answers>
        <code> _ => Code </code>
        <interface> _ => interface(Parameters, Result, Place, Back, Popped, Kept) </interface>
@@ -502,7 +515,7 @@ module PCODE
        <memory> M </memory>
     requires notBool fetch(From, state(R, U, M), Pointer) ==Bits Back
   // The call leaves something in every register that it doesn't have to keep.
-  rule <k> answered(interface(_, Result, Place, _, Popped, Kept), Pointer) => .K ...</k>
+  rule <k> answered(interface(Parameters, Result, Place, _, Popped, Kept), Pointer) => .K ...</k>
        <answers> ListItem(answer(V, Written, Others)) => .List ... </answers>
        <registers> R
          => toRegisters(Others, ListItem(Place) Kept resultPlace(Result),
@@ -510,13 +523,13 @@ module PCODE
                           fetchAll(Kept, state(R, U, M), Pointer) resultValue(Result, V))
        </registers>
        <unique> U </unique>
-       <memory> M => putAll(M, Written) </memory>
+       <memory> M => after(M, Written, fetchAll(Parameters, state(R, U, M), Pointer)) </memory>
   syntax List ::= "resultPlace" "(" Return ")" [function]
                 | "resultValue" "(" Return "," Bits ")" [function]
   rule resultPlace(nothing) => .List
   rule resultPlace(V:Varnode) => ListItem(V)
   rule resultValue(nothing, _) => .List
-  rule resultValue(_:Varnode, V) => ListItem(V)
+  rule resultValue(Place:Varnode, V) => ListItem(lowBits(V, bitsOf(Place)))
 
   rule <k> CALLOTHER(_, _, _) ~> _ => unspecified("an operation that only this processor knows") </k>
 endmodule

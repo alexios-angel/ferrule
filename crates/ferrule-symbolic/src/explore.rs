@@ -20,9 +20,11 @@ const MOST_STATES: usize = 200;
 const MOST_VALUES: usize = 64;
 
 /// The definition that runs, and its terms.
-pub(crate) struct Side<'e> {
-    pub(crate) engine: &'e Engine,
-    pub(crate) store: Store,
+pub struct Side<'e> {
+    /// The rules of its language.
+    pub engine: &'e Engine,
+    /// Its terms.
+    pub store: Store,
 }
 
 /// What has become of a state.
@@ -32,12 +34,13 @@ enum Progress {
 }
 
 impl Side<'_> {
-    pub(crate) fn print(&self, term: TermId) -> String {
+    /// A term as text.
+    pub fn print(&self, term: TermId) -> String {
         self.engine.definition().print(&self.store, term).to_string()
     }
 
     /// The content of the first cell with this name, such as `<k>`.
-    pub(crate) fn cell(&self, configuration: TermId, name: &str) -> Option<TermId> {
+    pub fn cell(&self, configuration: TermId, name: &str) -> Option<TermId> {
         let mut open = std::collections::VecDeque::from([configuration]);
         while let Some(term) = open.pop_front() {
             let View::App { symbol, args } = self.store.view(term) else { continue };
@@ -72,13 +75,12 @@ impl Side<'_> {
 
 impl Question<'_> {
     /// Runs the states to every end.
-    pub(crate) fn explore(
-        &mut self,
-        side: &mut Side,
-        states: Vec<State>,
-    ) -> Result<Vec<State>, GaveUp> {
+    pub fn explore(&mut self, side: &mut Side, states: Vec<State>) -> Result<Vec<State>, GaveUp> {
         let (mut open, mut done) = (states, Vec::new());
         while !open.is_empty() {
+            if (self.interrupted)() {
+                return Err(GaveUp::time());
+            }
             if open.len() + done.len() > MOST_STATES {
                 return Err(GaveUp::because(format!("there are more than {MOST_STATES} cases")));
             }
@@ -135,14 +137,18 @@ impl Question<'_> {
     }
 
     /// One state for each value of what the next step depends on.
-    pub(crate) fn split(
+    pub fn split(
         &mut self,
         side: &mut Side,
         state: State,
         on: TermId,
     ) -> Result<Vec<State>, GaveUp> {
         if let Some(('b', condition)) = handle(&side.store, on) {
-            return self.split_on(side, state, ValueId(condition));
+            let mut states = self.split_on(side, state, ValueId(condition))?;
+            for state in &mut states {
+                write_out(side, state, on, ValueId(condition))?;
+            }
+            return Ok(states);
         }
         let unknown = find_unknown(&side.store, on);
         let Some(value) = unknown else {
@@ -184,7 +190,7 @@ impl Question<'_> {
 
     /// Every number that a value can have in a state, each with an input. Gives up if there are more
     /// than `most`.
-    pub(crate) fn numbers(
+    pub fn numbers(
         &mut self,
         state: &State,
         value: ValueId,
@@ -218,7 +224,7 @@ impl Question<'_> {
     }
 
     /// One state in which a condition holds, and one in which it doesn't, if both are possible.
-    fn split_on(
+    pub fn split_on(
         &mut self,
         side: &mut Side,
         state: State,
@@ -291,7 +297,7 @@ impl Question<'_> {
     }
 
     /// Puts a value in the place of another one everywhere in a state.
-    pub(crate) fn substitute(
+    pub fn substitute(
         &mut self,
         side: &mut Side,
         state: &mut State,
@@ -304,6 +310,7 @@ impl Question<'_> {
             context.replace_in(store, term, old, new, &mut done).unwrap_or(term)
         });
         state.term = term.ok_or_else(|| GaveUp::because("two keys of a map can be the same"))?;
+        state.replaced.push((old, new));
         let values = &mut self.context.values;
         for (fact, holds) in state.facts.clone() {
             let fact = values.replace(fact, old, new, &mut done);
@@ -382,7 +389,7 @@ impl Context {
 /// Two states as one.
 impl Question<'_> {
     /// The two states as one, if they are at the same place and differ in values only.
-    pub(crate) fn merge(&mut self, side: &mut Side, a: &State, b: &State) -> Option<State> {
+    pub fn merge(&mut self, side: &mut Side, a: &State, b: &State) -> Option<State> {
         if a.cases != b.cases || side.order(a) != side.order(b) {
             return None;
         }
@@ -391,6 +398,8 @@ impl Question<'_> {
         let mut state = a.clone();
         state.facts.retain(|fact, holds| b.facts.get(fact) == Some(holds));
         state.path.truncate(common);
+        let same = a.replaced.iter().zip(&b.replaced).take_while(|(a, b)| a == b).count();
+        state.replaced.truncate(same);
         // What was asked about addresses until now stays apart from what merging asks.
         let asked = std::mem::take(&mut self.context.aliasing.asked);
         self.context.aliasing.facts = std::mem::take(&mut state.facts);
@@ -432,13 +441,30 @@ impl Question<'_> {
         let mut all = a.accesses[..same].to_vec();
         let opposite = values.not(condition);
         for (state, when) in [(a, condition), (b, opposite)] {
-            for &access in &state.accesses[same..] {
+            for access in &state.accesses[same..] {
                 let both = access.when.map_or(when, |own| values.and(own, when));
-                all.push(crate::hooks::Access { when: Some(both), ..access });
+                all.push(crate::hooks::Access { when: Some(both), ..access.clone() });
             }
         }
         all
     }
+}
+
+/// Writes a condition as `true` or `false` where it stands alone, if the state knows it. A rule can
+/// have one of these words in its pattern.
+fn write_out(
+    side: &mut Side,
+    state: &mut State,
+    on: TermId,
+    condition: ValueId,
+) -> Result<(), GaveUp> {
+    let Some(&holds) = state.facts.get(&condition) else { return Ok(()) };
+    let word = if holds { TermId::TRUE } else { TermId::FALSE };
+    let term = side.store.replace_unknowns(state.term, &mut |_, term| {
+        if term == on { word } else { term }
+    });
+    state.term = term.ok_or_else(|| GaveUp::because("two keys of a map can be the same"))?;
+    Ok(())
 }
 
 struct Merger<'a, 's, 'e> {

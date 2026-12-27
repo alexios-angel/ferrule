@@ -45,12 +45,14 @@ class Values(_Answer):
 class Case:
     """What a program does for some of its inputs.
 
-    `when` says for which, `end` how it ends, and `writes` what it leaves in registers and memory.
-    The arguments are called `a0`, `a1` and so on.
+    `when` says for which, `end` how it ends, `calls` what it calls, the first call first, and
+    `writes` what it leaves in registers and memory. The arguments are called `a0`, `a1` and so on,
+    and `r0` is what the first call gives.
     """
 
     when: str
     end: str
+    calls: tuple[str, ...]
     writes: Mapping[str, str]
 
 

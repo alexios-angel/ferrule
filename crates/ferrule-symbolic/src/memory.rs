@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 /// What is where nothing was written.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum Start {
+pub enum Start {
     /// Nothing that can be read.
     Nothing,
     /// The same byte everywhere.
@@ -23,31 +23,61 @@ pub(crate) enum Start {
 
 /// Bytes next to each other. An address is a sum of unknown values, the base, and a number.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub(crate) struct Place {
-    pub(crate) base: ValueId,
-    pub(crate) offset: u64,
+pub struct Place {
+    /// The part of the address that isn't known.
+    pub base: ValueId,
+    /// How many bytes it is from there.
+    pub offset: u64,
     /// In bytes.
-    pub(crate) size: u32,
+    pub size: u32,
 }
 
+/// Bytes that were written.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub(crate) struct Chunk {
-    pub(crate) place: Place,
-    pub(crate) value: ValueId,
+pub struct Chunk {
+    /// Where they are.
+    pub place: Place,
+    /// What they are.
+    pub value: ValueId,
     /// Whether the first byte is the most significant one.
-    pub(crate) big: bool,
+    pub big: bool,
 }
 
+/// What is known about a memory.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Memory {
-    pub(crate) start: Start,
+pub struct Memory {
+    /// What it was before anything was written.
+    pub start: Start,
     /// In order of their places, so that equal memories look the same.
-    pub(crate) chunks: Vec<Chunk>,
+    pub chunks: Vec<Chunk>,
+    /// A called function has got an address in the stack frame, so that any other address can
+    /// point there as well from now on.
+    pub is_shared: bool,
+}
+
+/// The part of the stack that belongs to a function: everything below the stack pointer that it has
+/// got, and so many bytes from there on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Frame {
+    /// The stack pointer at the start.
+    pub pointer: Place,
+    /// How many bytes from there on belong to the function as well.
+    pub end: u64,
+}
+
+impl Frame {
+    /// Whether a place is certainly inside. An address with an unknown distance to the stack
+    /// pointer isn't.
+    pub fn has(self, place: Place, width: u32) -> bool {
+        let distance = self.pointer.distance(place, width);
+        let is_below = distance >> (width.min(64) - 1) & 1 == 1;
+        place.base == self.pointer.base && (is_below || distance < self.end)
+    }
 }
 
 /// Why something can't be read or written.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Obstacle {
+pub enum Obstacle {
     /// This condition has to be decided first.
     Depends(ValueId),
     /// Nothing was ever written there.
@@ -58,17 +88,20 @@ pub(crate) enum Obstacle {
 
 /// What is known about addresses in the current run.
 #[derive(Default)]
-pub(crate) struct Aliasing {
+pub struct Aliasing {
     /// Conditions that were decided, and how.
-    pub(crate) facts: HashMap<ValueId, bool>,
-    /// The base of the function's own stack frame, if nothing else can point into it.
-    pub(crate) private: Option<ValueId>,
+    pub facts: HashMap<ValueId, bool>,
+    /// The function's own stack frame, if nothing else can point into it.
+    pub private: Option<Frame>,
+    /// Whether the memory that is looked at has forgotten that, as [`Memory::is_shared`] says.
+    is_shared: bool,
     /// The conditions that this module has asked for.
-    pub(crate) asked: std::collections::HashSet<ValueId>,
+    pub asked: std::collections::HashSet<ValueId>,
 }
 
 impl Place {
-    pub(crate) fn new(values: &mut Values, address: ValueId, size: u32) -> Place {
+    /// The bytes at an address.
+    pub fn new(values: &mut Values, address: ValueId, size: u32) -> Place {
         let polynomial = Arc::clone(values.polynomial(address));
         let Some(offset) = polynomial.terms.get(&Vec::new()) else {
             return Place { base: address, offset: 0, size };
@@ -79,7 +112,8 @@ impl Place {
         Place { base: values.build(&base), offset, size }
     }
 
-    pub(crate) fn address(self, values: &mut Values, more: u32) -> ValueId {
+    /// The address of one of the bytes.
+    pub fn address(self, values: &mut Values, more: u32) -> ValueId {
         let width = values.width(self.base);
         let offset = values.number(width, &(BigUint::from(self.offset) + more));
         values.plus(self.base, offset)
@@ -116,7 +150,7 @@ impl Place {
 
 impl Aliasing {
     /// Whether a condition is known to hold.
-    pub(crate) fn decided(&self, values: &Values, condition: ValueId) -> Option<bool> {
+    pub fn decided(&self, values: &Values, condition: ValueId) -> Option<bool> {
         let number = values.as_number(condition).map(|number| number.bit(0));
         number.or_else(|| self.facts.get(&condition).copied())
     }
@@ -131,9 +165,7 @@ impl Aliasing {
         if place.base == other.base {
             return Ok(Some(place));
         }
-        if let Some(own) = self.private
-            && values.contains(place.base, own) != values.contains(other.base, own)
-        {
+        if self.is_private(values, place, other) || self.is_private(values, other, place) {
             return Ok(None);
         }
         let is_first = place.base < other.base;
@@ -141,6 +173,15 @@ impl Aliasing {
         let Some(by) = self.distance(values, a, b)? else { return Ok(None) };
         let by = if is_first { by } else { -by };
         Ok(Some(Place { base: other.base, offset: other.moved(values, by), size: place.size }))
+    }
+
+    /// Whether one place is in the private stack frame, and the other has nothing to do with the
+    /// stack pointer.
+    fn is_private(&self, values: &Values, place: Place, other: Place) -> bool {
+        self.private.filter(|_| !self.is_shared).is_some_and(|frame| {
+            frame.has(place, values.width(place.base))
+                && !values.share_unknowns(other.base, frame.pointer.base)
+        })
     }
 
     /// Makes sure that no two of these places meet.
@@ -240,18 +281,70 @@ impl Chunk {
 }
 
 impl Memory {
-    pub(crate) fn new(start: Start) -> Memory {
-        Memory { start, chunks: Vec::new() }
+    /// A memory in which nothing was written yet.
+    pub fn new(start: Start) -> Memory {
+        Memory { start, chunks: Vec::new(), is_shared: false }
+    }
+
+    /// Takes over what a call can't have changed in the memory before it.
+    pub fn exchange(
+        &mut self,
+        old: &Memory,
+        values: &mut Values,
+        aliasing: &mut Aliasing,
+        mut given: Vec<ValueId>,
+    ) -> Result<(), Obstacle> {
+        let Some(frame) = aliasing.private.filter(|_| !old.is_shared) else {
+            self.is_shared = old.is_shared;
+            return Ok(());
+        };
+        let is_own = |values: &Values, place| frame.has(place, values.width(place.base));
+        for chunk in old.chunks.iter().filter(|chunk| !is_own(values, chunk.place)) {
+            given.extend([chunk.value, chunk.place.base]);
+        }
+        self.is_shared =
+            given.iter().any(|&value| values.share_unknowns(value, frame.pointer.base));
+        if !self.is_shared {
+            self.chunks = old.chunks.clone();
+            self.chunks.retain(|chunk| is_own(values, chunk.place));
+            self.keep_callers_part(old, values, aliasing, frame)?;
+        }
+        Ok(())
+    }
+
+    /// What the caller has put into a frame, such as the address to return to, stays as well.
+    fn keep_callers_part(
+        &mut self,
+        old: &Memory,
+        values: &mut Values,
+        aliasing: &mut Aliasing,
+        frame: Frame,
+    ) -> Result<(), Obstacle> {
+        let width = values.width(frame.pointer.base);
+        for offset in 0..frame.end {
+            let offset = frame.pointer.offset.wrapping_add(offset);
+            let place = Place { offset, size: 1, ..frame.pointer };
+            let is_there = |chunk: &Chunk| {
+                chunk.place.base == place.base && chunk.place.common(place, width).is_some()
+            };
+            if !self.chunks.iter().any(is_there) {
+                let value = old.load(values, aliasing, place, false)?;
+                self.chunks.push(Chunk { place, value, big: false });
+            }
+        }
+        self.chunks.sort_unstable();
+        Ok(())
     }
 
     /// The bytes at a place, as one number.
-    pub(crate) fn load(
+    pub fn load(
         &self,
         values: &mut Values,
         aliasing: &mut Aliasing,
         place: Place,
         big: bool,
     ) -> Result<ValueId, Obstacle> {
+        aliasing.is_shared = self.is_shared;
         let mut found = Vec::new();
         for chunk in &self.chunks {
             if chunk.place == place && chunk.big == big {
@@ -284,13 +377,13 @@ impl Memory {
     }
 
     /// Whether nothing was written, and nothing can be read either.
-    pub(crate) fn is_nothing(&self) -> bool {
+    pub fn is_nothing(&self) -> bool {
         self.start == Start::Nothing && self.chunks.is_empty()
     }
 
     /// The memory after one value was put in the place of another. `None` if that lets two chunks
     /// overlap, because then it isn't known which was written last.
-    pub(crate) fn replace(
+    pub fn replace(
         &self,
         values: &mut Values,
         old: ValueId,
@@ -313,7 +406,7 @@ impl Memory {
             chunks.push(Chunk { place, value, big: chunk.big });
         }
         chunks.sort_unstable();
-        Some(Memory { start: self.start.clone(), chunks })
+        Some(Memory { chunks, ..self.clone() })
     }
 
     fn at_start(&self, values: &mut Values, place: Place, byte: u32) -> Result<ValueId, Obstacle> {
@@ -328,12 +421,13 @@ impl Memory {
     }
 
     /// The memory after a value was written.
-    pub(crate) fn store(
+    pub fn store(
         &self,
         values: &mut Values,
         aliasing: &mut Aliasing,
         mut chunk: Chunk,
     ) -> Result<Memory, Obstacle> {
+        aliasing.is_shared = self.is_shared;
         let mut chunks = Vec::with_capacity(self.chunks.len() + 1);
         for &old in &self.chunks {
             let place = aliasing.seen_from(values, chunk.place, old.place)?;
@@ -355,22 +449,23 @@ impl Memory {
         }
         chunks.push(chunk);
         chunks.sort_unstable();
-        Ok(Memory { start: self.start.clone(), chunks })
+        Ok(Memory { chunks, ..self.clone() })
     }
 
     /// One memory for two cases. What was only written in one of them and can't be read in the
     /// other can't be read afterwards either.
-    pub(crate) fn merge(
+    pub fn merge(
         &self,
         other: &Memory,
         values: &mut Values,
         aliasing: &mut Aliasing,
         condition: ValueId,
     ) -> Result<Memory, Obstacle> {
-        if self.start != other.start {
+        if self.start != other.start || self.is_shared != other.is_shared {
             return Err(Obstacle::Unclear);
         }
         let mut chunks = Vec::new();
+        aliasing.is_shared = self.is_shared;
         let places = self.places_with(other, values);
         aliasing.check_apart(values, &places)?;
         for (place, big) in places {
@@ -384,11 +479,11 @@ impl Memory {
             }
         }
         chunks.sort_unstable();
-        Ok(Memory { start: self.start.clone(), chunks })
+        Ok(Memory { chunks, ..self.clone() })
     }
 
     /// The places that either memory has written, with those put together that overlap.
-    pub(crate) fn places_with(&self, other: &Memory, values: &Values) -> Vec<(Place, bool)> {
+    pub fn places_with(&self, other: &Memory, values: &Values) -> Vec<(Place, bool)> {
         let mut all: Vec<(Place, bool)> = Vec::new();
         for chunk in self.chunks.iter().chain(&other.chunks) {
             let mut place = chunk.place;

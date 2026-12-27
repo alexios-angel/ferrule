@@ -245,6 +245,11 @@ impl Values {
         self.apply(Op::Eq, 1, &[a, b])
     }
 
+    /// Whether the first one is smaller, if both are read without a sign.
+    pub fn below(&mut self, a: ValueId, b: ValueId) -> ValueId {
+        self.apply(Op::Ult, 1, &[a, b])
+    }
+
     /// Some of the bits, from bit `low` on.
     pub fn part(&mut self, value: ValueId, low: u32, width: u32) -> ValueId {
         self.apply(Op::Slice(low), width, &[value])
@@ -291,6 +296,25 @@ impl Values {
             open.extend(self.parts_of(next).iter().copied().filter(|&part| seen.insert(part)));
         }
         false
+    }
+
+    /// Whether two values depend on the same input.
+    pub fn share_unknowns(&self, a: ValueId, b: ValueId) -> bool {
+        let own = self.unknowns_of(b);
+        self.unknowns_of(a).iter().any(|unknown| own.contains(unknown))
+    }
+
+    /// The inputs that a value is made of. A byte of a memory is one, wherever it is.
+    fn unknowns_of(&self, value: ValueId) -> std::collections::HashSet<ValueId> {
+        let mut open = vec![value];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(next) = open.pop() {
+            if seen.insert(next) && matches!(self.node(next), Node::Op(..)) {
+                open.extend(self.parts_of(next));
+            }
+        }
+        seen.retain(|&value| matches!(self.node(value), Node::Input(_) | Node::Byte(..)));
+        seen
     }
 
     fn is_number(&self, value: ValueId, number: u32) -> bool {

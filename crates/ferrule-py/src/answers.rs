@@ -87,7 +87,7 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    fn options<'a>(&'a self, solver: &'a Path) -> Options<'a> {
+    pub(crate) fn options<'a>(&'a self, solver: &'a Path) -> Options<'a> {
         let limits = self.limits.as_ref().map_or_else(Default::default, |limits| limits.0);
         Options { solver, limits, save_queries: self.save_queries.as_deref() }
     }
@@ -96,6 +96,11 @@ impl Settings {
         let limits = self.options(Path::new("")).limits;
         (question, limits.steps, limits.memory, program)
     }
+}
+
+/// The Z3 to ask.
+pub(crate) fn solver(py: Python<'_>) -> PyResult<PathBuf> {
+    py.import("ferrule._solver")?.getattr("z3")?.call0()?.extract()
 }
 
 /// Asks a question about a program, unless it was asked before.
@@ -112,7 +117,7 @@ pub(crate) fn ask<'py>(
     if let Some((store, result)) = known {
         return to_python(py, language, store, result);
     }
-    let solver: PathBuf = py.import("ferrule._solver")?.getattr("z3")?.call0()?.extract()?;
+    let solver = solver(py)?;
     let options = settings.options(&solver);
     let mut store = language.store();
     let program = program.copy_to(&mut store);
@@ -169,6 +174,16 @@ fn keep(language: &Language, content: Content, store: &Store, (answer, trusted):
     answers.known.insert(content, (answer, trusted.clone()));
 }
 
+/// The simplification rules that an answer trusts, as a named argument.
+pub(crate) fn trusting(
+    py: Python<'_>,
+    rules: impl IntoIterator<Item = String>,
+) -> PyResult<Bound<'_, PyDict>> {
+    let named = PyDict::new(py);
+    named.set_item("trusted", PyTuple::new(py, rules.into_iter().collect::<Vec<_>>())?)?;
+    Ok(named)
+}
+
 /// Makes an answer of one of the classes in `python/ferrule/_answers.py`.
 fn to_python<'py>(
     py: Python<'py>,
@@ -179,26 +194,33 @@ fn to_python<'py>(
     let terms = Terms::new(language, store);
     let term = |id| Term::new(&terms, id);
     let class = |name: &str| py.import("ferrule._answers")?.getattr(name);
-    let settings = PyDict::new(py);
-    settings.set_item("trusted", PyTuple::new(py, trusted)?)?;
     let (class, args) = match answer {
         Answer::Always(ferrule_symbolic::Always::Yes) => (class("Always")?, PyTuple::empty(py)),
         Answer::Always(ferrule_symbolic::Always::No(input)) => {
             (class("NotAlways")?, (term(input),).into_pyobject(py)?)
         }
         Answer::Values(inputs) => {
-            let inputs = inputs.into_iter().map(|(value, input)| (value, term(input)));
-            (class("Values")?, (inputs.collect::<Vec<_>>().into_py_dict(py)?,).into_pyobject(py)?)
+            let inputs: Vec<_> = inputs.into_iter().map(|(value, id)| (value, term(id))).collect();
+            (class("Values")?, (inputs.into_py_dict(py)?,).into_pyobject(py)?)
         }
         Answer::Summary(cases) => {
-            let case = class("Case")?;
-            let cases = cases.into_iter().map(|own| case.call1((own.when, own.end, own.writes)));
-            let cases = PyTuple::new(py, cases.collect::<PyResult<Vec<_>>>()?)?;
-            (class("Summary")?, (cases,).into_pyobject(py)?)
+            (class("Summary")?, (cases_to_python(&class("Case")?, cases)?,).into_pyobject(py)?)
         }
         Answer::GaveUp(why) => (class("GaveUp")?, (why.reason, why.timed_out).into_pyobject(py)?),
     };
-    class.call(args, Some(&settings))
+    class.call(args, Some(&trusting(py, trusted)?))
+}
+
+fn cases_to_python<'py>(
+    class: &Bound<'py, PyAny>,
+    cases: Vec<Case>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let to_python = |case: Case| {
+        let calls = PyTuple::new(class.py(), case.calls)?;
+        class.call1((case.when, case.end, calls, case.writes))
+    };
+    let cases = cases.into_iter().map(to_python).collect::<PyResult<Vec<_>>>()?;
+    PyTuple::new(class.py(), cases)
 }
 
 /// Gives each question its own type, so that the stubs say which answers there are.
@@ -219,6 +241,8 @@ macro_rules! answer_type {
         }
     };
 }
+
+pub(crate) use answer_type;
 
 answer_type!(AlwaysAnswer, "Always", "NotAlways", "GaveUp");
 answer_type!(ValuesAnswer, "Values", "GaveUp");

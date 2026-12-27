@@ -260,7 +260,7 @@ module TREE-VALUES
   syntax Outcome ::= "convert" "(" Value "," Type ")" [function, symbol(convert)]
                    | "toInteger" "(" Bits "," Type ")" [function]
                    | "noConversion"                  [function]
-  rule noConversion => unspecified("a conversion that " +String language +String " doesn't have")
+  rule noConversion => refused("a conversion that " +String language +String " doesn't have")
   rule convert(val(B, T), T) => val(B, T)
   rule convert(I:Int, T) => val(to(T, I), T) requires isKnown(T) andBool isNumber(T)
   rule convert(I:Int, T) => convert(val(bits(I, 64), int64), T)
@@ -398,7 +398,7 @@ module TREE-VALUES
 
   syntax Outcome ::= "apply" "(" Operator "," Value "," Value ")" [function, symbol(apply)]
                    | "noOperator" [function]
-  rule noOperator => unspecified("an operator that " +String language +String " doesn't have for these types")
+  rule noOperator => refused("an operator that " +String language +String " doesn't have for these types")
   rule apply(O, A, B) => noOperator
     requires (group(O) ==String "wrapping" andBool says(wrappingOperators) ==String "no")
       orBool (O ==K rightUnsigned andBool says(unsignedShift) ==String "no")
@@ -623,7 +623,7 @@ module TREE
   syntax KItem ::= "begin" "(" Function "," Input ")"
                  | "endOfFunction"
   rule <k> begin(Known T _ (Ps) Body, input(Arguments, M, Answers, _)) => Body ~> endOfFunction </k>
-       <locals> _ => parameters(Ps, Arguments) </locals>
+       <locals> _ => parameters(Ps, fitted(Arguments, widthsOf(Ps))) </locals>
        <memory> _ => M </memory>
        <answers> _ => Answers </answers>
        <externs> _ => externs(Known) </externs>
@@ -644,7 +644,6 @@ module TREE
                | "externs" "(" Externs ")"            [function]
   rule parameters(.Params, .List) => .Map
   rule parameters((T X, Ps), ListItem(B:Bits) Bs) => parameters(Ps, Bs)[X <- local(T, received(B, T))]
-    requires width(B) ==Int bitsOf(T)
   rule externs(.Externs) => .Map
   rule externs((extern Address T X (Ts);) Es) => externs(Es)[X <- extern Address T X (Ts);]
 
@@ -1074,10 +1073,10 @@ module TREE
   rule <k> arguments(.Exps, .Types, Done) ~> invoke(Address, T) => gives(T, V) ...</k>
        <calls> ... .List => ListItem(called(Address, Done, M)) </calls>
        <answers> ListItem(answer(V, Written, _)) => .List ... </answers>
-       <memory> M => putAll(M, Written) </memory>
+       <memory> M => after(M, Written, Done) </memory>
   syntax KItem ::= "gives" "(" Type "," Bits ")"
   rule <k> gives(void, _) => nothing ...</k>
-  rule <k> gives(T, B) => received(B, T) ...</k> requires T =/=K void andBool width(B) ==Int bitsOf(T)
+  rule <k> gives(T, B) => received(lowBits(B, bitsOf(T)), T) ...</k> requires T =/=K void
 
   // The type of each argument is that of a cast around it.
   rule <k> indirect < T > (E) (Es) => E ~> indirectly(Es, T) ...</k>

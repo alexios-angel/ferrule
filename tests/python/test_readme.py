@@ -24,4 +24,5 @@ def test_the_examples_run(
         "['0x1000', '0x1010', '0x1020', '0x1030']",
         "{'register[0, 4]': 'register[48, 4]', 'register[48, 4]': 'register[0, 4]'}",
         "ListItem(77p32)",
+        "('0x1000(a0)',) returned((uint32)(uint8)r0)",
     ]

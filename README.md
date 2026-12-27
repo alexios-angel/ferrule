@@ -142,6 +142,13 @@ if isinstance(summary, Summary):
 answer = tree.always(tree.parse("uint32 f(uint32 a) { return a != 77; }"))
 if isinstance(answer, NotAlways):
     print(answer.input.args[0])
+
+# What does it call, and with what?
+calls = tree.summarize(
+    tree.parse("extern 4096 int32 g(int32); int32 f(int32 a) { return g(a) & 255; }")
+)
+if isinstance(calls, Summary):
+    print(calls.cases[0].calls, calls.cases[0].end)
 ```
 
 This prints:
@@ -151,6 +158,7 @@ Always()
 ['0x1000', '0x1010', '0x1020', '0x1030']
 {'register[0, 4]': 'register[48, 4]', 'register[48, 4]': 'register[0, 4]'}
 ListItem(77p32)
+('0x1000(a0)',) returned((uint32)(uint8)r0)
 ```
 
 - An answer is never true or false by itself: `if answer:` raises an error, so that nobody takes
@@ -159,7 +167,6 @@ ListItem(77p32)
 - An input for which the program is undefined doesn't count, such as one that overflows in C.
 - Where two addresses may or may not be the same, both are followed. Too many such cases give
   `GaveUp`, and so does a loop whose end depends on an unknown value.
-- A block or function that calls something gives `GaveUp` for now.
 - `save_queries="folder"` keeps every question to Z3 as a file, to check it with another solver.
 
 Z3 comes with the package. `FERRULE_Z3` names another one. If your definition has rules with

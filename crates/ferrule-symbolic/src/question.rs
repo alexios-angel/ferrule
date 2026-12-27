@@ -23,21 +23,25 @@ pub struct GaveUp {
 }
 
 impl GaveUp {
-    pub(crate) fn because(reason: impl Into<String>) -> GaveUp {
+    /// Gives up for a reason that more time wouldn't change.
+    pub fn because(reason: impl Into<String>) -> GaveUp {
         GaveUp { reason: reason.into(), timed_out: false }
     }
 
-    pub(crate) fn time() -> GaveUp {
+    /// Gives up because the time has run out.
+    pub fn time() -> GaveUp {
         GaveUp { reason: "the limit on time was reached".to_owned(), timed_out: true }
     }
 }
 
 /// Whether there is an input for which some conditions hold.
 #[derive(Debug)]
-pub(crate) enum Possible {
+pub enum Possible {
+    /// Never.
     No,
     /// The number of one in [`Question::inputs`].
     Yes(usize),
+    /// Nobody knows.
     Maybe(GaveUp),
 }
 
@@ -50,19 +54,22 @@ const SOLVER_STEPS: u64 = 4_000_000;
 /// Solvers that wait for the next question. Starting one takes longer than most questions.
 static IDLE: Mutex<Vec<(PathBuf, Solver)>> = Mutex::new(Vec::new());
 
-pub(crate) struct Question<'i> {
-    pub(crate) context: Context,
-    pub(crate) inputs: Vec<Input>,
+/// What all parts of one question share.
+pub struct Question<'i> {
+    /// The values and memories.
+    pub context: Context,
+    /// The concrete inputs that were tried or found.
+    pub inputs: Vec<Input>,
     limits: Limits,
     /// Whether somebody wants it to stop.
-    pub(crate) interrupted: Interrupted<'i>,
+    pub interrupted: Interrupted<'i>,
     deadline: Option<Instant>,
     /// How many rules may still be applied.
     steps_left: u64,
     program: PathBuf,
     solver: Option<Solver>,
     /// How often the solver was asked.
-    pub(crate) asked: u64,
+    pub asked: u64,
     save_queries: Option<PathBuf>,
 }
 
@@ -75,11 +82,8 @@ impl Drop for Question<'_> {
 }
 
 impl<'i> Question<'i> {
-    pub(crate) fn new(
-        options: &Options,
-        rules: Rules,
-        interrupted: Interrupted<'i>,
-    ) -> Question<'i> {
+    /// Starts a question.
+    pub fn new(options: &Options, rules: Rules, interrupted: Interrupted<'i>) -> Question<'i> {
         let limits = options.limits;
         Question {
             context: Context::new(rules),
@@ -96,23 +100,25 @@ impl<'i> Question<'i> {
     }
 
     /// What is left of the limits.
-    pub(crate) fn limits(&self) -> Limits {
+    pub fn limits(&self) -> Limits {
         Limits { steps: self.steps_left, time: self.time_left(), memory: self.limits.memory }
     }
 
-    pub(crate) fn time_left(&self) -> Duration {
+    /// How much of the time limit is left.
+    pub fn time_left(&self) -> Duration {
         match self.deadline {
             Some(deadline) => deadline.saturating_duration_since(Instant::now()),
             None => Duration::MAX,
         }
     }
 
-    pub(crate) fn count_steps(&mut self, steps: u64) {
+    /// Counts steps against the limit.
+    pub fn count_steps(&mut self, steps: u64) {
         self.steps_left = self.steps_left.saturating_sub(steps);
     }
 
     /// Whether all conditions can hold at once. `witnesses` are inputs that are tried first.
-    pub(crate) fn possible(&mut self, conditions: &[ValueId], witnesses: &[usize]) -> Possible {
+    pub fn possible(&mut self, conditions: &[ValueId], witnesses: &[usize]) -> Possible {
         let values = &mut self.context.values;
         let mut open: Vec<ValueId> = Vec::new();
         let mut seen = HashSet::new();
@@ -192,7 +198,7 @@ impl<'i> Question<'i> {
 }
 
 /// Why a run has no end, in words.
-pub(crate) fn stopped(
+pub fn stopped(
     stop: Stop,
     definition: &ferrule_kore::Definition,
     store: &ferrule_term::Store,

@@ -8,30 +8,35 @@ use std::collections::{BTreeSet, HashMap};
 
 /// A configuration, and what has to be true of the input to get there.
 #[derive(Clone, Debug)]
-pub(crate) struct State {
-    pub(crate) term: TermId,
+pub struct State {
+    /// The configuration.
+    pub term: TermId,
     /// All of these hold, in the order in which they were decided.
-    pub(crate) path: Vec<ValueId>,
+    pub path: Vec<ValueId>,
     /// What is known about single conditions because of that.
-    pub(crate) facts: HashMap<ValueId, bool>,
+    pub facts: HashMap<ValueId, bool>,
     /// How it was decided which addresses meet. Only runs with the same cases are merged, so that
     /// the places in a memory always have one address.
-    pub(crate) cases: BTreeSet<(ValueId, bool)>,
+    pub cases: BTreeSet<(ValueId, bool)>,
+    /// What was put in the place of what because of that, the first one first.
+    pub replaced: Vec<(ValueId, ValueId)>,
     /// Inputs that get here, by their number.
-    pub(crate) witnesses: Vec<usize>,
+    pub witnesses: Vec<usize>,
     /// What was read and written in a memory that others can see.
-    pub(crate) accesses: Vec<Access>,
+    pub accesses: Vec<Access>,
     /// No rule fits any more.
-    pub(crate) finished: bool,
+    pub finished: bool,
 }
 
 impl State {
-    pub(crate) fn new(term: TermId, witnesses: Vec<usize>) -> State {
+    /// A state about which nothing is known yet.
+    pub fn new(term: TermId, witnesses: Vec<usize>) -> State {
         State {
             term,
             path: Vec::new(),
             facts: HashMap::new(),
             cases: BTreeSet::new(),
+            replaced: Vec::new(),
             witnesses,
             accesses: Vec::new(),
             finished: false,
@@ -39,7 +44,7 @@ impl State {
     }
 
     /// Notes that a condition holds or doesn't hold here, and what follows at once from that.
-    pub(crate) fn learn(&mut self, values: &mut Values, condition: ValueId, holds: bool) {
+    pub fn learn(&mut self, values: &mut Values, condition: ValueId, holds: bool) {
         let mut open = vec![(condition, holds)];
         while let Some((condition, holds)) = open.pop() {
             if values.as_number(condition).is_some() || self.facts.contains_key(&condition) {
@@ -59,7 +64,7 @@ impl State {
     }
 
     /// Adds a condition to the path.
-    pub(crate) fn assume(&mut self, values: &mut Values, condition: ValueId) {
+    pub fn assume(&mut self, values: &mut Values, condition: ValueId) {
         self.learn(values, condition, true);
         if values.as_number(condition).is_none() {
             self.path.push(condition);
