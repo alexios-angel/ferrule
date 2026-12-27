@@ -1,6 +1,7 @@
 //! Recordings as code that works on integers, and builds terms only where a stop needs them.
 
 use super::Stopover;
+use super::facts::Facts;
 use super::record::{Called, Check, Operand, Operation, Origin, Question};
 use super::young::{Word, Young, integer_word, to_integer, to_word};
 use ferrule_builtins::{Call, Outcome};
@@ -191,8 +192,9 @@ const NEW: Pc = 0;
 /// The code for all stops, and the registers that they share.
 pub(super) struct Program {
     code: Vec<Instruction>,
-    /// Where the code of each stop starts.
+    /// Where the code of each stop starts, and where the code starts that relies on its facts.
     starts: Vec<Pc>,
+    later_starts: Vec<Pc>,
     /// The register of each hole.
     holes: Vec<Vec<Register>>,
     registers: Vec<Word>,
@@ -207,16 +209,16 @@ pub(super) struct Program {
     pub(super) most_bytes: usize,
     /// The same for the young terms.
     pub(super) most_young: usize,
+    /// The code also stops after it has passed so many stops.
+    pub(super) most_passes: u32,
 }
-
-/// So many stops are passed before somebody looks at the clock.
-const PASSES: u32 = 1 << 12;
 
 impl Default for Program {
     fn default() -> Program {
         Program {
             code: vec![Instruction::New],
             starts: Vec::new(),
+            later_starts: Vec::new(),
             holes: Vec::new(),
             registers: Vec::new(),
             integers: HashMap::new(),
@@ -226,6 +228,7 @@ impl Default for Program {
             spares: Vec::new(),
             most_bytes: usize::MAX,
             most_young: usize::MAX,
+            most_passes: u32::MAX,
         }
     }
 }
@@ -251,6 +254,7 @@ impl Program {
         }
         self.holes.push(registers);
         self.starts.push(NEW);
+        self.later_starts.push(NEW);
         self.holes.len() - 1
     }
 
@@ -275,7 +279,7 @@ impl Program {
     }
 
     fn has_to_pause(&self, store: &Store, passes: u32) -> bool {
-        passes == PASSES || self.is_full(store)
+        passes >= self.most_passes || self.is_full(store)
     }
 
     /// Lets the terms in the holes of a stop grow up, and forgets all others. `integers` says which
@@ -333,7 +337,7 @@ impl Program {
                 }
                 Instruction::Go { stop: next } => {
                     stop = next as usize;
-                    pc = self.starts[stop] as usize;
+                    pc = self.later_starts[stop] as usize;
                     passes += 1;
                     None
                 }
@@ -464,11 +468,31 @@ pub(super) fn visit<'o>(
 
 /// Writing the code.
 impl Program {
-    /// Writes the code of a stop again, for all the ways that go on from there. Runs that start
-    /// there ask the same questions until one has another answer, so the ways make a tree.
-    pub(super) fn compile(&mut self, store: &Store, stop: usize, own: &Stopover) {
-        self.starts[stop] = self.end();
-        let origins = &own.origins[..];
+    /// Writes the code of a stop again, after it got another way.
+    pub(super) fn compile(&mut self, store: &Store, number: usize, stop: &Stopover) {
+        self.starts[number] = self.write(number, stop, &Facts::new());
+        self.fill_terms(store);
+        // The facts may not hold any more after the new way.
+        self.later_starts.clone_from(&self.starts);
+    }
+
+    /// Writes the code of all stops again, and also code that relies on their facts.
+    pub(super) fn compile_all(&mut self, store: &Store, stops: &[Stopover], facts: &[Facts]) {
+        self.code.truncate(1);
+        self.arguments.clear();
+        for (number, (stop, facts)) in stops.iter().zip(facts).enumerate() {
+            if !stop.paths.is_empty() {
+                self.starts[number] = self.write(number, stop, &Facts::new());
+                self.later_starts[number] = self.write(number, stop, facts);
+            }
+        }
+        self.fill_terms(store);
+    }
+
+    /// Writes the code for all the ways that go on from a stop. Runs that start there ask the same
+    /// questions until one has another answer, so the ways make a tree. Gives the start of the code.
+    fn write(&mut self, stop: usize, own: &Stopover, facts: &Facts) -> Pc {
+        let (start, origins) = (self.end(), &own.origins[..]);
         let mut open = vec![Branch {
             from: None,
             paths: own.paths.iter().collect(),
@@ -477,13 +501,16 @@ impl Program {
         }];
         while let Some(mut branch) = open.pop() {
             self.continue_at_end(branch.from);
-            while let Some(check) = branch.paths[0].checks.get(branch.asked) {
-                self.question(stop, origins, check.question, &mut branch.done);
+            while let Some(question) = branch.next_question(facts) {
+                self.question(stop, origins, question, &mut branch.done);
                 open.extend(self.divide(&mut branch));
             }
-            self.finish(stop, origins, branch.paths[0], &mut branch.done);
+            match branch.paths.first() {
+                Some(path) => self.finish(stop, origins, path, &mut branch.done),
+                None => self.code.push(Instruction::New),
+            }
         }
-        self.fill_terms(store);
+        start
     }
 
     /// Goes on with the ways that have the answer yes to the question that was just written. Gives
@@ -611,7 +638,8 @@ impl Program {
             Origin::Built(symbol, _) => {
                 Instruction::Build { symbol, arguments: self.arguments(needs), to }
             }
-            Origin::Got(_) => unreachable!("it is there since the key was found"),
+            // If nobody had to ask, it is a fact that the map has this key.
+            Origin::Got(_) => Instruction::Has { map: needs[0], key: needs[1], to, otherwise: NEW },
             Origin::Put(_) => {
                 Instruction::Put { map: needs[0], key: needs[1], value: needs[2], to }
             }
@@ -708,6 +736,18 @@ struct Branch<'p> {
     paths: Vec<&'p Path>,
     asked: usize,
     done: Done,
+}
+
+impl Branch<'_> {
+    /// The next question that the facts don't answer. All ways here ask the same one.
+    fn next_question(&mut self, facts: &Facts) -> Option<Question> {
+        loop {
+            let question = self.paths.first()?.checks.get(self.asked)?.question;
+            let Some(&answer) = facts.get(&question) else { return Some(question) };
+            self.paths.retain(|path| path.checks[self.asked].answer == answer);
+            self.asked += 1;
+        }
+    }
 }
 
 /// The registers of the values that are computed already, and how many spare ones they use.

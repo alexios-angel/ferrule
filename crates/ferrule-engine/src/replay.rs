@@ -24,6 +24,7 @@
 
 mod code;
 mod collections;
+mod facts;
 mod record;
 mod shape;
 mod young;
@@ -68,6 +69,10 @@ const MOST_CODE: usize = 1 << 20;
 const GARBAGE: (usize, usize) = if SMALL { (1 << 12, 0) } else { (1 << 20, 3) };
 /// The young terms have this many bytes before those that are still needed get into the store.
 const MOST_YOUNG: usize = if SMALL { 1 << 11 } else { 1 << 20 };
+/// The code runs for so many rounds before somebody looks at the clock.
+const PASSES: u32 = if SMALL { 7 } else { 1 << 12 };
+/// If there was nothing new for so many rounds, it's worth it to write better code.
+const QUIET: u32 = if SMALL { 3 } else { 512 };
 /// The recordings start afresh when they need more than this part of the memory of a run.
 const SHARE_OF_MEMORY: usize = 8;
 
@@ -103,6 +108,8 @@ struct Known {
     /// The parts of the first configuration.
     text: Rc<HashSet<TermId>>,
     program: Program,
+    /// Whether the code relies on facts, as far as it can.
+    is_improved: bool,
 }
 
 /// A stop, with the ways that go on from there.
@@ -174,6 +181,7 @@ impl Known {
             passed: HashSet::new(),
             text: Rc::default(),
             program: Program::default(),
+            is_improved: false,
         }
     }
 
@@ -289,6 +297,15 @@ impl Known {
     /// Puts the terms that are still needed at a stop into the store.
     fn settle(&mut self, stop: usize) {
         self.program.settle(&mut self.store, stop, &self.stops[stop].integers());
+    }
+
+    /// Writes code that doesn't ask what is certain, if there has been nothing new for a while.
+    fn improve(&mut self) {
+        if !self.is_improved {
+            self.program.compile_all(&self.store, &self.stops, &facts::find(&self.stops));
+            self.program.most_passes = PASSES;
+            self.is_improved = true;
+        }
     }
 
     /// Throws away the terms that nothing needs any more. `stop` is the last one, and what is in its
@@ -414,7 +431,10 @@ impl<'a> Replay<'a> {
                 self.known.settle(stop);
             }
             match exit {
-                Exit::Pause => machine.check_limits()?,
+                Exit::Pause => {
+                    machine.check_limits()?;
+                    self.known.improve();
+                }
                 Exit::New if self.record(machine, stop)? => {}
                 _ => break,
             }
@@ -504,6 +524,8 @@ impl<'a> Replay<'a> {
         let own = &mut self.known.stops[stop];
         own.paths.push(path);
         self.known.program.compile(&self.known.store, stop, own);
+        self.known.program.most_passes = QUIET;
+        self.known.is_improved = false;
         Ok(true)
     }
 }

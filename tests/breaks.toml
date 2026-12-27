@@ -583,3 +583,24 @@ file = "crates/ferrule-engine/src/replay/young.rs"
 old = "[inside[0] + deeper[0], inside[1] + deeper[1]]"
 new = "deeper"
 test = "test -p ferrule-engine --lib"
+
+[[break]]
+why = "one way is enough for a fact"
+file = "crates/ferrule-engine/src/replay/facts.rs"
+old = "Some(facts) => facts.retain(|question, answer| new.get(question) == Some(answer)),"
+new = "Some(_) => {}"
+test = "test -p ferrule-engine --lib"
+
+[[break]]
+why = "a fact outlives the value that it is about"
+file = "crates/ferrule-engine/src/replay/facts.rs"
+old = "names.get(operand).map(|name| *operand = *name).is_some()"
+new = "names.get(operand).is_none_or(|name| *operand == *name || { *operand = *name; true })"
+test = "test -p ferrule-engine --lib"
+
+[[break]]
+why = "the code relies on facts that a new way has ended"
+file = "crates/ferrule-engine/src/replay/code.rs"
+old = "        self.later_starts.clone_from(&self.starts);\n"
+new = ""
+test = "test -p ferrule-front --test replay"
