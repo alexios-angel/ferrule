@@ -29,8 +29,8 @@ pub(crate) const TABLE: &[Builtin] = &[
     Builtin { hook: "MINT.add", run: |call| two(call, Signed, |a, b| Ok(a + b)) },
     Builtin { hook: "MINT.sub", run: |call| two(call, Signed, |a, b| Ok(a - b)) },
     Builtin { hook: "MINT.mul", run: |call| two(call, Signed, |a, b| Ok(a * b)) },
-    Builtin { hook: "MINT.sdiv", run: signed_divide },
-    Builtin { hook: "MINT.srem", run: |call| two(call, Signed, |a, b| nonzero(b).map(|b| a % b)) },
+    Builtin { hook: "MINT.sdiv", run: |call| signed_divide(call, |a, b| a / b) },
+    Builtin { hook: "MINT.srem", run: |call| signed_divide(call, |a, b| a % b) },
     Builtin {
         hook: "MINT.udiv",
         run: |call| two(call, Unsigned, |a, b| nonzero(b).map(|b| a / b)),
@@ -99,14 +99,15 @@ fn nonzero(value: BigInt) -> Result<BigInt, Problem> {
     if value.sign() == Sign::NoSign { Err(Problem::Undefined) } else { Ok(value) }
 }
 
-/// The one quotient that doesn't fit is that of the smallest number and -1.
-fn signed_divide(call: &mut Call) -> Outcome {
+/// The quotient of the smallest number and -1 is the only one that doesn't fit. As in C, neither it
+/// nor its remainder is defined.
+fn signed_divide(call: &mut Call, run: fn(BigInt, BigInt) -> BigInt) -> Outcome {
     let (a, b) = (read(call, 0, Signed)?, nonzero(read(call, 1, Signed)?)?);
-    let value = a / b;
-    if value.bits() == u64::from(call.width) && value.sign() == Sign::Plus {
+    let smallest = -(BigInt::from(1) << (call.width - 1));
+    if a == smallest && b == BigInt::from(-1) {
         return Err(Problem::Undefined);
     }
-    Ok(call.store.wrap(call.width, &value))
+    Ok(call.store.wrap(call.width, &run(a, b)))
 }
 
 /// Shifts by less than the width. Nothing else is defined.

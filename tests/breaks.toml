@@ -49,3 +49,10 @@ file = "crates/ferrule-builtins/src/string.rs"
 old = "(from..length).find(test)"
 new = "(from..=length).find(test)"
 test = "-p ferrule-builtins"
+
+[[break]]
+why = "the smallest number divided by -1 is itself"
+file = "crates/ferrule-builtins/src/mint.rs"
+old = "if a == smallest && b == BigInt::from(-1) {"
+new = "if a > smallest && b > a && a == b {"
+test = "-p ferrule-builtins"

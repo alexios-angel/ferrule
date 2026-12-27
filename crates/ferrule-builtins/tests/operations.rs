@@ -107,6 +107,22 @@ fn a_division_by_zero_is_undefined() {
     }
 }
 
+/// The quotient of the smallest number and -1 is one too large, whatever the width.
+#[test]
+fn a_signed_quotient_that_does_not_fit_is_undefined() {
+    let store = &mut Store::new();
+    for width in [1u32, 8, 64, 256] {
+        let smallest = -(BigInt::from(1) << (width - 1));
+        let [least, next, minus_one] = [smallest.clone(), smallest + 1, BigInt::from(-1)]
+            .map(|value| store.wrap(width, &value));
+        for hook in ["MINT.sdiv", "MINT.srem"] {
+            let divided = apply_wide(store, width, hook, &[least, minus_one]);
+            assert_eq!(divided, Err(Problem::Undefined), "{hook} {width}");
+            assert!(apply_wide(store, width, hook, &[next, minus_one]).is_ok(), "{hook} {width}");
+        }
+    }
+}
+
 /// If one side of "and" is false, nobody needs to know the other one.
 #[test]
 fn one_side_can_decide() {
