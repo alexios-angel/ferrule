@@ -19,6 +19,7 @@ exceptions_14.simple 27 yes all 1
 exceptions_15.simple 45 yes all 1
 factorial.simple 313 yes all 1
 higher-order.simple 3873 yes all 16
+loop.simple 4356 yes all 1
 matrix.simple 14674 yes all 1
 sortings.simple 9072 yes all 1
 threads_01.simple 52 yes all 2

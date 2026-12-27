@@ -14,6 +14,7 @@ field-shadowing-2.kool 239 yes all 1
 field.kool 64 yes all 1
 hello-world.kool 38 yes all 1
 instanceOf.kool 403 yes all 1
+loop.kool 4373 yes all 1
 matrix.kool 12660 yes all 1
 method-sharing.kool 431 yes all 1
 new-in-field.kool 257 yes all 1
