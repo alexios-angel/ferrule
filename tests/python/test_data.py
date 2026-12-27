@@ -145,8 +145,10 @@ def test_deep_data(imp: Definition) -> None:
 
 
 def test_terms_of_another_definition(imp: Definition, builtins: Definition) -> None:
-    with pytest.raises(TypeError, match=r"^data\[1\]: this term belongs to another definition$"):
-        imp.term((PLUS, builtins.term(1), 1))
+    # An input that Ferrule reports has to fit both languages, so this works if the constructors do.
+    assert imp.term((PLUS, builtins.term(1), 1)) == imp.term((PLUS, 1, 1))
+    with pytest.raises(TypeError, match=r"^data\[1\]: this term belongs to another definition: "):
+        builtins.term(("sizeList", imp.term((PLUS, 1, 1))))
 
 
 def test_constructors(imp: Definition, builtins: Definition) -> None:

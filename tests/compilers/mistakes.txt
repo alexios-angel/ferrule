@@ -1,0 +1,55 @@
+# Mistakes that a decompiler could make in functions.c: the function, the right code, the wrong code.
+add: a + b => a + (uint16) b
+twice_plus: 2 * a + 7 => 2 * (a + 7)
+mix: (a >> 3) => ((int32) a >> 3)
+absolute: a < 0 => a < -1
+maximum: a > b => (uint32) a > (uint32) b
+clamp: if (x < low) x = low; => if (x < low) return low;
+tenth: a / 10 => (int32) ((uint32) a / 10)
+unsigned_tenth: a / 10 => (uint32) ((uint64) a * 858993459 >> 33)
+last_digit: a % 10 => (a % 10 + 10) % 10
+quotient: a / b => (int32) ((uint32) a / (uint32) b)
+remainder_of: a % b => (uint32) a % b
+eighth: a / 8 => a >> 3
+rotate: n & 31) | a => n & 15) | a
+shift_by: a >> n => (int32) ((uint32) a >> n)
+is_power_of_two: a != 0 && => 1 &&
+narrow: (uint8) (a >> 8) => (int8) (a >> 8)
+widen: (int64) a * b => (int64) (int32) ((uint32) a * b)
+sign: (a > 0) => ((int32) a > 0)
+between: c <= 122 => c < 122
+to_upper: c >= 97 => c > 97
+classify: return -5 => return 5
+load_sum: p[1] => p[2]
+swap: int32 t = *p; *p = *q; *q = t; => *p = *p ^ *q; *q = *p ^ *q; *p = *p ^ *q;
+add_to: *p += a => *p = a
+read_field: (uint16*) => (int16*)
+fill: p[3] = v => p[3] = p[0] + 1
+store_and_load: return *p => return 1
+call_once: ask(a + 1) + 1 => ask(a + 2)
+call_twice: int32 x = ask(a); int32 y = ask(b); => int32 y = ask(b); int32 x = ask(a);
+call_if: *p = a; tell(a, 7); => tell(a, 7); *p = a;
+call_last: ask(a * 3) => ask(a * 3) & 2147483647
+average: (a + b) / (a - b) => (a + b) / (b - a)
+from_int: a * b => (float32) a * b
+single: a * a - b => (float64) a * a - b
+smaller: b < a => b < a && b != 305419896
+add_saturated: s > 255 => s >= 255 && a != 200
+swap_bytes: a >> 24 => (int32) a >> 24
+swap_by_xor: p[1] ^= p[0]; p[0] ^= p[1]; => p[0] ^= p[1]; p[1] ^= p[0];
+magnitude: a >> 31 => a >> 30
+count_ones: (a >> 2 & 858993459) => (a >> 2 & 858993458)
+pack: b << 16 => (int8) b << 16
+seventh: a / 7 => (int32) ((uint64) ((int64) a * 613566757) >> 32)
+weekday: a % 7 => (a + 1) % 7
+is_leap_year: y % 400 == 0 => y % 800 == 0
+grade: n >= 90 => (int32) n >= 90
+larger: if (a > b) return a; return b; => if (a < b) return b; return a;
+same_sign: (a ^ b) >= 0 => (a ^ b) > 0
+round_up: ~(uint64) 15 => (uint64) (uint32) ~15
+move_point: p[0] = x; p[1] = p[0] + 1; => p[1] = p[0] + 1; p[0] = x;
+checksum: p[2] * 5 => p[2] * 4
+ask_if_positive: a > 0 => a >= 0
+next_power: a |= a >> 16; =>
+half_sum: (a & b) + ((a ^ b) >> 1) => (a + b) >> 1
+high_product: (uint64) a * b >> 32 => (uint64) a * b >> 32 & 2147483647

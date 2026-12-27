@@ -4,12 +4,12 @@ The part of Ferrule that is written in Rust.
 """
 
 from collections.abc import Callable
-from ferrule._answers import Always, GaveUp, NotAlways, Summary, Values
+from ferrule._answers import Always, Different, GaveUp, NotAlways, Same, Summary, Values
 from ferrule._limits import Limits
 from os import PathLike
 from typing import Any, Final, SupportsIndex, final
 
-__all__ = ["Constructor", "Definition", "Run", "Term", "run_command"]
+__all__ = ["Constructor", "Definition", "Run", "Term", "check", "compare", "run_command"]
 
 @final
 class Constructor:
@@ -223,6 +223,16 @@ class Term:
         A plain value as Python data. A machine integer is read as unsigned, and a word of the
         language is a str. An application of a constructor has no value.
         """
+
+def check(rule: Term, *, limits: Limits | None, save_queries: str | PathLike[str] | None) -> Same | Different | GaveUp:
+    """
+    Whether a rewrite rule is right. `ferrule.check_rule` remembers its answers.
+    """
+
+def compare(original: Term, proposed: Term, *, private_frame: bool, null_unmapped: bool, limits: Limits | None, save_queries: str | PathLike[str] | None) -> Same | Different | GaveUp:
+    """
+    Whether two programs mean the same. `ferrule.equivalent` remembers its answers.
+    """
 
 def run_command() -> int:
     """

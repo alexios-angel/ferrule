@@ -352,3 +352,17 @@ file = "crates/ferrule-check/src/rule.rs"
 old = "        Some(why) => Err(why),\n        None if fits"
 new = "        Some(_) => Ok(Verdict::Same),\n        None if fits"
 test = "test -p ferrule-check --test rules"
+
+[[break]]
+why = "a called function never changes the caller's frame, even with a pointer to it"
+file = "crates/ferrule-symbolic/src/memory.rs"
+old = "        if !self.is_shared {\n            self.chunks = old"
+new = "        if !self.is_shared || true {\n            self.chunks = old"
+test = "pytest tests/python/test_equivalence.py -k callee"
+
+[[break]]
+why = "nothing is said about the stack frame, and the answer relies on it all the same"
+file = "crates/ferrule-check/src/decide.rs"
+old = "if self.facts.private_frame {"
+new = "if self.facts.private_frame || true {"
+test = "pytest tests/python/test_equivalence.py -k callee"

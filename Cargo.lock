@@ -414,6 +414,7 @@ dependencies = [
 name = "ferrule-py"
 version = "0.1.0"
 dependencies = [
+ "ferrule-check",
  "ferrule-cli",
  "ferrule-engine",
  "ferrule-front",

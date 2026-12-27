@@ -15,6 +15,7 @@ test = false
 doctest = false
 
 [dependencies]
+ferrule-check.workspace = true
 ferrule-cli.workspace = true
 ferrule-engine.workspace = true
 ferrule-front.workspace = true

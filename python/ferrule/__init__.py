@@ -1,6 +1,18 @@
 """Runs programs with the rules of their language, and checks what they mean."""
 
-from ferrule._answers import Always, Case, GaveUp, NotAlways, Summary, Values
+from ferrule._answers import (
+    Always,
+    Case,
+    Different,
+    GaveUp,
+    NotAlways,
+    Place,
+    Same,
+    Summary,
+    Values,
+    Where,
+)
+from ferrule._equivalence import Fact, Match, check_rule, equivalent
 from ferrule._errors import (
     DefinitionError,
     Error,
@@ -18,16 +30,24 @@ __all__ = [
     "Constructor",
     "Definition",
     "DefinitionError",
+    "Different",
     "Error",
+    "Fact",
     "GaveUp",
     "LimitError",
     "Limits",
+    "Match",
     "NotAlways",
+    "Place",
     "Run",
+    "Same",
     "Summary",
     "Term",
     "UndefinedError",
     "UnknownError",
     "UnsupportedError",
     "Values",
+    "Where",
+    "check_rule",
+    "equivalent",
 ]

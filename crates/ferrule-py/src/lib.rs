@@ -5,6 +5,7 @@
 
 mod answers;
 mod builtin;
+mod check;
 mod convert;
 mod definition;
 mod errors;
@@ -25,6 +26,40 @@ mod _native {
     use super::question::Run;
     #[pymodule_export]
     use super::term::Term;
+
+    use super::answers::Settings;
+    use super::check::CheckAnswer;
+    use super::question::Limits;
+    use std::path::PathBuf;
+
+    /// Whether two programs mean the same. `ferrule.equivalent` remembers its answers.
+    #[pyfunction]
+    #[pyo3(signature = (original, proposed, *, private_frame, null_unmapped, limits, save_queries))]
+    fn compare<'py>(
+        py: Python<'py>,
+        original: &Term,
+        proposed: &Term,
+        private_frame: bool,
+        null_unmapped: bool,
+        limits: Option<Limits>,
+        save_queries: Option<PathBuf>,
+    ) -> PyResult<CheckAnswer<'py>> {
+        let facts = ferrule_check::Facts { private_frame, null_unmapped };
+        let settings = Settings { limits, save_queries };
+        super::check::compare(py, [original, proposed], facts, &settings).map(CheckAnswer)
+    }
+
+    /// Whether a rewrite rule is right. `ferrule.check_rule` remembers its answers.
+    #[pyfunction]
+    #[pyo3(signature = (rule, *, limits, save_queries))]
+    fn check<'py>(
+        py: Python<'py>,
+        rule: &Term,
+        limits: Option<Limits>,
+        save_queries: Option<PathBuf>,
+    ) -> PyResult<CheckAnswer<'py>> {
+        super::check::check(py, rule, &Settings { limits, save_queries }).map(CheckAnswer)
+    }
 
     /// Runs the `ferrule` command with the arguments of this process, and gives its exit code.
     #[pyfunction]

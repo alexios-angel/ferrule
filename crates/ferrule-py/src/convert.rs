@@ -171,9 +171,21 @@ impl<'py> Converter<'_, 'py> {
 
     fn handle(&self, term: &Term) -> Result<Typed, Wrong> {
         if !Arc::ptr_eq(&term.terms.language, &self.terms.language) {
-            return Err(wrong_type("this term belongs to another definition"));
+            return self.foreign(term);
         }
         let term = term.within(self.terms);
+        Ok((term, self.sort_of(term)))
+    }
+
+    /// A term of another definition, if this one has the same constructors. So the input of an
+    /// answer fits both languages.
+    fn foreign(&self, term: &Term) -> Result<Typed, Wrong> {
+        let text = term.to_kore();
+        let definition = self.terms.language.engine.definition();
+        let term = definition.parse_term(&mut self.terms.lock(), "<term>", &text);
+        let term = term.map_err(|error| {
+            wrong_type(format!("this term belongs to another definition: {}", error.message))
+        })?;
         Ok((term, self.sort_of(term)))
     }
 

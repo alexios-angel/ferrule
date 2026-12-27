@@ -226,7 +226,7 @@ impl Term {
     }
 
     /// The term as KORE, the text format of the K framework.
-    fn to_kore(&self) -> String {
+    pub(crate) fn to_kore(&self) -> String {
         self.terms.language.engine.definition().print(&self.terms.lock(), self.id).to_string()
     }
 
