@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
-from ferrule import Different, GaveUp, Limits, Same, Term, check_rule, equivalent
+from ferrule import Different, GaveUp, Limits, Match, Same, Term, check_rule, equivalent
 from small import (
     CALLS,
     WIDTHS,
@@ -15,6 +15,7 @@ from small import (
     Input,
     Program,
     is_same,
+    looping,
     pair,
     program,
     rule,
@@ -80,11 +81,13 @@ def test_a_run_gives_what_the_program_means() -> None:
             assert effect_of(term, as_term(given)) == effect, f"{one.text()} for {given}"
 
 
-def ask(original: Program, proposed: Program) -> tuple[str, bool]:
+def ask(
+    original: Program, proposed: Program, hints: Sequence[Match] = (), limits: Limits = LIMITS
+) -> tuple[str, bool]:
     """Ferrule's answer, and whether it is right. A reported input must show a difference."""
     tree = small_tree()
     terms = [tree.parse(one.text()) for one in (original, proposed)]
-    answer = equivalent(*terms, limits=LIMITS)
+    answer = equivalent(*terms, matching=hints, limits=limits)
     if isinstance(answer, Different):
         first, second = (one.effect(given_by(answer.input)) for one in (original, proposed))
         return "Different", first is not None and first != second
@@ -102,6 +105,33 @@ def test_no_pair_is_the_same_that_differs_for_some_input() -> None:
     print(count)
     # A check that never says "same" or "different" would find nothing.
     assert count["Same", True] > PAIRS / 4 and count["Different", True] > PAIRS / 4
+
+
+def guess(rng: random.Random) -> list[Match]:
+    """Hints for the two loops. Many are wrong."""
+    places = (
+        [(1, 1), (2, 2)]
+        if rng.random() < 0.7
+        else rng.choice([[(1, 2), (2, 1)], [(2, 2)], [(1, 2)], [(1, 1), (2, 2), (1, 3)]])
+    )
+    variables = {}
+    if rng.random() < 0.3:
+        variables[rng.choice("abx")] = small_tree().parse(rng.choice("abx"), "Id")
+    return [Match(*place, variables) for place in places]
+
+
+def test_no_pair_with_a_loop_is_the_same_that_differs_for_some_input() -> None:
+    rng = random.Random(int(os.environ.get("FERRULE_SEED", "0")))
+    count: Counter[tuple[str, bool]] = Counter()
+    for _ in range(PAIRS):
+        original, proposed = pair(rng, looping)
+        hints = guess(rng)
+        answer, truth = ask(original, proposed, hints, Limits(seconds=2))
+        texts = f"{original.text()}\n{proposed.text()}\n{hints}"
+        assert truth or answer == "GaveUp", f"{answer}:\n{texts}"
+        count[answer, truth] += 1
+    print(count)
+    assert count["Same", True] > PAIRS / 10 and count["Different", True] > PAIRS / 10
 
 
 def test_no_rule_is_right_that_fails_for_some_values() -> None:

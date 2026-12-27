@@ -39,8 +39,9 @@ SMALLER = [
 
 type Code = tuple[Any, ...]
 type Random = random.Random
-# Everything that a caller can see: the calls with their arguments, and the result.
-type Effect = tuple[tuple[int, ...], int] | None
+# Everything that a caller can see: the calls with their arguments, and the result, or why there is
+# none.
+type Effect = tuple[tuple[int, ...], int | str] | None
 
 ARITHMETIC = ["+", "-", "*", "/", "%", "&", "|", "^"]
 SHIFTS = ["<<", ">>"]
@@ -65,7 +66,7 @@ class Undefined(Exception):
 
 
 class Returned(Exception):
-    """Carries the result out of a statement."""
+    """Carries the result out of a statement, or why there won't be any."""
 
 
 def wrap(kind: str, value: int) -> int:
@@ -75,7 +76,7 @@ def wrap(kind: str, value: int) -> int:
     return value - (1 << width) if kind[0] == "i" and value >> (width - 1) else value
 
 
-# More than any of the programs asks for.
+# More than any of the programs without a loop asks for. The others are stopped there.
 CALLS = 16
 # What the calls give. The first call gives every number.
 ANSWERS = [
@@ -141,6 +142,7 @@ class Run:
         self.values = values
         self.answers = answers
         self.calls: list[int] = []
+        self.seen: set[tuple[Any, ...]] = set()
 
     def value(self, code: Code) -> tuple[str, int]:
         """The type and the value of an expression."""
@@ -194,7 +196,10 @@ class Run:
 
     def call(self, code: Code) -> int:
         """Calls a function that nobody knows."""
-        self.calls.append(wrap("int32", self.value(code)[1]))
+        argument = wrap("int32", self.value(code)[1])
+        if len(self.calls) == len(self.answers):
+            raise Returned("stopped")
+        self.calls.append(argument)
         return self.answers[len(self.calls) - 1]
 
     def do(self, code: Code) -> None:
@@ -207,11 +212,30 @@ class Run:
             case ("if", test, *sides):
                 index = 0 if self.value(test)[1] else 1
                 self.do(sides[index])
+            case ("while" | "do", *_):
+                self.loop(code)
             case ("return", value):
                 raise Returned(wrap("int32", self.value(value)[1]))
             case ("all", *parts):
                 for part in parts:
                     self.do(part)
+
+    def loop(self, code: Code) -> None:
+        """Runs a loop."""
+        kind, place, *rest = code
+        test, body = rest if kind == "while" else reversed(rest)
+        while self.enter(place) and (kind == "do" or self.value(test)[1]):
+            self.do(body)
+            if kind == "do" and not self.value(test)[1]:
+                break
+
+    def enter(self, place: int) -> bool:
+        """Starts a round. If everything is as it was before, the loop goes on for ever."""
+        now = place, len(self.calls), *self.values.values()
+        if now in self.seen:
+            raise Returned("endless")
+        self.seen.add(now)
+        return True
 
     def set(self, name: str, value: int) -> None:
         """Gives a variable a value."""
@@ -249,7 +273,15 @@ def text_of(code: Code) -> str:
             return " ".join(map(text_of, parts))
         case (op, a, b):
             return f"({text_of(a)} {op} {text_of(b)})"
-    raise AssertionError(code)
+    return loop_text(code)
+
+
+def loop_text(code: Code) -> str:
+    """A loop in C."""
+    kind, place, first, second = code
+    if kind == "while":
+        return f"@ {place} while ({text_of(first)}) {{ {text_of(second)} }}"
+    return f"@ {place} do {{ {text_of(first)} }} while ({text_of(second)});"
 
 
 class Program(NamedTuple):
@@ -368,6 +400,27 @@ def program(rng: Random) -> Program:
     return Program(rng.choice(list(WIDTHS)), ("all", *body, ("return", expression(rng, 3))))
 
 
+def looping(rng: Random) -> Program:
+    """A random program with one loop or two."""
+    kind = rng.random()
+    second = loop(rng, 2, ("all",)) if kind < 0.3 else ("all",)
+    first = loop(rng, 1, second if kind < 0.15 else ("all",))
+    body = [first] if kind < 0.15 else [first, second]
+    if rng.random() < 0.3:
+        body.insert(0, statement(rng, 1))
+    return Program(rng.choice(list(WIDTHS)), ("all", *body, ("return", expression(rng, 1))))
+
+
+def loop(rng: Random, place: int, inner: Code) -> Code:
+    """A loop that counts most of the time, with another one in it."""
+    name, other = rng.sample("abx", 2)
+    step = ("set", name, (rng.choice("+-"), ("name", name), ("number", rng.randrange(1, 4))))
+    body = "all", statement(rng, 1), inner, rng.choice([step, step, step, statement(rng, 1)])
+    limit = rng.choice([("name", other), ("number", rng.randrange(8))])
+    test = rng.choice(COMPARISONS), ("name", name), limit
+    return ("while", place, test, body) if rng.random() < 0.7 else ("do", place, body, test)
+
+
 def places(code: Code, path: tuple[int, ...] = ()) -> Iterator[tuple[tuple[int, ...], Code]]:
     """Every part of a program that is code itself, and the way to it."""
     yield path, code
@@ -398,8 +451,8 @@ def rewritten(rng: Random, code: Code) -> Code:
             return rng.choice([inner, ("cast", rng.choice(list(WIDTHS)), inner)])
         case ("!" | "~" | "neg", inner):
             return rng.choice([inner, ("+", ("~", inner), ONE), ("-", ("number", 0), inner)])
-        case ("?" | "if" as kind, test, a, b):
-            return rng.choice([(kind, ("!", test), b, a), (kind, test, b, a), a])
+        case ("?" | "if" | "while" | "do", *_):
+            return rng.choice(other_ways(code))
         case ("return", _) | ("all",):
             return code
         case ("ask" | "set" as kind, _, value):
@@ -409,6 +462,20 @@ def rewritten(rng: Random, code: Code) -> Code:
         case (op, a, b):
             return rng.choice(changed(rng, op, a, b))
     raise AssertionError(code)
+
+
+def other_ways(code: Code) -> list[Code]:
+    """Other ways to write a choice or a loop. Some are right."""
+    kind, place, *rest = code
+    if kind in ("?", "if"):
+        return [(kind, ("!", place), rest[1], rest[0]), (kind, place, rest[1], rest[0]), rest[0]]
+    test, body = rest if kind == "while" else reversed(rest)
+    nothing: Code = ("all",)
+    first, later = ("while", place, test, body), ("do", place, body, test)
+    if kind == "do":
+        return [first, ("all", body, first)]
+    twice = "while", place, test, ("all", body, body)
+    return [later, ("if", test, later, nothing), ("if", test, ("all", body, first), nothing), twice]
 
 
 def changed(rng: Random, op: str, a: Code, b: Code) -> list[Code]:
@@ -438,9 +505,9 @@ def changed(rng: Random, op: str, a: Code, b: Code) -> list[Code]:
     return ways
 
 
-def pair(rng: Random) -> tuple[Program, Program]:
+def pair(rng: Random, make: Callable[[Random], Program] = program) -> tuple[Program, Program]:
     """A program and one that was made from it with a few small changes."""
-    original = program(rng)
+    original = make(rng)
     body = original.body
     for _ in range(rng.choice([1, 1, 2, 3])):
         path, code = rng.choice(list(places(body))[1:])
