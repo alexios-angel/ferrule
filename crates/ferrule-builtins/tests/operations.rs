@@ -192,22 +192,22 @@ fn bytes_are_read_in_either_order_with_or_without_a_sign() {
 fn nothing_outside_of_the_bytes_is_touched() {
     let store = &mut Store::new();
     let numbers = [0, 1, 2, 3, 4, 5].map(|value| store.small_int(value));
-    let [zero, one, two, three, four, five] = numbers;
+    let int = |value: usize| numbers[value];
     let (bytes, more) = (store.bytes(&[7, 8, 9]), store.bytes(&[1, 2]));
     for (hook, args, wanted) in [
-        ("BYTES.get", &[bytes, three][..], None),
-        ("BYTES.update", &[bytes, two, five], Some(&[7, 8, 5][..])),
-        ("BYTES.update", &[bytes, three, five], None),
-        ("BYTES.substr", &[bytes, one, three], Some(&[8, 9])),
-        ("BYTES.substr", &[bytes, one, four], None),
-        ("BYTES.substr", &[bytes, two, one], None),
-        ("BYTES.replaceAt", &[bytes, one, more], Some(&[7, 1, 2])),
-        ("BYTES.replaceAt", &[bytes, two, more], None),
-        ("BYTES.memset", &[bytes, one, two, five], Some(&[7, 5, 5])),
-        ("BYTES.memset", &[bytes, two, two, five], None),
-        ("BYTES.padLeft", &[bytes, five, zero], Some(&[0, 0, 7, 8, 9])),
-        ("BYTES.padRight", &[bytes, four, one], Some(&[7, 8, 9, 1])),
-        ("BYTES.padRight", &[bytes, two, one], Some(&[7, 8, 9])),
+        ("BYTES.get", &[bytes, int(3)][..], None),
+        ("BYTES.update", &[bytes, int(2), int(5)], Some(&[7, 8, 5][..])),
+        ("BYTES.update", &[bytes, int(3), int(5)], None),
+        ("BYTES.substr", &[bytes, int(1), int(3)], Some(&[8, 9])),
+        ("BYTES.substr", &[bytes, int(1), int(4)], None),
+        ("BYTES.substr", &[bytes, int(2), int(1)], None),
+        ("BYTES.replaceAt", &[bytes, int(1), more], Some(&[7, 1, 2])),
+        ("BYTES.replaceAt", &[bytes, int(2), more], None),
+        ("BYTES.memset", &[bytes, int(1), int(2), int(5)], Some(&[7, 5, 5])),
+        ("BYTES.memset", &[bytes, int(2), int(2), int(5)], None),
+        ("BYTES.padLeft", &[bytes, int(5), int(0)], Some(&[0, 0, 7, 8, 9])),
+        ("BYTES.padRight", &[bytes, int(4), int(1)], Some(&[7, 8, 9, 1])),
+        ("BYTES.padRight", &[bytes, int(2), int(1)], Some(&[7, 8, 9])),
     ] {
         let wanted = wanted.map(|bytes| store.bytes(bytes)).ok_or(Problem::Undefined);
         assert_eq!(apply(store, hook, args), wanted, "{hook} {args:?}");

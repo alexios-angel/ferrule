@@ -58,26 +58,23 @@ impl Store {
     pub fn get(&self, map: Collection, key: TermId) -> Option<TermId> {
         let hash = self.hash(key);
         let mut node = (map.size > 0).then_some(map.root)?;
-        for level in 0.. {
-            match self.content(node) {
-                Content::Branch { entries, branches, items } => {
-                    let bit = place(hash, level);
-                    if entries & bit != 0 {
-                        let at = 2 * before(entries, bit);
-                        return (items[at] == key).then_some(items[at + 1]);
-                    }
-                    if branches & bit == 0 {
-                        return None;
-                    }
-                    node = items[2 * entries.count_ones() as usize + before(branches, bit)];
-                }
-                Content::Bucket { items } => {
-                    return pairs(items).find(|entry| entry.0 == key).map(|entry| entry.1);
-                }
-                Content::Term(_) => break,
+        let mut level = 0;
+        while let Content::Branch { entries, branches, items } = self.content(node) {
+            let bit = place(hash, level);
+            if entries & bit != 0 {
+                let at = 2 * before(entries, bit);
+                return (items[at] == key).then_some(items[at + 1]);
             }
+            if branches & bit == 0 {
+                return None;
+            }
+            node = items[2 * entries.count_ones() as usize + before(branches, bit)];
+            level += 1;
         }
-        unreachable!("a tree consists of branches and buckets")
+        let Content::Bucket { items } = self.content(node) else {
+            unreachable!("a tree consists of branches and buckets")
+        };
+        pairs(items).find(|entry| entry.0 == key).map(|entry| entry.1)
     }
 
     /// Whether there is an unknown anywhere inside a key of a map, or an item of a set.
