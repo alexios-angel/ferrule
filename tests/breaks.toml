@@ -1,0 +1,37 @@
+# Mistakes that a test has to notice. break.py makes them one at a time in a copy of the code.
+# `old` has to be there exactly once, and `test` is what comes after `cargo test`.
+
+[[break]]
+why = "a cleanup also throws away terms that the caller still uses"
+file = "crates/ferrule-engine/src/machine.rs"
+old = "self.store.collect(self.kept, &mut self.stack);"
+new = "self.store.collect(0, &mut self.stack);"
+test = "-p ferrule-engine --test small"
+
+[[break]]
+why = "a cleanup gives older terms new numbers"
+file = "crates/ferrule-term/src/store.rs"
+old = "let newer = number(kept).max(self.first);"
+new = "let newer = number(kept / 2).max(self.first);"
+test = "-p ferrule-term --test store"
+
+[[break]]
+why = "a second entry with the same key replaces the first one"
+file = "crates/ferrule-engine/src/expression.rs"
+old = "is_none_or(|key| !put_back.insert(key))"
+new = "is_none_or(|key| { put_back.insert(key); false })"
+test = "-p ferrule-engine --test naive"
+
+[[break]]
+why = "removing an item from a set forgets that an unknown one may be the same"
+file = "crates/ferrule-engine/src/machine.rs"
+old = "            self.certainly_new(rest, key)?;\n"
+new = "            let _ = rest;\n"
+test = "-p ferrule-engine --test naive"
+
+[[break]]
+why = "the size of a set with unknown items is taken as certain"
+file = "crates/ferrule-engine/src/machine.rs"
+old = "            && (1..=collection.size).contains(&size)\n"
+new = "            && false && (1..=collection.size).contains(&size)\n"
+test = "-p ferrule-engine --test naive"
