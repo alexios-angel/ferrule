@@ -1,0 +1,215 @@
+//! Small functions, written by hand. They show what the engine does, where it stops and
+//! what it refuses.
+
+use ferrule_engine::{Engine, Limits, Stop};
+use ferrule_kore::Definition;
+use ferrule_term::{Store, TermId};
+use std::sync::Arc;
+use std::time::Duration;
+
+const SIGNATURE: &str = r#"
+  sort SortKItem{} []
+  hooked-sort SortInt{} [hook{}("INT.Int")]
+  hooked-sort SortBool{} [hook{}("BOOL.Bool")]
+  hooked-sort SortList{} [hook{}("LIST.List"), unit{}(none{}()), element{}(item{}()), concat{}(both{}())]
+  symbol inj{From, To}(From) : To [sortInjection{}()]
+  symbol sum{}(SortInt{}) : SortInt{} [function{}()]
+  symbol down{}(SortInt{}) : SortInt{} [function{}()]
+  symbol grow{}(SortList{}) : SortList{} [function{}()]
+  symbol nothing{}() : SortInt{} [function{}()]
+  hooked-symbol random{}(SortInt{}) : SortInt{} [function{}(), hook{}("INT.rand")]
+  hooked-symbol plus{}(SortInt{}, SortInt{}) : SortInt{} [function{}(), hook{}("INT.add")]
+  hooked-symbol greater{}(SortInt{}, SortInt{}) : SortBool{} [function{}(), hook{}("INT.gt")]
+  hooked-symbol none{}() : SortList{} [function{}(), hook{}("LIST.unit")]
+  hooked-symbol item{}(SortKItem{}) : SortList{} [function{}(), hook{}("LIST.element")]
+  hooked-symbol both{}(SortList{}, SortList{}) : SortList{} [function{}(), hook{}("LIST.concat")]
+  axiom{R} \top{R}() [subsort{SortInt{}, SortKItem{}}()]
+"#;
+
+const N: &str = "VarN:SortInt{}";
+const ZERO: &str = r#"\dv{SortInt{}}("0")"#;
+const LESS: &str = r#"plus{}(VarN:SortInt{}, \dv{SortInt{}}("-1"))"#;
+const POSITIVE: &str = r#"greater{}(VarN:SortInt{}, \dv{SortInt{}}("0"))"#;
+const ALWAYS: &str = r#"\dv{SortBool{}}("true")"#;
+const LISTS: (&str, &str) = ("SortList{}", "SortList{}");
+/// `NAME(PATTERN) => RIGHT requires CONDITION`, as K writes it for a function from one sort to
+/// another.
+fn equation(
+    (from, to): (&str, &str),
+    name: &str,
+    pattern: &str,
+    right: &str,
+    condition: &str,
+) -> String {
+    format!(
+        "axiom{{R}} \\implies{{R}}(\\and{{R}}(\
+           \\equals{{SortBool{{}}, R}}({condition}, \\dv{{SortBool{{}}}}(\"true\")), \
+           \\and{{R}}(\\in{{{from}, R}}(X0:{from}, {pattern}), \\top{{R}}())), \
+         \\equals{{{to}, R}}({name}{{}}(X0:{from}), \\and{{{to}}}({right}, \\top{{{to}}}()))) []\n"
+    )
+}
+
+/// The functions count down to zero. Below it, one of them isn't defined, and the other never ends.
+fn rules() -> String {
+    let int = ("SortInt{}", "SortInt{}");
+    let list = "VarL:SortList{}";
+    let twice = format!("both{{}}({list}, {list})");
+    [
+        equation(int, "sum", ZERO, ZERO, ALWAYS),
+        equation(int, "sum", N, &format!("plus{{}}({N}, sum{{}}({LESS}))"), POSITIVE),
+        equation(int, "down", N, &format!("down{{}}({LESS})"), POSITIVE),
+        equation(int, "down", ZERO, ZERO, ALWAYS),
+        equation(int, "down", r#"\dv{SortInt{}}("-1")"#, &down("-1"), ALWAYS),
+        equation(LISTS, "grow", list, &format!("grow{{}}({twice})"), ALWAYS),
+    ]
+    .concat()
+}
+
+fn definition(more: &str) -> Definition {
+    let text = format!("[]\nmodule TEST\n{more}{SIGNATURE}{}endmodule []\n", rules());
+    Definition::from_kore("small.kore", &text).unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn engine() -> Engine {
+    Engine::new(definition("")).unwrap_or_else(|refusal| panic!("{refusal}"))
+}
+
+fn down(from: &str) -> String {
+    format!("down{{}}(\\dv{{SortInt{{}}}}(\"{from}\"))")
+}
+
+fn sum(to: &str) -> String {
+    format!("sum{{}}(\\dv{{SortInt{{}}}}(\"{to}\"))")
+}
+
+/// What a question gives, as text.
+fn ask(
+    engine: &Engine,
+    question: &str,
+    limits: Limits,
+    answer: impl Fn(&Engine, &mut Store, TermId, Limits) -> Result<TermId, Stop>,
+) -> Result<String, String> {
+    let definition = engine.definition();
+    let store = &mut Store::above(Arc::clone(&definition.store));
+    let question = definition.parse_term(store, "question", question).unwrap();
+    match answer(engine, store, question, limits) {
+        Ok(term) => Ok(definition.print(store, term).to_string()),
+        Err(stop) => Err(stop.explain(definition, store).to_string()),
+    }
+}
+
+fn evaluate(question: &str, limits: Limits) -> Result<String, String> {
+    ask(&engine(), question, limits, |engine, store, term, limits| {
+        engine.evaluate(store, term, limits, &mut || false)
+    })
+}
+
+fn int(value: i64) -> Result<String, String> {
+    Ok(format!("\\dv{{SortInt{{}}}}(\"{value}\")"))
+}
+
+#[test]
+fn a_function_uses_the_first_rule_that_fits() {
+    assert_eq!(evaluate(&sum("10"), Limits::default()), int(55));
+    assert_eq!(evaluate(&down("10"), Limits::default()), int(0));
+}
+
+#[test]
+fn a_deep_recursion_needs_no_deep_stack() {
+    assert_eq!(evaluate(&sum("1000000"), Limits::default()), int(500_000_500_000));
+}
+
+#[test]
+fn a_reason_names_the_term() {
+    let stops = |question: &str| evaluate(question, Limits::default()).unwrap_err();
+    assert_eq!(stops(&sum("-2")), r#"this has no value: sum{}(\dv{SortInt{}}("-2"))"#);
+    assert_eq!(stops("nothing{}()"), "nothing isn't supported (it has no rules)");
+    let random = "random isn't supported (it is the built-in operation INT.rand)";
+    assert_eq!(stops(&format!("random{{}}({ZERO})")), random);
+    assert_eq!(stops("sum{}(VarX:SortInt{})"), "this isn't known: VarX:SortInt{}");
+}
+
+/// Nothing is wrong with a part that a definition has but a run never needs.
+#[test]
+fn an_operation_that_is_missing_only_matters_when_it_is_reached() {
+    let more = r#"
+      hooked-symbol choice{}(SortBool{}, SortInt{}, SortInt{}) : SortInt{}
+        [function{}(), hook{}("KEQUAL.ite")]
+    "#;
+    let engine = Engine::new(definition(more)).unwrap();
+    let choice = |condition: &str| {
+        let question = format!(
+            "choice{{}}(\\dv{{SortBool{{}}}}(\"{condition}\"), {ZERO}, random{{}}({ZERO}))"
+        );
+        ask(&engine, &question, Limits::default(), |engine, store, term, limits| {
+            engine.evaluate(store, term, limits, &mut || false)
+        })
+    };
+    assert_eq!(choice("true"), int(0));
+    assert!(choice("false").unwrap_err().starts_with("random isn't supported"));
+}
+
+#[test]
+fn a_limit_on_steps_is_exact() {
+    // One rule for each number, and one for 0.
+    let steps = |steps| Limits { steps, ..Limits::default() };
+    for count in [10, 5000] {
+        let question = down(&count.to_string());
+        assert_eq!(evaluate(&question, steps(count + 1)), int(0));
+        let stops = Err("the limit on steps was reached".to_owned());
+        assert_eq!(evaluate(&question, steps(count)), stops);
+    }
+}
+
+#[test]
+fn a_function_that_never_ends_reaches_the_limit_on_time() {
+    let limits = Limits { time: Duration::from_millis(20), ..Limits::default() };
+    let stops = Err("the limit on time was reached".to_owned());
+    assert_eq!(evaluate(&down("-1"), limits), stops);
+}
+
+#[test]
+fn only_what_is_still_needed_counts_as_memory() {
+    let limits = Limits { memory: 8 << 20, ..Limits::default() };
+    let stops = Err("the limit on memory was reached".to_owned());
+    let list = format!("item{{}}(inj{{SortInt{{}}, SortKItem{{}}}}({ZERO}))");
+    assert_eq!(evaluate(&format!("grow{{}}({list})"), limits), stops);
+    // This makes many more numbers than there is room for, but needs only one at a time.
+    assert_eq!(evaluate(&down("1000000"), limits), int(0));
+}
+
+#[test]
+fn the_caller_can_stop_it() {
+    let mut asked = 0;
+    let engine = engine();
+    let definition = engine.definition();
+    let store = &mut Store::above(Arc::clone(&definition.store));
+    let endless = definition.parse_term(store, "question", &down("-1")).unwrap();
+    let answer = engine.evaluate(store, endless, Limits::default(), &mut || {
+        asked += 1;
+        asked == 3
+    });
+    assert_eq!((answer, asked), (Err(Stop::Interrupted), 3));
+}
+
+/// The refusal of a definition that has another rule, on line 3.
+fn refusal(rule: &str) -> String {
+    match Engine::new(definition(rule)) {
+        Ok(_) => panic!("it was accepted: {rule}"),
+        Err(refusal) => refusal.to_string(),
+    }
+}
+
+#[test]
+fn a_rule_that_cannot_be_compiled_is_refused() {
+    let int = |pattern: &str, right: &str| {
+        equation(("SortInt{}", "SortInt{}"), "sum", pattern, right, ALWAYS)
+    };
+    let cases = [
+        (int(N, "VarM:SortInt{}"), "the variable M isn't on the left side"),
+        (int("down{}(VarN:SortInt{})", ZERO), "down is a function, on a left side"),
+    ];
+    for (rule, message) in cases {
+        assert_eq!(refusal(&rule), format!("small.kore:3: {message}"));
+    }
+}

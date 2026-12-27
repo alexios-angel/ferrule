@@ -11,11 +11,13 @@ publish = false
 
 [workspace.dependencies]
 ferrule-builtins = { path = "crates/ferrule-builtins" }
+ferrule-kore = { path = "crates/ferrule-kore" }
 ferrule-term = { path = "crates/ferrule-term" }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
 # PyO3 converts Python's integers to this version.
 num-bigint = "0.4"
 proptest = "1.12"
+stacker = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,20 @@
+[package]
+name = "ferrule-engine"
+description = "Compiles functions to decision trees and computes them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferrule-builtins.workspace = true
+ferrule-kore.workspace = true
+ferrule-term.workspace = true
+stacker.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

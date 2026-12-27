@@ -1,0 +1,139 @@
+//! The instructions that rules are compiled to.
+//!
+//! A function starts with a decision tree. It looks at each part of the arguments once and ends at a
+//! rule that fits. The rule's side condition and right side follow as instructions that work on a
+//! stack. A decision jumps, and all others go on to the next instruction.
+
+use crate::compile::Way;
+use ferrule_builtins::Builtin;
+use ferrule_term::{SortId, SymbolId, TermId};
+
+/// The number of an instruction.
+pub(crate) type Pc = u32;
+
+/// The number of a register, counted from the start of the current call.
+pub(crate) type Register = u32;
+
+/// The instructions for one definition.
+#[derive(Default)]
+pub(crate) struct Code {
+    pub(crate) instructions: Vec<Instruction>,
+    pub(crate) tables: Vec<Table>,
+    pub(crate) functions: Vec<Function>,
+    /// How each symbol is computed.
+    pub(crate) ways: Vec<Way>,
+}
+
+/// Where the instructions of a function start, and how much room they need.
+#[derive(Clone, Copy)]
+pub(crate) struct Function {
+    pub(crate) start: Pc,
+    /// The arguments are in the first registers.
+    pub(crate) registers: u32,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Instruction {
+    /// Finds the symbol of a term in a table, and puts its arguments into registers from `to` on.
+    Symbol {
+        term: Register,
+        table: u32,
+        to: Register,
+        otherwise: Pc,
+    },
+    /// The same for a single symbol, which is the common case.
+    OneSymbol {
+        term: Register,
+        symbol: SymbolId,
+        to: Register,
+        then: Pc,
+        otherwise: Pc,
+    },
+    /// Finds a value in a table.
+    Value {
+        term: Register,
+        table: u32,
+        otherwise: Pc,
+    },
+    /// Whether two terms are the same.
+    Same {
+        a: Register,
+        b: Register,
+        then: Pc,
+        otherwise: Pc,
+    },
+    /// Whether a term belongs to a sort.
+    Sort {
+        term: Register,
+        sort: SortId,
+        then: Pc,
+        otherwise: Pc,
+    },
+    /// Puts a register on the stack.
+    Copy {
+        from: Register,
+    },
+    /// Puts a constant on the stack.
+    Constant {
+        term: TermId,
+    },
+    /// Takes the arguments from the stack and builds a term.
+    Build {
+        symbol: SymbolId,
+        count: u32,
+    },
+    /// Computes a built-in operation.
+    Builtin {
+        builtin: &'static Builtin,
+        symbol: SymbolId,
+        count: u32,
+    },
+    /// Calls a function.
+    Call {
+        function: u32,
+        count: u32,
+    },
+    /// Calls a function whose result is the result of this one.
+    TailCall {
+        function: u32,
+        count: u32,
+    },
+    /// An operation that isn't there. It only matters when it is reached.
+    Unsupported {
+        symbol: SymbolId,
+    },
+    /// Takes a Boolean from the stack, and jumps if it is false.
+    JumpUnless {
+        otherwise: Pc,
+    },
+    /// Jumps if the Boolean on the stack is `value`, and leaves it there. Otherwise takes it.
+    JumpKeeping {
+        value: bool,
+        to: Pc,
+    },
+    Jump {
+        to: Pc,
+    },
+    /// A rule was chosen, and only its right side is left to build.
+    Chosen,
+    /// The result of a function is on the stack.
+    Return,
+    /// No rule fits this call.
+    Undefined {
+        symbol: SymbolId,
+        count: u32,
+    },
+    /// No rule fits this constructor, so it stays as it is.
+    Keep {
+        symbol: SymbolId,
+        count: u32,
+    },
+}
+
+/// Where to go on for each symbol, or for each value.
+pub(crate) enum Table {
+    /// The first symbol, and one place for each symbol from there on. 0 means that it isn't there.
+    Symbols(u32, Vec<Pc>),
+    /// Sorted by the number of the value.
+    Values(Vec<(TermId, Pc)>),
+}

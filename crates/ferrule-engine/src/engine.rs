@@ -1,0 +1,155 @@
+//! What the other crates see: a compiled definition and what can be asked of it.
+
+use crate::code::{Code, Instruction};
+use crate::compile::{Compiler, Refusal, name};
+use crate::expression::{Expression, Finished};
+use crate::machine::Machine;
+use ferrule_kore::{Definition, SortKind};
+use ferrule_term::{SortId, Store, SymbolId, TermId};
+use std::collections::HashMap;
+use std::fmt::{self, Display, Formatter};
+use std::time::Duration;
+
+/// A definition whose rules are compiled. It never changes, so threads can share it.
+pub struct Engine {
+    definition: Definition,
+    code: Code,
+    names: Vec<String>,
+    /// For each symbol, the sort of its result, and the width if that is a machine integer.
+    results: Vec<(SortId, u32)>,
+}
+
+/// What a question may use. If it needs more, it stops.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Limits {
+    /// How many rules may be applied.
+    pub steps: u64,
+    /// How much time may pass.
+    pub time: Duration,
+    /// How many bytes its terms may take.
+    pub memory: usize,
+}
+
+impl Default for Limits {
+    /// Any number of steps, any time, and 1 GiB.
+    fn default() -> Limits {
+        Limits { steps: u64::MAX, time: Duration::MAX, memory: 1 << 30 }
+    }
+}
+
+/// One of the [`Limits`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Limit {
+    /// The number of rules.
+    Steps,
+    /// The time.
+    Time,
+    /// The memory.
+    Memory,
+}
+
+/// Why a question has no answer. The terms are in the store of the question.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stop {
+    /// It needs more than it may use.
+    Limit(Limit),
+    /// The caller has asked to stop.
+    Interrupted,
+    /// A function isn't defined for these arguments.
+    Undefined(TermId),
+    /// What happens next depends on this term, which isn't known.
+    Unknown(TermId),
+    /// Ferrule can't compute this symbol.
+    Unsupported(SymbolId),
+}
+
+impl Stop {
+    /// The reason in words.
+    pub fn explain<'d>(self, definition: &'d Definition, store: &'d Store) -> impl Display + 'd {
+        Explained { stop: self, definition, store }
+    }
+}
+
+struct Explained<'d> {
+    stop: Stop,
+    definition: &'d Definition,
+    store: &'d Store,
+}
+
+impl Display for Explained<'_> {
+    fn fmt(&self, out: &mut Formatter) -> fmt::Result {
+        let print = |term| self.definition.print(self.store, term);
+        match self.stop {
+            Stop::Limit(Limit::Steps) => out.write_str("the limit on steps was reached"),
+            Stop::Limit(Limit::Time) => out.write_str("the limit on time was reached"),
+            Stop::Limit(Limit::Memory) => out.write_str("the limit on memory was reached"),
+            Stop::Interrupted => out.write_str("it was interrupted"),
+            Stop::Undefined(term) => write!(out, "this has no value: {}", print(term)),
+            Stop::Unknown(term) => write!(out, "this isn't known: {}", print(term)),
+            Stop::Unsupported(symbol) => {
+                write!(out, "{} isn't supported", name(self.definition, symbol))?;
+                match &self.definition.symbol(symbol).hook {
+                    Some(hook) => write!(out, " (it is the built-in operation {hook})"),
+                    None => out.write_str(" (it has no rules)"),
+                }
+            }
+        }
+    }
+}
+
+/// Answers whether the caller wants to stop. It is asked often, but not for every step.
+pub type Interrupted<'a> = &'a mut dyn FnMut() -> bool;
+
+impl Engine {
+    /// Compiles the rules of a definition.
+    pub fn new(definition: Definition) -> Result<Engine, Refusal> {
+        let code = Compiler::compile(&definition)?;
+        let symbols = 0..u32::try_from(definition.symbols.len()).expect("they have numbers");
+        let names = symbols.map(|symbol| name(&definition, SymbolId(symbol))).collect();
+        let result = |symbol: &ferrule_kore::Symbol| match definition.sort(symbol.result).kind {
+            SortKind::Bits(width) => (symbol.result, width),
+            _ => (symbol.result, 0),
+        };
+        let results = definition.symbols.iter().map(result).collect();
+        Ok(Engine { definition, code, names, results })
+    }
+
+    /// The definition that this runs.
+    pub fn definition(&self) -> &Definition {
+        &self.definition
+    }
+
+    pub(crate) fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    pub(crate) fn result(&self, symbol: SymbolId) -> (SortId, u32) {
+        self.results[symbol.0 as usize]
+    }
+
+    /// Computes every function in a term.
+    pub fn evaluate(
+        &self,
+        store: &mut Store,
+        term: TermId,
+        limits: Limits,
+        interrupted: Interrupted,
+    ) -> Result<TermId, Stop> {
+        let (code, registers) = self.input(store, term);
+        Machine::new(self, &self.code, store, limits, interrupted).value(&code, registers)
+    }
+
+    /// Compiles an input, whose finished parts have to be in registers.
+    fn input(&self, store: &Store, term: TermId) -> (Vec<Instruction>, Vec<TermId>) {
+        let expression = Expression {
+            ways: &self.code.ways,
+            store,
+            found: HashMap::new(),
+            finished: Finished::Registers(Vec::new()),
+        };
+        let mut code = Vec::new();
+        let registers = expression.compile(term, &mut code);
+        code.push(Instruction::Return);
+        (code, registers.expect("an input has no variables that could be missing"))
+    }
+}
