@@ -91,3 +91,10 @@ file = "crates/ferrule-engine/src/machine.rs"
 old = "Err(part) if matches!(self.store.view(part), View::Unknown { .. }) => {"
 new = "Err(part) if part == configuration && matches!(self.store.view(part), View::Unknown { .. }) => {"
 test = "-p ferrule-engine --test small"
+
+[[break]]
+why = "any symbol can be what puts a collection together"
+file = "crates/ferrule-kore/src/load.rs"
+old = "declared.hook != wanted || declared.args.len() != count || declared.result != sort"
+new = "declared.hook != wanted && declared.args.len() != count && declared.result != sort"
+test = "-p ferrule-kore --test definitions"

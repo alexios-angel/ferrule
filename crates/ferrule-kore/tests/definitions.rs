@@ -92,6 +92,12 @@ fn errors_say_where_they_are() {
             "test.kore:4:",
             "an axiom of this shape isn't supported",
         ),
+        (
+            r#"hooked-sort SortSet{} [hook{}("SET.Set"), unit{}(none{}())]
+hooked-symbol none{}(SortSet{}) : SortSet{} [hook{}("SET.unit")]"#,
+            "test.kore:3:",
+            "none isn't the 'unit' of this sort",
+        ),
         (&format!("{sort}claim{{}} \\top{{SortA{{}}}}() []"), "test.kore:4:", "a claim"),
         (
             &format!(

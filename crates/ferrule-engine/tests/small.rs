@@ -4,6 +4,7 @@
 use ferrule_engine::{Engine, Limits, Reach, Run, Stop};
 use ferrule_kore::Definition;
 use ferrule_term::{Store, TermId};
+use proptest::prelude::*;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -112,10 +113,14 @@ fn rules() -> String {
     .concat()
 }
 
-fn definition(more: &str) -> Definition {
+fn text(more: &str) -> String {
     let start = "topCellInitializer{}(start{}())";
-    let text = format!("[{start}]\nmodule TEST\n{more}{SIGNATURE}{}endmodule []\n", rules());
-    Definition::from_kore("small.kore", &text).unwrap_or_else(|error| panic!("{error}"))
+    format!("[{start}]\nmodule TEST\n{more}{SIGNATURE}{}endmodule []\n", rules())
+}
+
+fn definition(more: &str) -> Definition {
+    let definition = Definition::from_kore("small.kore", &text(more));
+    definition.unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn engine() -> Engine {
@@ -426,5 +431,130 @@ fn a_rule_that_cannot_be_compiled_is_refused() {
     ];
     for (rule, message) in cases {
         assert_eq!(refusal(&rule), format!("small.kore:3: {message}"));
+    }
+}
+
+/// A change to a text that is seen as a row of words. The places count from the start, and begin
+/// again there after the last one.
+#[derive(Clone, Debug)]
+enum Change {
+    Remove(usize, usize),
+    Copy(usize, usize, usize),
+    /// Puts the next word of the same kind after the second place in the first one.
+    Alike(usize, usize),
+    Write(usize, &'static str),
+}
+
+fn change() -> impl Strategy<Value = Change> {
+    let place = 0usize..10_000;
+    let words = [
+        "\\dv",
+        "\\and",
+        "\\in",
+        "\\bottom",
+        "\\left-assoc",
+        "inj",
+        "X0",
+        "VarN",
+        "\"\"",
+        "\"-0\"",
+        "{",
+        "}",
+        "(",
+        ")",
+        ",",
+        ":",
+        "[",
+        "]",
+        "R",
+        "SortKItem",
+        "SortMap",
+        "SortList",
+        "SortInt",
+        "entry",
+        "item",
+        "plus",
+        "sum",
+        "priority",
+        "\"99999999999999999999\"",
+        "owise",
+        "simplification",
+    ];
+    prop_oneof![
+        1 => (place.clone(), 1usize..20).prop_map(|(from, count)| Change::Remove(from, count)),
+        1 => (place.clone(), 1usize..20, place.clone())
+            .prop_map(|(from, count, to)| Change::Copy(from, count, to)),
+        20 => (place.clone(), place.clone()).prop_map(|(at, from)| Change::Alike(at, from)),
+        1 => (place, prop::sample::select(words.to_vec()))
+            .prop_map(|(at, word)| Change::Write(at, word)),
+    ]
+}
+
+/// Cuts a text into names, strings, spaces and single signs.
+fn words(text: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let is_part = |sign: char| sign.is_alphanumeric() || sign == '-';
+        let end = match first {
+            '"' => rest[1..].find('"').map_or(rest.len(), |end| end + 2),
+            '\\' => 1 + rest[1..].find(|sign| !is_part(sign)).unwrap_or(rest.len() - 1),
+            _ if is_part(first) => rest.find(|sign| !is_part(sign)).unwrap_or(rest.len()),
+            _ => first.len_utf8(),
+        };
+        words.push(&rest[..end]);
+        rest = &rest[end..];
+    }
+    words
+}
+
+/// Puts the next word after `from` in the place of the next name after `at`. Variables, sorts and
+/// symbols each begin with their own letters, so it is one of the same kind.
+fn put_alike(words: &mut [&str], at: usize, from: usize) {
+    let named = |word: &str| word.starts_with(char::is_alphanumeric);
+    let Some(at) = (at..words.len()).find(|&at| named(words[at])) else { return };
+    let first = &words[at][..1];
+    let mut later = words.iter().cycle().skip(from);
+    words[at] = later.find(|word| word.starts_with(first)).expect("the word itself is alike");
+}
+
+fn apply(change: &Change, words: &mut Vec<&str>) {
+    let length = words.len();
+    if length < 100 {
+        return;
+    }
+    let range = |from: usize, count: usize| from % length..(from % length + count).min(length);
+    match *change {
+        Change::Remove(from, count) => drop(words.drain(range(from, count))),
+        Change::Copy(from, count, to) => {
+            let copy = words[range(from, count)].to_vec();
+            drop(words.splice(to % length..to % length, copy));
+        }
+        Change::Alike(at, from) => put_alike(words, at % length, from % length),
+        Change::Write(at, word) => words[at % length] = word,
+    }
+}
+
+proptest! {
+    /// Whatever is wrong with a definition, that is an error and never a crash.
+    #[test]
+    fn no_mistake_in_a_definition_crashes(changes in prop::collection::vec(change(), 1..4)) {
+        let text = text("");
+        let mut words = words(&text);
+        changes.iter().for_each(|change| apply(change, &mut words));
+        let Ok(definition) = Definition::from_kore("changed.kore", &words.concat()) else {
+            return Ok(());
+        };
+        let Ok(engine) = Engine::new(definition) else { return Ok(()) };
+        let limits = Limits { steps: 1000, time: Duration::from_secs(5), memory: 16 << 20 };
+        let definition = engine.definition();
+        for question in [sum("3"), down("2"), state(3), "coin{}()".to_owned()] {
+            let store = &mut Store::above(Arc::clone(&definition.store));
+            if let Ok(term) = definition.parse_term(store, "question", &question) {
+                let run = engine.run(store, term, 10, limits, &mut || false);
+                drop(run.map_err(|stop| stop.explain(definition, store).to_string()));
+                drop(engine.search(store, term, Reach { depth: 3, endings: 9 }, limits, &mut || false));
+            }
+        }
     }
 }

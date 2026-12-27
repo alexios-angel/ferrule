@@ -259,9 +259,9 @@ impl<'f, 'a> Loader<'f, 'a> {
                 "INT.Int" => (SortKind::Int, Some(&mut values.int)),
                 "STRING.String" => (SortKind::String, Some(&mut values.string)),
                 "BYTES.Bytes" => (SortKind::Bytes, Some(&mut values.bytes)),
-                "LIST.List" => (SortKind::List(self.collection_symbols(sentence)?), None),
-                "SET.Set" => (SortKind::Set(self.collection_symbols(sentence)?), None),
-                "MAP.Map" => (SortKind::Map(self.collection_symbols(sentence)?), None),
+                "LIST.List" => (SortKind::List(self.collection_symbols(sentence, sort, 1)?), None),
+                "SET.Set" => (SortKind::Set(self.collection_symbols(sentence, sort, 1)?), None),
+                "MAP.Map" => (SortKind::Map(self.collection_symbols(sentence, sort, 2)?), None),
                 // Values that aren't known here, such as floats, stay words. Their operations are
                 // refused when they are used.
                 _ if attributes.has("hasDomainValues") => (SortKind::Words, None),
@@ -278,18 +278,35 @@ impl<'f, 'a> Loader<'f, 'a> {
         Ok(())
     }
 
-    fn collection_symbols(&self, sentence: &'f Sentence<'a>) -> Result<CollectionSymbols, Error> {
-        let find = |name| match self.attributes(&sentence.attributes).application(name) {
-            Some(Pattern::Application { symbol, sorts, .. }) => self
-                .definition
-                .resolve_symbol(symbol, sorts)
-                .map_err(|message| self.error(sentence.offset, message)),
-            _ => Err(self.error(sentence.offset, format!("the attribute '{name}' is missing"))),
+    /// The three operations that build a collection. `parts` is how many terms an element has.
+    fn collection_symbols(
+        &self,
+        sentence: &'f Sentence<'a>,
+        sort: SortId,
+        parts: usize,
+    ) -> Result<CollectionSymbols, Error> {
+        let attributes = self.attributes(&sentence.attributes);
+        let hook = attributes.text("hook").and_then(|hook| hook.split('.').next());
+        let find = |name, count: usize| {
+            let Some(Pattern::Application { symbol, sorts, .. }) = attributes.application(name)
+            else {
+                let message = format!("the attribute '{name}' is missing");
+                return Err(self.error(sentence.offset, message));
+            };
+            let found = self.definition.resolve_symbol(symbol, sorts);
+            let id = found.map_err(|message| self.error(sentence.offset, message))?;
+            let declared = self.definition.symbol(id);
+            let wanted = hook.map(|hook| format!("{hook}.{name}"));
+            if declared.hook != wanted || declared.args.len() != count || declared.result != sort {
+                let message = format!("{symbol} isn't the '{name}' of this sort");
+                return Err(self.error(sentence.offset, message));
+            }
+            Ok(id)
         };
         Ok(CollectionSymbols {
-            unit: find("unit")?,
-            element: find("element")?,
-            concat: find("concat")?,
+            unit: find("unit", 0)?,
+            element: find("element", parts)?,
+            concat: find("concat", 2)?,
         })
     }
 
