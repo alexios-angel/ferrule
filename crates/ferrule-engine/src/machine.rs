@@ -6,7 +6,7 @@
 use crate::code::{Code, Function, Instruction, Pc, Register, Shape, Table};
 use crate::engine::{Engine, Limit, Limits, Stop};
 use ferrule_builtins::{Builtin, Call, Problem};
-use ferrule_term::{SortId, Store, SymbolId, TermId, View};
+use ferrule_term::{Collection, SortId, Store, SymbolId, TermId, View};
 use std::time::Instant;
 
 /// The memory is not cleaned up before a run uses this many bytes.
@@ -22,6 +22,9 @@ pub(crate) struct Machine<'a> {
     /// Where the registers of the current function start.
     base: usize,
     frames: Vec<Frame<'a>>,
+    choices: Vec<Choice>,
+    /// The entries that the choices still have to try, keys and values in turn, last one first.
+    entries: Vec<TermId>,
     /// How many rules were applied.
     pub(crate) applied: u64,
     limits: Limits,
@@ -38,6 +41,16 @@ struct Frame<'a> {
     code: &'a [Instruction],
     next: Pc,
     base: usize,
+    choices: usize,
+}
+
+/// A place where another entry of a map or a set can be tried.
+struct Choice {
+    /// Where its entries start.
+    entries: usize,
+    to: Register,
+    then: Pc,
+    otherwise: Pc,
 }
 
 impl<'a> Machine<'a> {
@@ -55,6 +68,8 @@ impl<'a> Machine<'a> {
             stack: Vec::new(),
             base: 0,
             frames: Vec::new(),
+            choices: Vec::new(),
+            entries: Vec::new(),
             applied: 0,
             limits,
             deadline: Instant::now().checked_add(limits.time),
@@ -102,7 +117,22 @@ impl<'a> Machine<'a> {
                 Instruction::Items { list, shape, to, then, otherwise } => {
                     pc = if self.items(list, shape, to)? { then } else { otherwise };
                 }
+                Instruction::Lookup { map, key, to, then, otherwise } => {
+                    pc = if self.lookup(map, key, to)? { then } else { otherwise };
+                }
+                Instruction::Size { map, size, then, otherwise } => {
+                    pc = if self.has_size(map, size)? { then } else { otherwise };
+                }
+                Instruction::Choose { map, to, then, otherwise } => {
+                    self.choose(map, Choice { entries: self.entries.len(), to, then, otherwise })?;
+                    pc = self.next_choice();
+                }
+                Instruction::Next => pc = self.next_choice(),
 
+                Instruction::Store { to } => {
+                    let term = self.pop();
+                    self.set(to, term);
+                }
                 Instruction::Copy { from } => self.stack.push(self.get(from)),
                 Instruction::Constant { term } => self.stack.push(term),
                 Instruction::Middle { list, shape } => {
@@ -114,19 +144,24 @@ impl<'a> Machine<'a> {
                     self.stack.push(term);
                 }
                 Instruction::List { sort, count, lists } => self.list(sort, count, lists)?,
+                Instruction::Insert { fresh } => self.insert(fresh)?,
+                Instruction::InsertItem => self.insert_item()?,
+                Instruction::Remove => self.remove()?,
                 Instruction::Builtin { builtin, symbol, count } => {
                     self.builtin(builtin, symbol, count)?;
                 }
 
                 Instruction::Call { function, count } => {
                     let base = self.stack.len() - count as usize;
-                    let base = std::mem::replace(&mut self.base, base);
-                    self.frames.push(Frame { code, next: pc, base });
+                    let (base, choices) =
+                        (std::mem::replace(&mut self.base, base), self.choices.len());
+                    self.frames.push(Frame { code, next: pc, base, choices });
                     (code, pc) = self.enter(function)?;
                 }
                 Instruction::TailCall { function, count } => {
                     let args = self.stack.len() - count as usize;
                     self.stack.drain(self.base..args);
+                    self.drop_choices(self.frames.last().map_or(0, |frame| frame.choices));
                     (code, pc) = self.enter(function)?;
                 }
                 Instruction::Return => match self.leave() {
@@ -170,6 +205,10 @@ impl<'a> Machine<'a> {
 
     fn get(&self, register: Register) -> TermId {
         self.stack[self.base + register as usize]
+    }
+
+    fn set(&mut self, register: Register, term: TermId) {
+        self.stack[self.base + register as usize] = term;
     }
 
     fn pop(&mut self) -> TermId {
@@ -281,6 +320,79 @@ impl Machine<'_> {
         });
         Ok(true)
     }
+
+    /// The map or the set in a register, or nothing if something else is there.
+    fn collection(&self, register: Register) -> Result<Option<Collection>, Stop> {
+        Ok(match self.known(register)? {
+            View::Set(collection) | View::Map(collection) => Some(collection),
+            _ => None,
+        })
+    }
+
+    fn has_size(&self, map: Register, size: u32) -> Result<bool, Stop> {
+        let Some(collection) = self.collection(map)? else { return Ok(false) };
+        // Two unknown items may turn out to be the same one, so a set can still get smaller. The
+        // keys of a map are known to be different.
+        let map = self.get(map);
+        if matches!(self.store.view(map), View::Set(_))
+            && (1..=collection.size).contains(&size)
+            && collection.size > 1
+            && self.store.has_unknown_keys(collection)
+        {
+            return Err(Stop::Unknown(map));
+        }
+        Ok(collection.size == size)
+    }
+
+    fn lookup(&mut self, map: Register, key: Register, to: Register) -> Result<bool, Stop> {
+        let Some(collection) = self.collection(map)? else { return Ok(false) };
+        let key = self.get(key);
+        let Some(value) = self.store.get(collection, key) else {
+            // An unknown key could be any other, so "it isn't there" would be a guess.
+            if collection.size > 0 && self.store.has_unknowns(key) {
+                return Err(Stop::Unknown(key));
+            }
+            if self.store.has_unknown_keys(collection) {
+                return Err(Stop::Unknown(self.get(map)));
+            }
+            return Ok(false);
+        };
+        self.set(to, value);
+        Ok(true)
+    }
+
+    /// Remembers every entry of a map or a set, to be tried one after the other.
+    fn choose(&mut self, map: Register, choice: Choice) -> Result<(), Stop> {
+        if let Some(collection) = self.collection(map)? {
+            let entries = self.store.entries(collection).into_iter().rev();
+            self.entries.extend(entries.flat_map(|(key, value)| [value, key]));
+        }
+        self.choices.push(choice);
+        Ok(())
+    }
+
+    /// Puts the next entry of the last choice into its registers.
+    fn next_choice(&mut self) -> Pc {
+        let choice = self.choices.last().expect("the compiler puts a choice there first");
+        let (to, then) = (choice.to, choice.then);
+        if self.entries.len() == choice.entries {
+            let otherwise = choice.otherwise;
+            self.choices.pop();
+            return otherwise;
+        }
+        let key = self.entries.pop().expect("there is an entry left");
+        let value = self.entries.pop().expect("a key has a value");
+        self.set(to, key);
+        self.set(to + 1, value);
+        then
+    }
+
+    fn drop_choices(&mut self, height: usize) {
+        if let Some(first) = self.choices.get(height) {
+            self.entries.truncate(first.entries);
+            self.choices.truncate(height);
+        }
+    }
 }
 
 fn list_items(store: &Store, list: TermId) -> &[TermId] {
@@ -334,6 +446,65 @@ impl Machine<'_> {
         self.build(symbol, count)
     }
 
+    /// Takes the map or the set from the top of the stack that the next instruction changes.
+    fn pop_collection(&mut self) -> Result<Collection, Stop> {
+        let term = self.pop();
+        match self.store.view(term) {
+            View::Map(collection) | View::Set(collection) => Ok(collection),
+            _ => Err(Stop::Unknown(term)),
+        }
+    }
+
+    fn insert(&mut self, fresh: bool) -> Result<(), Stop> {
+        let (value, key) = (self.pop(), self.pop());
+        let map = self.pop_collection()?;
+        if fresh {
+            if self.store.get(map, key).is_some() {
+                // Two maps with a common key can't be put together.
+                return Err(Stop::Undefined(key));
+            }
+            self.certainly_new(map, key)?;
+        }
+        let map = self.store.insert_entry(map, key, value);
+        self.stack.push(map);
+        Ok(())
+    }
+
+    fn insert_item(&mut self) -> Result<(), Stop> {
+        let item = self.pop();
+        let set = self.pop_collection()?;
+        if !self.store.contains(set, item) {
+            self.certainly_new(set, item)?;
+        }
+        let set = self.store.insert_item(set, item);
+        self.stack.push(set);
+        Ok(())
+    }
+
+    /// Stops if a key that isn't in a collection could be equal to one that is.
+    fn certainly_new(&self, collection: Collection, key: TermId) -> Result<(), Stop> {
+        let unknown = collection.size > 0
+            && (self.store.has_unknowns(key) || self.store.has_unknown_keys(collection));
+        if unknown { Err(Stop::Unknown(key)) } else { Ok(()) }
+    }
+
+    fn remove(&mut self) -> Result<(), Stop> {
+        let key = self.pop();
+        let term = *self.stack.last().expect("the compiler puts a collection there first");
+        let collection = self.pop_collection()?;
+        let rest = match self.store.view(term) {
+            View::Set(_) => self.store.remove_item(collection, key),
+            _ => self.store.remove_entry(collection, key),
+        };
+        if let View::Set(rest) = self.store.view(rest) {
+            // Two unknown items may turn out to be the same one, and then both of them have to go.
+            // The keys of a map are known to be different.
+            self.certainly_new(rest, key)?;
+        }
+        self.stack.push(rest);
+        Ok(())
+    }
+
     fn builtin(
         &mut self,
         builtin: &'static Builtin,
@@ -379,9 +550,10 @@ impl<'a> Machine<'a> {
     /// Ends the current function. Gives the place to go on at, or the result if there is none.
     fn leave(&mut self) -> Result<(&'a [Instruction], Pc), TermId> {
         let result = self.pop();
-        let Some(Frame { code, next, base }) = self.frames.pop() else {
+        let Some(Frame { code, next, base, choices }) = self.frames.pop() else {
             return Err(result);
         };
+        self.drop_choices(choices);
         self.stack.truncate(self.base);
         self.stack.push(result);
         self.base = base;
@@ -393,7 +565,10 @@ impl<'a> Machine<'a> {
         if self.store.bytes_used() < self.collect_at {
             return Ok(());
         }
+        let entries = self.stack.len();
+        self.stack.append(&mut self.entries);
         self.store.collect(&mut self.stack);
+        self.entries = self.stack.split_off(entries);
         // While it is cleaned up, there are two copies of what is needed. So a store may only fill
         // half of the memory, and it has to have some room left afterwards.
         let (most, used) = (self.limits.memory / 2, self.store.bytes_used());

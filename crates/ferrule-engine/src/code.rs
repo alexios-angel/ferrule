@@ -77,6 +77,36 @@ pub(crate) enum Instruction {
         then: Pc,
         otherwise: Pc,
     },
+    /// Finds a key in a map, or an item in a set, and puts its value into a register.
+    Lookup {
+        map: Register,
+        key: Register,
+        to: Register,
+        then: Pc,
+        otherwise: Pc,
+    },
+    /// Whether a map or a set has this many entries.
+    Size {
+        map: Register,
+        size: u32,
+        then: Pc,
+        otherwise: Pc,
+    },
+    /// Tries the entries of a map or a set one after another. The key and the value go into the
+    /// registers from `to` on. When none is left, goes on at `otherwise`.
+    Choose {
+        map: Register,
+        to: Register,
+        then: Pc,
+        otherwise: Pc,
+    },
+    /// The last `Choose` tries its next entry.
+    Next,
+
+    /// Takes a term from the stack into a register.
+    Store {
+        to: Register,
+    },
     /// Puts a register on the stack.
     Copy {
         from: Register,
@@ -102,6 +132,15 @@ pub(crate) enum Instruction {
         count: u32,
         lists: u64,
     },
+    /// Takes a key and a value from the stack and adds them to the map below. `fresh` says that the
+    /// key must not be there yet.
+    Insert {
+        fresh: bool,
+    },
+    /// Takes an item from the stack and adds it to the set below.
+    InsertItem,
+    /// Takes a key from the stack and removes it from the map or the set below.
+    Remove,
     /// Computes a built-in operation.
     Builtin {
         builtin: &'static Builtin,

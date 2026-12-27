@@ -6,9 +6,9 @@
 //! looked at twice, however many rules mention it.
 
 use crate::code::{Function, Instruction, Pc, Register, Table};
-use crate::compile::{Compiler, Refusal, number};
+use crate::compile::{Compiler, Refusal, number, variables};
 use crate::condition::Candidate;
-use crate::rows::{Check, Fact, Found, Row, Rules};
+use crate::rows::{Check, Entries, Fact, Found, Row, Rules, Source, register_of};
 use ferrule_kore::Rule;
 use ferrule_term::{SortId, SymbolId, TermId, View};
 use std::collections::{BTreeSet, HashMap};
@@ -22,7 +22,7 @@ pub(crate) struct Tree<'c, 'd> {
     /// The code of a right side, for each way in which its variables were found.
     right_sides: HashMap<(usize, Found), Pc>,
     /// So many of the first registers are still needed when no row fits.
-    arguments: u32,
+    kept: u32,
     /// How many registers the function needs.
     registers: u32,
 }
@@ -54,7 +54,7 @@ impl<'c, 'd> Tree<'c, 'd> {
             compiler,
             known: HashMap::new(),
             right_sides: HashMap::new(),
-            arguments,
+            kept: arguments,
             registers: arguments,
         };
         let mut rows = Vec::new();
@@ -84,7 +84,7 @@ impl<'c, 'd> Tree<'c, 'd> {
         }
         // The first free register depends only on the rows. So when a rule fails late, the others
         // go on with the code that they have for its earlier failures.
-        let next = key.0.iter().map(|row| row.registers()).max().unwrap_or(0).max(self.arguments);
+        let next = key.0.iter().map(|row| row.registers()).max().unwrap_or(0).max(self.kept);
         self.registers = self.registers.max(next);
         // Many rules make a deep tree, and the thread that asks for it may have a small stack.
         let start =
@@ -103,8 +103,22 @@ impl<'c, 'd> Tree<'c, 'd> {
             let shares = |row: &&Rc<Row>| row.open.iter().any(|open| open.is_like(check));
             rows.len() - rows.iter().filter(shares).count()
         };
-        // Whatever many rows want to know is asked once for all of them.
-        first.open.iter().min_by_key(|check| others(check)).cloned()
+        let cost = |check: &Check| match check {
+            // Trying every entry is the last resort if the key may become known on the way.
+            Check::Entries(entries)
+                if self.must_choose(first, entries) && self.rules.may_wait(first, entries) =>
+            {
+                (true, 0)
+            }
+            // Whatever many rows want to know is asked once for all of them.
+            _ => (false, others(check)),
+        };
+        first.open.iter().min_by_key(|check| cost(check)).cloned()
+    }
+
+    /// Whether the entries that a pattern still wants all have keys that aren't known.
+    fn must_choose(&self, row: &Row, entries: &Entries) -> bool {
+        !entries.entries.is_empty() && self.rules.ready(row, entries).is_none()
     }
 
     fn check(
@@ -114,14 +128,28 @@ impl<'c, 'd> Tree<'c, 'd> {
         next: Register,
         fail: Pc,
     ) -> Result<Pc, Refusal> {
-        match *check {
-            Check::Pattern(term, pattern) => self.pattern(rows, term, pattern, next, fail),
-            Check::Sort(term, sort, _) => self.sort(rows, term, sort, fail),
-            Check::Same(a, b, _) => {
+        match check {
+            &Check::Pattern(term, pattern) => self.pattern(rows, term, pattern, next, fail),
+            &Check::Sort(term, sort, _) => self.sort(rows, term, sort, fail),
+            &Check::Same(a, b, _) => {
                 let facts = [true, false].map(|same| Fact::AreSame(a, b, same));
                 let (then, otherwise) = self.branch(rows, facts, fail)?;
                 Ok(self.compiler.emit(Instruction::Same { a, b, then, otherwise }))
             }
+            Check::Entries(entries) if self.must_choose(&rows[0], entries) => {
+                self.choose(rows, entries.map, next, fail)
+            }
+            Check::Entries(entries) => match self.rules.ready(&rows[0], entries) {
+                Some(place) => {
+                    self.lookup(rows, entries.map, entries.entries[place].key, next, fail)
+                }
+                None => {
+                    let (map, size) = (entries.map, number(entries.taken.len()));
+                    let facts = [true, false].map(|has| Fact::HasSize(map, size, has));
+                    let (then, otherwise) = self.branch(rows, facts, fail)?;
+                    Ok(self.compiler.emit(Instruction::Size { map, size, then, otherwise }))
+                }
+            },
         }
     }
 
@@ -134,7 +162,7 @@ impl<'c, 'd> Tree<'c, 'd> {
         fail: Pc,
     ) -> Result<Pc, Refusal> {
         match self.rules.view(pattern) {
-            View::App { symbol, .. } => match self.rules.list_symbols(symbol) {
+            View::App { symbol, .. } => match self.rules.collection(symbol) {
                 None => self.symbols(rows, term, next, fail),
                 Some(symbols) => {
                     let shape = self.rules.list_pattern(&rows[0], pattern, symbols)?.shape();
@@ -184,7 +212,7 @@ impl<'c, 'd> Tree<'c, 'd> {
         fail: Pc,
     ) -> Result<Pc, Refusal> {
         let mut wanted: BTreeSet<SymbolId> = self.wanted(rows, term, |pattern| match pattern {
-            (View::App { symbol, .. }, _) if self.rules.list_symbols(symbol).is_none() => {
+            (View::App { symbol, .. }, _) if self.rules.collection(symbol).is_none() => {
                 Some(symbol)
             }
             _ => None,
@@ -239,6 +267,82 @@ impl<'c, 'd> Tree<'c, 'd> {
             _ => None,
         });
         patterns.filter_map(|pattern| pick((self.rules.view(pattern), pattern))).collect()
+    }
+
+    /// Looks up a key whose value is known.
+    fn lookup(
+        &mut self,
+        rows: &Rows,
+        map: Register,
+        pattern: TermId,
+        next: Register,
+        fail: Pc,
+    ) -> Result<Pc, Refusal> {
+        if let Some(key) = register_of(&rows[0], pattern) {
+            self.fill(next + 1);
+            let facts = [Fact::HasKey(map, key, next), Fact::LacksKey(map, key)];
+            let (then, otherwise) = self.branch(rows, facts, fail)?;
+            let lookup = Instruction::Lookup { map, key, to: next, then, otherwise };
+            return Ok(self.compiler.emit(lookup));
+        }
+        // The key has to be built first. Afterwards it is in a register, like any other part.
+        let variables = variables(self.rules.definition, pattern);
+        let source = |row: &Row, part| {
+            row.found.iter().find(|(known, _)| *known == part).map(|(_, source)| source.clone())
+        };
+        let first = &rows[0];
+        let mut with_key = Vec::new();
+        for row in rows {
+            // The other rows only know the key if their variables are in the same places.
+            let same = |&part: &TermId| source(row, part) == source(first, part);
+            let mut row = Rc::clone(row);
+            if variables.iter().all(same) {
+                Rc::make_mut(&mut row).found.push((pattern, Source::Register(next)));
+            }
+            with_key.push(row);
+        }
+        let decision = self.lookup(&with_key, map, pattern, next + 1, fail)?;
+        let start = self.compiler.position();
+        self.expression(first, pattern)?;
+        self.compiler.emit(Instruction::Store { to: next });
+        self.compiler.emit(Instruction::Jump { to: decision });
+        Ok(start)
+    }
+
+    /// Tries every entry of a map or a set, because the key that a pattern wants isn't known. This
+    /// is only done for rules with the same priority: all entries come before the next priority.
+    fn choose(
+        &mut self,
+        rows: &Rows,
+        map: Register,
+        next: Register,
+        fail: Pc,
+    ) -> Result<Pc, Refusal> {
+        let priority = self.rule(&rows[0]).priority;
+        let (mut tried, mut others) = (Vec::new(), Vec::new());
+        for row in rows {
+            let place = row.open.iter().position(|check| match check {
+                Check::Entries(entries) => entries.map == map && self.must_choose(row, entries),
+                _ => false,
+            });
+            let Some(place) = place.filter(|_| self.rule(row).priority == priority) else {
+                others.push(Rc::clone(row));
+                continue;
+            };
+            let mut row = Row::clone(row);
+            let Check::Entries(entries) = row.open.remove(place) else {
+                unreachable!("it was just found")
+            };
+            self.rules.take(&mut row, &entries, 0, (next, next + 1))?;
+            tried.push(Rc::new(row));
+        }
+        let otherwise = self.rows(others, fail)?;
+        let again = self.compiler.emit(Instruction::Next);
+        // Every round needs what was found before the first one.
+        let kept = std::mem::replace(&mut self.kept, next + 2);
+        let then = self.rows(tried, again)?;
+        self.kept = kept;
+        Ok(self.compiler.emit(Instruction::Choose { map, to: next, then, otherwise }))
     }
 
     fn rule(&self, row: &Row) -> &'d Rule {

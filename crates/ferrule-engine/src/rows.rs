@@ -5,9 +5,9 @@
 //! row learns from it.
 
 use crate::code::{Register, Shape};
-use crate::compile::{Part, Refusal, list_symbols, name, parts};
+use crate::compile::{Part, Refusal, collection, name, number, parts, variables};
 use crate::condition::Candidate;
-use ferrule_kore::{CollectionSymbols, Definition, Role};
+use ferrule_kore::{CollectionSymbols, Definition, Role, SortKind};
 use ferrule_term::{SortId, SymbolId, TermId, View};
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -18,6 +18,8 @@ pub(crate) enum Source {
     Register(Register),
     /// What a pattern left of a list.
     Middle(Register, Shape),
+    /// A map or a set without the keys in these registers.
+    Without(Register, Vec<Register>),
 }
 
 /// The parts of a left side that were found, variables above all.
@@ -41,6 +43,25 @@ pub(crate) enum Check {
     Sort(Register, SortId, bool),
     /// Two registers hold the same term, or two different ones.
     Same(Register, Register, bool),
+    Entries(Entries),
+}
+
+/// A map or a set has these entries, besides those that were `taken` already.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Entries {
+    pub(crate) map: Register,
+    pub(crate) entries: Vec<Entry>,
+    /// The variable for everything else. If there is none, nothing else may be in it.
+    pub(crate) rest: Option<TermId>,
+    pub(crate) taken: Vec<Register>,
+}
+
+/// The pattern of an entry. An item of a set has no value.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Entry {
+    pub(crate) key: TermId,
+    pub(crate) value: Option<TermId>,
+    sorts: (SortId, SortId),
 }
 
 /// What a decision found out about the term in a register, which always comes first.
@@ -56,6 +77,10 @@ pub(crate) enum Fact<'t> {
     HasItems(Register, Shape, Register),
     LacksItems(Register, Shape),
     AreSame(Register, Register, bool),
+    /// The key is in one register, and the value in the next.
+    HasKey(Register, Register, Register),
+    LacksKey(Register, Register),
+    HasSize(Register, u32, bool),
 }
 
 /// What a fact does to a check.
@@ -75,7 +100,7 @@ pub(crate) struct ListPattern {
     back: Vec<TermId>,
 }
 
-const TWO_RESTS: &str = "the pattern of a list may have only one variable for the rest";
+const TWO_RESTS: &str = "the pattern of a collection may have only one variable for the rest";
 
 /// The rules of one tree.
 pub(crate) struct Rules<'d> {
@@ -96,9 +121,9 @@ impl<'d> Rules<'d> {
         self.definition.sort_of(&self.definition.store, term)
     }
 
-    /// The symbols that lists are written with, if this is one of them.
-    pub(crate) fn list_symbols(&self, symbol: SymbolId) -> Option<CollectionSymbols> {
-        list_symbols(self.definition, symbol)
+    /// The symbols of a collection, if this is one of them.
+    pub(crate) fn collection(&self, symbol: SymbolId) -> Option<CollectionSymbols> {
+        collection(self.definition, symbol)
     }
 
     /// Adds the check that a register fits a pattern, or what follows from it at once. Every term
@@ -120,14 +145,18 @@ impl<'d> Rules<'d> {
                     return self.expect(row, term, args[1], sort);
                 }
                 Role::Function => {
-                    let Some(symbols) = self.list_symbols(symbol) else {
+                    let Some(symbols) = self.collection(symbol) else {
                         let name = name(self.definition, symbol);
                         return Err(
                             self.refuse(row, &format!("{name} is a function, on a left side"))
                         );
                     };
-                    // The right side may use the list just as it was found.
+                    // The right side may use the collection just as it was found.
                     self.find(row, pattern, Source::Register(term))?;
+                    if !self.is_list(symbols) {
+                        let entries = self.entries(row, term, pattern, symbols)?;
+                        return self.expect_entries(row, entries);
+                    }
                     self.list_pattern(row, pattern, symbols)?;
                 }
                 Role::Constructor | Role::Rewritten => {}
@@ -156,9 +185,34 @@ impl<'d> Rules<'d> {
                     row.open.push(Check::Same(a, b, true));
                 }
             }
-            _ => return Err(self.refuse(row, "the rest of a list has to be a new variable")),
+            _ => return Err(self.refuse(row, "the rest of a collection has to be a new variable")),
         }
         Ok(())
+    }
+
+    fn is_list(&self, symbols: CollectionSymbols) -> bool {
+        let sort = self.definition.symbol(symbols.unit).result;
+        matches!(self.definition.sort(sort).kind, SortKind::List(_))
+    }
+
+    /// The pattern of a map or a set, taken apart.
+    fn entries(
+        &self,
+        row: &Row,
+        map: Register,
+        pattern: TermId,
+        symbols: CollectionSymbols,
+    ) -> Result<Entries, Refusal> {
+        let args = &self.definition.symbol(symbols.element).args;
+        let sorts = (args[0], args[args.len() - 1]);
+        let mut found = Entries { map, entries: Vec::new(), rest: None, taken: Vec::new() };
+        for part in parts(&self.definition.store, pattern, symbols) {
+            match part {
+                Part::Element(key, value) => found.entries.push(Entry { key, value, sorts }),
+                Part::Collection(rest) => self.add_rest(row, &mut found.rest, rest)?,
+            }
+        }
+        Ok(found)
     }
 
     /// The pattern of a list, taken apart.
@@ -171,23 +225,46 @@ impl<'d> Rules<'d> {
         let mut list = ListPattern { front: Vec::new(), rest: None, back: Vec::new() };
         for part in parts(&self.definition.store, pattern, symbols) {
             match part {
-                Part::Item(item) if list.rest.is_none() => list.front.push(item),
-                Part::Item(item) => list.back.push(item),
-                Part::List(rest) => self.add_rest(row, &mut list.rest, rest)?,
+                Part::Element(item, _) if list.rest.is_none() => list.front.push(item),
+                Part::Element(item, _) => list.back.push(item),
+                Part::Collection(rest) => self.add_rest(row, &mut list.rest, rest)?,
             }
         }
         Ok(list)
     }
 
-    /// Everything in the pattern of a list that isn't an item has to be one variable.
+    /// Everything in the pattern of a collection that isn't an element has to be one variable.
     fn add_rest(&self, row: &Row, rest: &mut Option<TermId>, part: TermId) -> Result<(), Refusal> {
         if !matches!(self.view(part), View::Unknown { .. }) {
-            return Err(self.refuse(row, "this can't be in the pattern of a list"));
+            return Err(self.refuse(row, "this can't be in the pattern of a collection"));
         }
         match rest.replace(part) {
             Some(_) => Err(self.refuse(row, TWO_RESTS)),
             None => Ok(()),
         }
+    }
+
+    /// The first entry whose key is known, because all its variables were found.
+    pub(crate) fn ready(&self, row: &Row, entries: &Entries) -> Option<usize> {
+        let found = |variable: &TermId| row.found.iter().any(|(known, _)| known == variable);
+        let is_ready = |entry: &Entry| variables(self.definition, entry.key).iter().all(found);
+        entries.entries.iter().position(is_ready)
+    }
+
+    /// Whether another check may still find a part of the keys that a pattern wants.
+    pub(crate) fn may_wait(&self, row: &Row, entries: &Entries) -> bool {
+        let variables = |term| variables(self.definition, term);
+        let missing: Vec<TermId> =
+            entries.entries.iter().flat_map(|entry| variables(entry.key)).collect();
+        let finds = |term| variables(term).iter().any(|variable| missing.contains(variable));
+        row.open.iter().any(|check| match check {
+            &Check::Pattern(_, pattern) => finds(pattern),
+            Check::Entries(other) if other != entries => {
+                let parts = other.entries.iter().flat_map(|entry| [Some(entry.key), entry.value]);
+                parts.flatten().any(finds)
+            }
+            _ => false,
+        })
     }
 
     /// What is left of a row once a fact is known, or nothing if the rule can't fit any more.
@@ -200,6 +277,7 @@ impl<'d> Rules<'d> {
             let effect = match check {
                 _ if !check.is_about(fact) => Effect::Keep,
                 &Check::Pattern(term, pattern) => self.on_pattern(&mut new, term, pattern, fact)?,
+                Check::Entries(entries) => self.on_entries(&mut new, entries, fact)?,
                 &Check::Sort(_, sort, belongs) => self.on_sort_condition(sort, belongs, fact),
                 Check::Same(_, _, same) => match fact {
                     Fact::AreSame(_, _, found) if found == *same => Effect::Done,
@@ -267,7 +345,7 @@ impl<'d> Rules<'d> {
                 }
                 Ok(effect)
             }
-            View::App { symbol, args } => match self.list_symbols(symbol) {
+            View::App { symbol, args } => match self.collection(symbol) {
                 Some(symbols) => self.on_list(row, term, (pattern, symbols), fact),
                 None => self.on_symbol(row, (term, pattern), (symbol, args), fact),
             },
@@ -351,6 +429,61 @@ impl<'d> Rules<'d> {
         let fits = sorts.any(|sort| self.definition.is_subsort(sort, known) == has);
         if fits { Effect::Keep } else { Effect::Fails }
     }
+
+    fn on_entries(&self, row: &mut Row, entries: &Entries, fact: Fact) -> Result<Effect, Refusal> {
+        let is_key = |entry: &Entry, key| register_of(row, entry.key) == Some(key);
+        let place_of = |key| entries.entries.iter().position(|entry| is_key(entry, key));
+        let wanted = number(entries.entries.len() + entries.taken.len());
+        Ok(match (fact, entries.rest) {
+            (Fact::HasKey(_, key, value), _) => match place_of(key) {
+                Some(place) => {
+                    self.take(row, entries, place, (key, value))?;
+                    Effect::Done
+                }
+                None => Effect::Keep,
+            },
+            (Fact::LacksKey(_, key), _) if place_of(key).is_some() => Effect::Fails,
+            (Fact::HasSize(_, size, true), Some(_)) if size < wanted => Effect::Fails,
+            (Fact::HasSize(_, size, true), None) if size != wanted => Effect::Fails,
+            (Fact::HasSize(_, _, true), None) if entries.entries.is_empty() => Effect::Done,
+            (Fact::HasSize(_, size, false), None) if size == wanted => Effect::Fails,
+            _ => Effect::Keep,
+        })
+    }
+
+    /// Uses up one entry of a pattern, now that the registers of its key and its value are known.
+    pub(crate) fn take(
+        &self,
+        row: &mut Row,
+        entries: &Entries,
+        place: usize,
+        (key, value): (Register, Register),
+    ) -> Result<(), Refusal> {
+        let mut left = entries.clone();
+        let entry = left.entries.remove(place);
+        // Two entries of a pattern are two entries of the map.
+        row.open.extend(left.taken.iter().map(|&other| Check::Same(other, key, false)));
+        left.taken.push(key);
+        self.expect(row, key, entry.key, entry.sorts.0)?;
+        if let Some(pattern) = entry.value {
+            self.expect(row, value, pattern, entry.sorts.1)?;
+        }
+        self.expect_entries(row, left)
+    }
+
+    /// Adds the check for what is still open of a map or a set. Without entries, all that is left
+    /// belongs to the variable for the rest.
+    fn expect_entries(&self, row: &mut Row, open: Entries) -> Result<(), Refusal> {
+        match open.rest {
+            Some(rest) if open.entries.is_empty() => {
+                self.find(row, rest, Source::Without(open.map, open.taken))
+            }
+            _ => {
+                row.open.push(Check::Entries(open));
+                Ok(())
+            }
+        }
+    }
 }
 
 impl Row {
@@ -359,12 +492,19 @@ impl Row {
         let open = self.open.iter().map(|check| match check {
             Check::Pattern(term, _) | Check::Sort(term, ..) => *term,
             Check::Same(a, b, _) => *a.max(b),
+            Check::Entries(Entries { map, taken, .. }) => last(*map, taken),
         });
         let found = self.found.iter().map(|(_, source)| match source {
             Source::Register(register) | Source::Middle(register, _) => *register,
+            Source::Without(map, taken) => last(*map, taken),
         });
         open.chain(found).map(|register| register + 1).max().unwrap_or(0)
     }
+}
+
+/// The last of some registers.
+fn last(first: Register, others: &[Register]) -> Register {
+    others.iter().copied().fold(first, Register::max)
 }
 
 impl Check {
@@ -376,6 +516,7 @@ impl Check {
                 Check::Pattern(b, _) | Check::Sort(b, ..),
             ) => a == b,
             (Check::Same(a, b, _), Check::Same(c, d, _)) => (a, b) == (c, d),
+            (Check::Entries(a), Check::Entries(b)) => a.map == b.map,
             _ => false,
         }
     }
@@ -394,6 +535,10 @@ impl Check {
                 | Fact::LacksItems(place, _),
             ) => *term == place,
             (Check::Same(a, b, _), Fact::AreSame(c, d, _)) => (*a, *b) == (c, d),
+            (
+                Check::Entries(entries),
+                Fact::HasKey(place, ..) | Fact::LacksKey(place, _) | Fact::HasSize(place, ..),
+            ) => entries.map == place,
             _ => false,
         }
     }
@@ -404,4 +549,12 @@ impl ListPattern {
         let length = |items: &[TermId]| u16::try_from(items.len()).expect("a pattern is short");
         Shape { front: length(&self.front), back: length(&self.back), exact: self.rest.is_none() }
     }
+}
+
+/// The register that holds a part of the left side, if it was found.
+pub(crate) fn register_of(row: &Row, part: TermId) -> Option<Register> {
+    row.found.iter().find_map(|(known, source)| match source {
+        Source::Register(register) if *known == part => Some(*register),
+        _ => None,
+    })
 }

@@ -3,11 +3,11 @@
 //! The instructions work on a stack, the parts of a term before the term itself. A term can be
 //! very deep, so this uses a list of what is still to be written and no recursion.
 
-use crate::code::{Instruction, Pc};
-use crate::compile::{Part, Way, list_symbols, number, parts};
+use crate::code::{Instruction, Pc, Register};
+use crate::compile::{Part, Way, collection, number, parts};
 use crate::rows::Source;
-use ferrule_kore::{CollectionSymbols, Definition};
-use ferrule_term::{Store, TermId, View};
+use ferrule_kore::{CollectionSymbols, Definition, Role, SortKind};
+use ferrule_term::{Store, SymbolId, TermId, View};
 use std::collections::{HashMap, HashSet};
 
 /// How finished parts get on the stack.
@@ -33,6 +33,16 @@ enum Work {
     Term(TermId),
     Emit(Instruction),
     Label(u32),
+}
+
+/// A map or a set that a pattern has taken entries out of.
+#[derive(Clone, Copy)]
+struct Old<'f> {
+    /// The variable for what the pattern left.
+    rest: TermId,
+    map: Register,
+    /// The keys of the entries that it took.
+    taken: &'f [Register],
 }
 
 /// The most parts that one `List` instruction can put together.
@@ -122,8 +132,12 @@ impl Expression<'_> {
         let View::App { symbol, args } = self.store.view(term) else {
             return Err(self.missing_variable(term));
         };
-        if let Some(symbols) = list_symbols(self.definition, symbol) {
-            return Ok(self.list(&parts(self.store, term, symbols), symbols));
+        if let Some(symbols) = collection(self.definition, symbol) {
+            return Ok(self.collection(term, symbols));
+        }
+        if self.definition.symbol(symbol).role == Role::Both {
+            // This is a key to be looked up. Whatever is found is compared with both sides.
+            return Ok(vec![Work::Term(args[0])]);
         }
         let count = number(args.len());
         let instruction = match self.ways[symbol.0 as usize] {
@@ -153,6 +167,76 @@ impl Expression<'_> {
         format!("the variable {name} isn't on the left side")
     }
 
+    fn collection(&self, term: TermId, symbols: CollectionSymbols) -> Vec<Work> {
+        let sort = self.definition.symbol(symbols.unit).result;
+        let parts = parts(self.store, term, symbols);
+        if let SortKind::List(_) = self.definition.sort(sort).kind {
+            return self.list(&parts, symbols);
+        }
+        let old = self.old_collection(&parts);
+        let taken = old.map_or(&[][..], |old| old.taken);
+        let mut put_back = HashSet::new();
+        let mut work = match old {
+            Some(old) => self.keep_old(&parts, old),
+            None => vec![self.builtin(symbols.unit, 0)],
+        };
+        for part in parts {
+            match part {
+                Part::Element(key, Some(value)) => {
+                    // Only one entry can take the place of an old one. A second one with the same
+                    // key is a mistake.
+                    let fresh = self.taken_key(key, taken).is_none_or(|key| !put_back.insert(key));
+                    work.extend([Work::Term(key), Work::Term(value)]);
+                    work.push(Work::Emit(Instruction::Insert { fresh }));
+                }
+                Part::Element(item, None) if self.taken_key(item, taken).is_some() => {}
+                Part::Element(item, None) => {
+                    work.extend([Work::Term(item), Work::Emit(Instruction::InsertItem)]);
+                }
+                Part::Collection(term) if old.is_some_and(|old| old.rest == term) => {}
+                Part::Collection(term) => {
+                    work.extend([Work::Term(term), self.builtin(symbols.concat, 2)]);
+                }
+            }
+        }
+        work
+    }
+
+    /// The first part that is what a pattern has left of a map or a set.
+    fn old_collection(&self, parts: &[Part]) -> Option<Old<'_>> {
+        parts.iter().find_map(|part| match part {
+            Part::Collection(rest) => match self.found.get(rest) {
+                Some(Source::Without(map, taken)) => Some(Old { rest: *rest, map: *map, taken }),
+                _ => None,
+            },
+            Part::Element(..) => None,
+        })
+    }
+
+    /// Starts from the old map or set, because changing it takes less work than building a new one.
+    /// An entry that was taken out of it and is put back needs no removal.
+    fn keep_old(&self, parts: &[Part], old: Old) -> Vec<Work> {
+        let put_back = parts.iter().filter_map(|part| match part {
+            Part::Element(key, _) => self.taken_key(*key, old.taken),
+            Part::Collection(_) => None,
+        });
+        let put_back: Vec<Register> = put_back.collect();
+        let mut work = vec![Work::Emit(Instruction::Copy { from: old.map })];
+        for &key in old.taken.iter().filter(|key| !put_back.contains(key)) {
+            work.push(Work::Emit(Instruction::Copy { from: key }));
+            work.push(Work::Emit(Instruction::Remove));
+        }
+        work
+    }
+
+    /// The register of a key, if its entry is one of those that were taken out.
+    fn taken_key(&self, key: TermId, taken: &[Register]) -> Option<Register> {
+        match self.found.get(&key) {
+            Some(Source::Register(register)) => taken.iter().find(|key| *key == register).copied(),
+            _ => None,
+        }
+    }
+
     fn list(&self, parts: &[Part], symbols: CollectionSymbols) -> Vec<Work> {
         let sort = self.definition.symbol(symbols.unit).result;
         let mut work = Vec::new();
@@ -164,8 +248,8 @@ impl Expression<'_> {
                 (count, lists) = (1, 1);
             }
             let (term, is_list) = match *part {
-                Part::Item(item) => (item, false),
-                Part::List(list) => (list, true),
+                Part::Element(item, _) => (item, false),
+                Part::Collection(list) => (list, true),
             };
             work.push(Work::Term(term));
             count += 1;
@@ -174,14 +258,28 @@ impl Expression<'_> {
         work.push(Work::Emit(Instruction::List { sort, count, lists }));
         work
     }
+
+    /// The call of a symbol that is known to be built in.
+    fn builtin(&self, symbol: SymbolId, count: u32) -> Work {
+        match self.ways[symbol.0 as usize] {
+            Way::Builtin(builtin) => Work::Emit(Instruction::Builtin { builtin, symbol, count }),
+            _ => Work::Emit(Instruction::Unsupported { symbol }),
+        }
+    }
 }
 
 /// Puts a part of the left side on the stack.
 fn load(source: &Source) -> Vec<Work> {
-    vec![Work::Emit(match *source {
-        Source::Register(from) => Instruction::Copy { from },
-        Source::Middle(list, shape) => Instruction::Middle { list, shape },
-    })]
+    match source {
+        &Source::Register(from) => vec![Work::Emit(Instruction::Copy { from })],
+        &Source::Middle(list, shape) => vec![Work::Emit(Instruction::Middle { list, shape })],
+        Source::Without(map, taken) => {
+            let removals = taken.iter().flat_map(|&key| {
+                [Work::Emit(Instruction::Copy { from: key }), Work::Emit(Instruction::Remove)]
+            });
+            [Work::Emit(Instruction::Copy { from: *map })].into_iter().chain(removals).collect()
+        }
+    }
 }
 
 fn new_label(labels: &mut Vec<Pc>) -> u32 {

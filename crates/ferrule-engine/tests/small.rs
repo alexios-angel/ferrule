@@ -12,11 +12,13 @@ const SIGNATURE: &str = r#"
   hooked-sort SortInt{} [hook{}("INT.Int")]
   hooked-sort SortBool{} [hook{}("BOOL.Bool")]
   hooked-sort SortList{} [hook{}("LIST.List"), unit{}(none{}()), element{}(item{}()), concat{}(both{}())]
+  hooked-sort SortMap{} [hook{}("MAP.Map"), unit{}(empty{}()), element{}(entry{}()), concat{}(maps{}())]
   symbol inj{From, To}(From) : To [sortInjection{}()]
   symbol sum{}(SortInt{}) : SortInt{} [function{}()]
   symbol down{}(SortInt{}) : SortInt{} [function{}()]
   symbol grow{}(SortList{}) : SortList{} [function{}()]
   symbol swap{}(SortList{}) : SortList{} [function{}()]
+  symbol total{}(SortMap{}) : SortInt{} [function{}()]
   symbol nothing{}() : SortInt{} [function{}()]
   hooked-symbol random{}(SortInt{}) : SortInt{} [function{}(), hook{}("INT.rand")]
   hooked-symbol plus{}(SortInt{}, SortInt{}) : SortInt{} [function{}(), hook{}("INT.add")]
@@ -24,6 +26,9 @@ const SIGNATURE: &str = r#"
   hooked-symbol none{}() : SortList{} [function{}(), hook{}("LIST.unit")]
   hooked-symbol item{}(SortKItem{}) : SortList{} [function{}(), hook{}("LIST.element")]
   hooked-symbol both{}(SortList{}, SortList{}) : SortList{} [function{}(), hook{}("LIST.concat")]
+  hooked-symbol empty{}() : SortMap{} [function{}(), hook{}("MAP.unit")]
+  hooked-symbol entry{}(SortKItem{}, SortKItem{}) : SortMap{} [function{}(), hook{}("MAP.element")]
+  hooked-symbol maps{}(SortMap{}, SortMap{}) : SortMap{} [function{}(), hook{}("MAP.concat")]
   axiom{R} \top{R}() [subsort{SortInt{}, SortKItem{}}()]
 "#;
 
@@ -38,6 +43,10 @@ const ENDS: &str =
     r#"both{}(both{}(item{}(VarA:SortKItem{}), VarL:SortList{}), item{}(VarB:SortKItem{}))"#;
 const SWAPPED: &str =
     r#"both{}(item{}(VarB:SortKItem{}), both{}(VarL:SortList{}, item{}(VarA:SortKItem{})))"#;
+/// Any entry of a map, and what a sum over the whole map makes of it.
+const ENTRY: &str = r#"
+  maps{}(entry{}(VarK:SortKItem{}, inj{SortInt{}, SortKItem{}}(VarN:SortInt{})), VarM:SortMap{})"#;
+const SUM: &str = "plus{}(VarN:SortInt{}, total{}(VarM:SortMap{}))";
 /// `NAME(PATTERN) => RIGHT requires CONDITION`, as K writes it for a function from one sort to
 /// another.
 fn equation(
@@ -68,6 +77,8 @@ fn rules() -> String {
         equation(int, "down", r#"\dv{SortInt{}}("-1")"#, &down("-1"), ALWAYS),
         equation(LISTS, "grow", list, &format!("grow{{}}({twice})"), ALWAYS),
         equation(LISTS, "swap", ENDS, SWAPPED, ALWAYS),
+        equation(("SortMap{}", "SortInt{}"), "total", "empty{}()", ZERO, ALWAYS),
+        equation(("SortMap{}", "SortInt{}"), "total", ENTRY, SUM, ALWAYS),
     ]
     .concat()
 }
@@ -144,6 +155,16 @@ fn a_pattern_takes_a_list_apart_from_both_ends() {
     assert_eq!(swap(&[1, 2, 3, 4]), printed(&[4, 2, 3, 1]));
     assert_eq!(swap(&[1, 2]), printed(&[2, 1]));
     assert_eq!(swap(&[1]), None, "both ends would be the same item");
+}
+
+#[test]
+fn a_pattern_takes_any_entry_out_of_a_map() {
+    let entries = [(1, 10), (2, 20), (3, 30)];
+    let entry = |(key, value)| format!("entry{{}}({}, {})", item(key), item(value));
+    let map = entries.map(entry).join(", ");
+    let question = format!("total{{}}(\\left-assoc{{}}(maps{{}}({map})))");
+    assert_eq!(evaluate(&question, Limits::default()), int(60));
+    assert_eq!(evaluate("total{}(empty{}())", Limits::default()), int(0));
 }
 
 #[test]
@@ -237,11 +258,11 @@ fn a_rule_that_cannot_be_compiled_is_refused() {
         (int("down{}(VarN:SortInt{})", ZERO), "down is a function, on a left side"),
         (
             list("both{}(VarA:SortList{}, VarB:SortList{})"),
-            "the pattern of a list may have only one variable for the rest",
+            "the pattern of a collection may have only one variable for the rest",
         ),
         (
             list("both{}(VarA:SortList{}, grow{}(none{}()))"),
-            "this can't be in the pattern of a list",
+            "this can't be in the pattern of a collection",
         ),
     ];
     for (rule, message) in cases {

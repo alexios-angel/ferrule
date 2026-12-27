@@ -43,12 +43,13 @@ pub(crate) enum Way {
     Missing,
 }
 
-/// The parts that a list is written with.
+/// The parts that a collection is written with.
 #[derive(Clone, Copy)]
 pub(crate) enum Part {
-    Item(TermId),
-    /// Another list.
-    List(TermId),
+    /// An item of a list or a set, or a key and its value.
+    Element(TermId, Option<TermId>),
+    /// Another collection.
+    Collection(TermId),
 }
 
 pub(crate) struct Compiler<'d> {
@@ -167,19 +168,22 @@ fn choose_ways(definition: &Definition, equations: &BTreeMap<SymbolId, Vec<&Rule
     (0..).zip(&definition.symbols).map(way).collect()
 }
 
-/// Whether the values of a sort are lists.
-pub(crate) fn is_list(definition: &Definition, sort: SortId) -> bool {
-    matches!(definition.sort(sort).kind, SortKind::List(_))
+/// Whether the values of a sort are lists, sets or maps.
+pub(crate) fn is_collection(definition: &Definition, sort: SortId) -> bool {
+    let kind = definition.sort(sort).kind;
+    matches!(kind, SortKind::List(_) | SortKind::Set(_) | SortKind::Map(_))
 }
 
-/// The symbols that lists are written with, if this is one of them.
-pub(crate) fn list_symbols(definition: &Definition, symbol: SymbolId) -> Option<CollectionSymbols> {
+/// The symbols of the collection that a symbol belongs to, if it is one of them.
+pub(crate) fn collection(definition: &Definition, symbol: SymbolId) -> Option<CollectionSymbols> {
     let kind = definition.sort(definition.symbol(symbol).result).kind;
-    let SortKind::List(symbols) = kind else { return None };
+    let (SortKind::List(symbols) | SortKind::Set(symbols) | SortKind::Map(symbols)) = kind else {
+        return None;
+    };
     [symbols.unit, symbols.element, symbols.concat].contains(&symbol).then_some(symbols)
 }
 
-/// Everything that a list is put together from, in order.
+/// Everything that a collection is put together from, in order.
 pub(crate) fn parts(store: &Store, term: TermId, symbols: CollectionSymbols) -> Vec<Part> {
     let mut parts = Vec::new();
     let mut pending = vec![term];
@@ -190,11 +194,20 @@ pub(crate) fn parts(store: &Store, term: TermId, symbols: CollectionSymbols) -> 
             }
             View::App { symbol, .. } if symbol == symbols.unit => {}
             View::App { symbol, args } if symbol == symbols.element => {
-                parts.push(Part::Item(args[0]));
+                parts.push(Part::Element(args[0], args.get(1).copied()));
             }
-            // A part without variables is a finished list already.
-            View::List { items, .. } => parts.extend(items.iter().map(|&item| Part::Item(item))),
-            _ => parts.push(Part::List(term)),
+            // A part without variables is a finished collection already.
+            View::List { items, .. } => {
+                parts.extend(items.iter().map(|&item| Part::Element(item, None)));
+            }
+            View::Set(set) => {
+                parts.extend(store.items(set).into_iter().map(|item| Part::Element(item, None)));
+            }
+            View::Map(map) => {
+                let entries = store.entries(map).into_iter();
+                parts.extend(entries.map(|(key, value)| Part::Element(key, Some(value))));
+            }
+            _ => parts.push(Part::Collection(term)),
         }
     }
     parts
