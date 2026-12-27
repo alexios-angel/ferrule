@@ -484,23 +484,31 @@ impl Memory {
 
     /// The places that either memory has written, with those put together that overlap.
     pub fn places_with(&self, other: &Memory, values: &Values) -> Vec<(Place, bool)> {
-        let mut all: Vec<(Place, bool)> = Vec::new();
-        for chunk in self.chunks.iter().chain(&other.chunks) {
-            let mut place = chunk.place;
-            let width = values.width(place.base);
-            // A place that grows can meet others that it didn't meet before.
-            while let Some(at) = all
-                .iter()
-                .position(|(old, _)| old.base == place.base && old.common(place, width).is_some())
-            {
-                let (old, _) = all.swap_remove(at);
-                place = around(old, place, width);
-            }
-            all.push((place, chunk.big));
-        }
-        all.sort_unstable();
-        all
+        let chunks = self.chunks.iter().chain(&other.chunks);
+        put_together(chunks.map(|chunk| (chunk.place, chunk.big)), values)
     }
+}
+
+/// Places, with those made one that overlap. The flag is that of a [`Chunk`].
+pub fn put_together(
+    places: impl Iterator<Item = (Place, bool)>,
+    values: &Values,
+) -> Vec<(Place, bool)> {
+    let mut all: Vec<(Place, bool)> = Vec::new();
+    for (mut place, big) in places {
+        let width = values.width(place.base);
+        // A place that grows can meet others that it didn't meet before.
+        while let Some(at) = all
+            .iter()
+            .position(|(old, _)| old.base == place.base && old.common(place, width).is_some())
+        {
+            let (old, _) = all.swap_remove(at);
+            place = around(old, place, width);
+        }
+        all.push((place, big));
+    }
+    all.sort_unstable();
+    all
 }
 
 /// The smallest place that has both of two places that overlap.

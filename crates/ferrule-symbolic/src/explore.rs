@@ -13,7 +13,7 @@ use crate::value::{ValueId, Values};
 use ferrule_engine::{Engine, Pause};
 use ferrule_term::{Store, TermId, View};
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// More states than this at the same time are too many cases.
 const MOST_STATES: usize = 200;
@@ -57,6 +57,29 @@ impl Side<'_> {
         None
     }
 
+    /// The place that the program gets to with the next step.
+    fn enters(&self, configuration: TermId) -> Option<i64> {
+        let View::App { args: &[first, _], .. } = self.store.view(self.cell(configuration, "<k>")?)
+        else {
+            return None;
+        };
+        match self.store.view(first) {
+            View::App { symbol, args: &[place] }
+                if self.engine.names()[symbol.0 as usize] == "enter" =>
+            {
+                self.number(place)
+            }
+            _ => None,
+        }
+    }
+
+    fn number(&self, term: TermId) -> Option<i64> {
+        match self.store.view(term) {
+            View::Int(number) => i64::try_from(&*number.to_big()).ok(),
+            _ => None,
+        }
+    }
+
     /// Which state to go on with: the one that is deepest inside of something, and then the one
     /// that is first in the program. So the others wait where they can meet it.
     fn order(&self, state: &State) -> (Reverse<usize>, i64) {
@@ -66,18 +89,24 @@ impl Side<'_> {
         {
             (length, rest) = (length + 1, Some(next));
         }
-        let at = self.cell(state.term, "<at>").map(|at| self.store.view(at));
-        let at = match at {
-            Some(View::Int(at)) => i64::try_from(&*at.to_big()).unwrap_or(i64::MAX),
-            _ => 0,
-        };
-        (Reverse(length), at)
+        let at = self.cell(state.term, "<at>").and_then(|at| self.number(at));
+        (Reverse(length), at.unwrap_or(0))
     }
 }
 
 impl Question<'_> {
     /// Runs the states to every end.
     pub fn explore(&mut self, side: &mut Side, states: Vec<State>) -> Result<Vec<State>, GaveUp> {
+        self.explore_until(side, states, &BTreeSet::new())
+    }
+
+    /// Runs the states until they end or come to one of these places.
+    pub fn explore_until(
+        &mut self,
+        side: &mut Side,
+        states: Vec<State>,
+        places: &BTreeSet<i64>,
+    ) -> Result<Vec<State>, GaveUp> {
         let (mut open, mut done) = (states, Vec::new());
         while !open.is_empty() {
             if (self.interrupted)() {
@@ -88,9 +117,13 @@ impl Question<'_> {
             }
             let next = (0..open.len()).min_by_key(|&at| side.order(&open[at]));
             let state = open.swap_remove(next.expect("there is one"));
-            let depth = if open.is_empty() { u64::MAX } else { 1 };
+            let depth = if open.is_empty() && places.is_empty() { u64::MAX } else { 1 };
+            let place = side.enters(state.term).filter(|place| places.contains(place));
             match self.advance(side, state, depth)? {
                 Progress::Moved(state) if state.finished => self.add(side, &mut done, state),
+                Progress::Moved(state) if place.is_some() => {
+                    self.add(side, &mut done, State { met: place, ..state });
+                }
                 Progress::Moved(state) => self.add(side, &mut open, state),
                 // They are still at the same place, and would only become one again.
                 Progress::Split(states) => open.extend(states),

@@ -26,6 +26,8 @@ pub struct State {
     pub accesses: Vec<Access>,
     /// No rule fits any more.
     pub finished: bool,
+    /// It has stopped at a place where another program can meet it.
+    pub met: Option<i64>,
 }
 
 impl State {
@@ -40,6 +42,7 @@ impl State {
             witnesses,
             accesses: Vec::new(),
             finished: false,
+            met: None,
         }
     }
 

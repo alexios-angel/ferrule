@@ -123,6 +123,32 @@ impl Side<'_> {
         self.apply("zeros", &[map])
     }
 
+    /// A configuration with something else in a cell.
+    fn with_cell(&mut self, term: TermId, name: &str, content: TermId) -> TermId {
+        let View::App { symbol, args } = self.store.view(term) else { return term };
+        let own = &self.engine.names()[symbol.0 as usize];
+        if own == name {
+            return self.store.app(symbol, &[content]);
+        }
+        if !own.starts_with('<') {
+            return term;
+        }
+        let args = args.to_vec();
+        let args: Vec<TermId> =
+            args.into_iter().map(|arg| self.with_cell(arg, name, content)).collect();
+        self.store.app(symbol, &args)
+    }
+
+    /// The first cell of this sort.
+    fn of_sort(&self, term: TermId, sort: SortId) -> Option<TermId> {
+        let View::App { symbol, args } = self.store.view(term) else { return None };
+        if self.engine.definition().symbol(symbol).result == sort {
+            return Some(term);
+        }
+        let is_cell = self.engine.names()[symbol.0 as usize].starts_with('<');
+        args.iter().filter(|_| is_cell).find_map(|&arg| self.of_sort(arg, sort))
+    }
+
     /// The only thing in the cell `<k>`.
     pub fn only_term(&self, term: TermId) -> Option<TermId> {
         let parts = self.store.parts(self.cell(term, "<k>")?);
@@ -160,7 +186,7 @@ impl Question<'_> {
             terms.push(self.context.bits_term(&mut side.store, sort, argument));
         }
         let memories = self.unknown_memories(side, "")?;
-        let answers = self.unknown_answers(side, sort)?;
+        let answers = self.unknown_answers(side, "")?;
         let input = side.input(&terms, memories, &answers)?;
         let limits = self.limits();
         let Side { engine, store } = side;
@@ -171,16 +197,63 @@ impl Question<'_> {
         Ok(State::new(term, (0..self.inputs.len()).collect()))
     }
 
-    /// What each call gives, which isn't known either.
-    fn unknown_answers(&mut self, side: &mut Side, sort: SortId) -> Result<Vec<TermId>, GaveUp> {
+    /// What each call gives, which isn't known either. Calls with another `tag` are other calls.
+    fn unknown_answers(&mut self, side: &mut Side, tag: &str) -> Result<Vec<TermId>, GaveUp> {
+        let sort = side.argument_sort("returned", 0)?;
         let mut answers = Vec::new();
         for call in 0..MOST_CALLS {
-            let result = self.context.values.input(&format!("r{call}"), WIDEST_RESULT);
+            let result = self.context.values.input(&format!("r{tag}{call}"), WIDEST_RESULT);
             let result = self.context.bits_term(&mut side.store, sort, result);
-            let [memory, registers] = self.unknown_memories(side, &(call + 1).to_string())?;
+            let [memory, registers] = self.unknown_memories(side, &format!("{tag}{}", call + 1))?;
             answers.push(side.answer(result, memory, registers)?);
         }
         Ok(answers)
+    }
+
+    /// The same configuration as if no call had been made yet, and none could be made.
+    pub fn forget_calls(
+        &mut self,
+        side: &mut Side,
+        configuration: TermId,
+    ) -> Result<TermId, GaveUp> {
+        let sort = side.argument_sort("input", 0)?;
+        let none = side.store.list(sort, &[]);
+        let term = side.with_cell(configuration, "<calls>", none);
+        Ok(side.with_cell(term, "<answers>", none))
+    }
+
+    /// Lets a configuration make calls again. What they give has names with this tag.
+    pub fn allow_calls(
+        &mut self,
+        side: &mut Side,
+        configuration: TermId,
+        tag: &str,
+    ) -> Result<TermId, GaveUp> {
+        let sort = side.argument_sort("input", 0)?;
+        let answers = self.unknown_answers(side, tag)?;
+        let answers = side.store.list(sort, &answers);
+        Ok(side.with_cell(configuration, "<answers>", answers))
+    }
+
+    /// What a variable, a register or a stack slot has in a state.
+    pub fn value_of(
+        &mut self,
+        side: &mut Side,
+        state: &State,
+        name: TermId,
+    ) -> Result<ValueId, GaveUp> {
+        let unknown = |side: &Side| GaveUp::because(format!("{} has no value", side.print(name)));
+        let cell = side.argument_sort("valueOf", 1)?;
+        let cell = side.of_sort(state.term, cell).ok_or_else(|| unknown(side))?;
+        let term = side.apply("valueOf", &[name, cell])?;
+        let limits = self.limits();
+        self.context.aliasing.facts.clone_from(&state.facts);
+        let Side { engine, store } = side;
+        let term =
+            engine.evaluate_unknown(store, term, limits, self.interrupted, &mut self.context);
+        self.context.forget_step();
+        let value = term.ok().and_then(|term| self.context.value(&side.store, term).ok());
+        value.ok_or_else(|| unknown(side))
     }
 
     /// An unknown value for each argument, with as many bits as it has in one of the programs.
@@ -270,7 +343,10 @@ impl Question<'_> {
             }
             _ => {}
         }
+        let count = side.calls(term).len();
         match side.cell(term, "<k>") {
+            // Nothing else is wrong with it.
+            _ if count == MOST_CALLS => End::Open(format!("there are more than {count} calls")),
             Some(cell) => End::Open(format!("no rule fits this: {}", shorten(&side.print(cell)))),
             None => End::Open("the configuration has no cell <k>".to_owned()),
         }

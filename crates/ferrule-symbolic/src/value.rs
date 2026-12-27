@@ -7,7 +7,7 @@ use crate::form::{Joined, Polynomial};
 use crate::op::{Known, Op, compute, ones, signed, wrap};
 use ferrule_builtins::Call;
 use ferrule_term::{SortId, Store, TermId, View};
-use num_bigint::BigUint;
+use num_bigint::{BigInt, BigUint};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -70,6 +70,11 @@ impl Values {
         }
     }
 
+    /// The number that a value is, if it is known, read with a sign.
+    pub fn signed(&self, value: ValueId) -> Option<BigInt> {
+        self.as_number(value).map(|number| signed((number, self.width(value))))
+    }
+
     /// Every value that was made so far.
     pub fn all(&self) -> impl Iterator<Item = ValueId> + use<> {
         (0..u32::try_from(self.values.len()).expect("they have numbers")).map(ValueId)
@@ -85,6 +90,11 @@ impl Values {
     /// A small number.
     pub fn small(&mut self, width: u32, number: u64) -> ValueId {
         self.number(width, &number.into())
+    }
+
+    /// A number that can be negative.
+    pub fn signed_number(&mut self, width: u32, number: &BigInt) -> ValueId {
+        self.number(width, &wrap(number, width))
     }
 
     /// One bit that is 1 for true.
@@ -225,6 +235,11 @@ impl Values {
         self.plus(a, negative)
     }
 
+    /// The product.
+    pub fn times(&mut self, a: ValueId, b: ValueId) -> ValueId {
+        self.apply(Op::Mul, self.width(a), &[a, b])
+    }
+
     /// All bits turned round.
     pub fn not(&mut self, a: ValueId) -> ValueId {
         self.apply(Op::Not, self.width(a), &[a])
@@ -248,6 +263,11 @@ impl Values {
     /// Whether the first one is smaller, if both are read without a sign.
     pub fn below(&mut self, a: ValueId, b: ValueId) -> ValueId {
         self.apply(Op::Ult, 1, &[a, b])
+    }
+
+    /// The same for numbers with a sign.
+    pub fn below_signed(&mut self, a: ValueId, b: ValueId) -> ValueId {
+        self.apply(Op::Slt, 1, &[a, b])
     }
 
     /// Some of the bits, from bit `low` on.
@@ -286,16 +306,42 @@ impl Values {
 
     /// Whether one value is somewhere inside another.
     pub fn contains(&self, value: ValueId, part: ValueId) -> bool {
-        let mut open = vec![value];
-        let mut seen = std::collections::HashSet::new();
-        while let Some(next) = open.pop() {
-            if next == part {
-                return true;
-            }
-            // A part has a smaller number than the whole, unless it was replaced by an equal one.
+        self.inside(&[value]).any(|own| own == part)
+    }
+
+    /// Whether a value depends on an input, or a byte of a memory, that has this text in its name.
+    pub fn mentions(&self, value: ValueId, text: &str) -> bool {
+        self.inside(&[value]).any(|part| match self.node(part) {
+            Node::Input(name) | Node::Byte(name, _) => name.contains(text),
+            _ => false,
+        })
+    }
+
+    /// The unknown values in some others that have this text in their name.
+    pub fn unknowns_with(&self, all: &[ValueId], text: &str) -> Vec<ValueId> {
+        let has_text =
+            |part: &ValueId| matches!(self.node(*part), Node::Input(name) if name.contains(text));
+        self.inside(all).filter(has_text).collect()
+    }
+
+    /// The two sides of every comparison inside some conditions.
+    pub fn comparisons(&self, conditions: &[ValueId]) -> Vec<[ValueId; 2]> {
+        let sides = |part| match self.node(part) {
+            Node::Op(Op::Eq | Op::Ult | Op::Slt, args) => Some([args[0], args[1]]),
+            _ => None,
+        };
+        self.inside(conditions).filter_map(sides).collect()
+    }
+
+    /// Some values and all their parts, each of them once.
+    fn inside(&self, values: &[ValueId]) -> impl Iterator<Item = ValueId> {
+        let mut open = values.to_vec();
+        let mut seen: std::collections::HashSet<ValueId> = values.iter().copied().collect();
+        std::iter::from_fn(move || {
+            let next = open.pop()?;
             open.extend(self.parts_of(next).iter().copied().filter(|&part| seen.insert(part)));
-        }
-        false
+            Some(next)
+        })
     }
 
     /// Whether two values depend on the same input.

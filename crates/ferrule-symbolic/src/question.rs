@@ -117,6 +117,18 @@ impl<'i> Question<'i> {
         self.steps_left = self.steps_left.saturating_sub(steps);
     }
 
+    /// Allows only so many steps for what comes next. Gives what [`Question::end_limit`] needs.
+    pub fn limit_steps(&mut self, most: u64) -> [u64; 2] {
+        let all = self.steps_left;
+        self.steps_left = all.min(most);
+        [all, self.steps_left]
+    }
+
+    /// Ends such a limit.
+    pub fn end_limit(&mut self, [all, some]: [u64; 2]) {
+        self.steps_left = all - (some - self.steps_left);
+    }
+
     /// Whether all conditions can hold at once. `witnesses` are inputs that are tried first.
     pub fn possible(&mut self, conditions: &[ValueId], witnesses: &[usize]) -> Possible {
         let values = &mut self.context.values;
