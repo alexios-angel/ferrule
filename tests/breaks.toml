@@ -4,8 +4,8 @@
 [[break]]
 why = "a cleanup also throws away terms that the caller still uses"
 file = "crates/ferrule-engine/src/machine.rs"
-old = "self.store.collect(self.kept, &mut self.stack);"
-new = "self.store.collect(0, &mut self.stack);"
+old = "self.store.collect(self.kept, &mut self.stack, &mut self.spare);"
+new = "self.store.collect(0, &mut self.stack, &mut self.spare);"
 test = "-p ferrule-engine --test small"
 
 [[break]]

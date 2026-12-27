@@ -10,7 +10,7 @@ use ferrule_term::{Collection, SortId, Store, SymbolId, TermId, View};
 use std::time::Instant;
 
 /// The memory is not cleaned up before a run uses this many bytes.
-const LEAST_GARBAGE: usize = 8 << 20;
+const LEAST_GARBAGE: usize = 1 << 20;
 /// After this many rules, the time is looked at again.
 const ROUND: u64 = 1 << 12;
 
@@ -41,6 +41,8 @@ pub(crate) struct Machine<'a> {
     next_check: u64,
     /// The memory is cleaned up when the store has grown to this size.
     collect_at: usize,
+    /// The store's empty tables from before the last cleanup.
+    spare: Option<Store>,
     /// How many terms the store had at the start. The caller may still use those.
     kept: usize,
 }
@@ -72,6 +74,12 @@ pub(crate) enum End {
     Found(Vec<TermId>),
 }
 
+/// The size at which a store is cleaned up. That copies whatever is still needed, the terms of the
+/// caller included, so the store has to grow to a multiple of its size first.
+fn next_cleanup(store: &Store, limits: Limits) -> usize {
+    LEAST_GARBAGE.max(4 * store.bytes_used()).min(limits.memory / 2)
+}
+
 impl<'a> Machine<'a> {
     pub(crate) fn new(
         engine: &'a Engine,
@@ -84,6 +92,7 @@ impl<'a> Machine<'a> {
             engine,
             code,
             kept: store.len(),
+            collect_at: next_cleanup(store, limits),
             store,
             stack: Vec::new(),
             base: 0,
@@ -99,7 +108,7 @@ impl<'a> Machine<'a> {
             deadline: Instant::now().checked_add(limits.time),
             interrupted,
             next_check: ROUND.min(limits.steps.saturating_add(1)),
-            collect_at: LEAST_GARBAGE.min(limits.memory / 2),
+            spare: None,
         }
     }
 
@@ -650,14 +659,17 @@ impl<'a> Machine<'a> {
         let (entries, found) = (self.stack.len(), self.stack.len() + self.entries.len());
         self.stack.append(&mut self.entries);
         self.stack.append(&mut self.found);
-        self.store.collect(self.kept, &mut self.stack);
+        self.store.collect(self.kept, &mut self.stack, &mut self.spare);
         self.found = self.stack.split_off(found);
         self.entries = self.stack.split_off(entries);
         // While it is cleaned up, there are two copies of what is needed. So a store may only fill
         // half of the memory, and it has to have some room left afterwards.
-        let (most, used) = (self.limits.memory / 2, self.store.bytes_used());
-        self.collect_at = LEAST_GARBAGE.max(4 * used).min(most);
-        if used > most / 4 * 3 { Err(Stop::Limit(Limit::Memory)) } else { Ok(()) }
+        self.collect_at = next_cleanup(self.store, self.limits);
+        if self.store.bytes_used() > self.limits.memory / 2 / 4 * 3 {
+            Err(Stop::Limit(Limit::Memory))
+        } else {
+            Ok(())
+        }
     }
 
     fn check_limits(&mut self) -> Result<(), Stop> {

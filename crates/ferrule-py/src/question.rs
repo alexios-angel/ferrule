@@ -111,7 +111,7 @@ fn ask<T: Send>(
 /// Handles to the terms of an answer.
 fn handles(language: &Arc<Language>, mut store: Store, mut answers: Vec<TermId>) -> Vec<Term> {
     if store.bytes_used() > LITTER {
-        store.collect(0, &mut answers);
+        store.collect(0, &mut answers, &mut None);
     }
     let terms = Terms::new(language, store);
     answers.into_iter().map(|term| Term::new(&terms, term)).collect()

@@ -120,6 +120,19 @@ impl Store {
         }
     }
 
+    /// Forgets the terms of this layer, but keeps the room that its tables have.
+    fn clear(&mut self) {
+        self.nodes.clear();
+        self.marks.clear();
+        self.children.clear();
+        self.text.clear();
+        self.bytes.clear();
+        self.integers.clear();
+        self.words.clear();
+        self.number_bytes = 0;
+        self.index.clear();
+    }
+
     /// A store whose hashes have only a few bits, to test what happens when keys share one.
     #[cfg(test)]
     pub(crate) fn with_weak_hashes(hash_mask: u64) -> Store {
@@ -143,6 +156,7 @@ impl Store {
     }
 
     /// The layer that holds this term, and the term's place in it.
+    #[inline]
     fn locate(&self, term: TermId) -> (&Store, usize) {
         match &self.base {
             Some(base) if term.0 < self.first => base.locate(term),
@@ -150,6 +164,7 @@ impl Store {
         }
     }
 
+    #[inline]
     pub(crate) fn mark(&self, term: TermId) -> u64 {
         let (layer, place) = self.locate(term);
         layer.marks[place]
@@ -169,6 +184,7 @@ impl Store {
         self.mark(term) & UNKNOWN_INSIDE != 0
     }
 
+    #[inline]
     pub(crate) fn content(&self, term: TermId) -> Content<'_> {
         let (layer, place) = self.locate(term);
         let view = match layer.nodes[place] {
@@ -198,6 +214,7 @@ impl Store {
     }
 
     /// What a term is.
+    #[inline]
     pub fn view(&self, term: TermId) -> View<'_> {
         match self.content(term) {
             Content::Term(view) => view,
@@ -423,16 +440,17 @@ impl Store {
 
     /// Throws away the terms that were added after the first `kept` ones and that the roots aren't
     /// made of. The roots may get new numbers, but the first `kept` terms always keep theirs.
-    pub fn collect(&mut self, kept: usize, roots: &mut [TermId]) {
-        let mut fresh = Store::with(self.base.clone(), self.first);
+    ///
+    /// A run cleans up often, so `spare` holds the emptied tables from one time to the next.
+    pub fn collect(&mut self, kept: usize, roots: &mut [TermId], spare: &mut Option<Store>) {
+        let mut fresh = spare.take().unwrap_or_else(|| Store::with(self.base.clone(), self.first));
         // A long run collects often, so numbers are looked up in an array here.
         let mut copies = vec![None; self.nodes.len()];
         let newer = number(kept).max(self.first);
         let older = (self.first..newer).map(TermId);
         // They are added in the same order as before, so the older ones end up in the same place.
         for term in older.chain(self.reachable(newer, roots)) {
-            let first = self.first;
-            let find = |child: TermId| copies[child.0.checked_sub(first)? as usize];
+            let find = |child: TermId| copies[child.0.checked_sub(self.first)? as usize];
             let copy = fresh.copy(self.content(term), find);
             copies[(term.0 - self.first) as usize] = Some(copy);
         }
@@ -441,7 +459,9 @@ impl Store {
                 *root = copies[place as usize].expect("every root was copied");
             }
         }
-        *self = fresh;
+        let mut old = std::mem::replace(self, fresh);
+        old.clear();
+        *spare = Some(old);
     }
 
     /// Puts terms into an order that depends on their content only.
