@@ -134,7 +134,44 @@ fn has_unknowns(model: &Model) -> bool {
     }
 }
 
+/// The same with a number for each unknown. `None` if a set or map gets smaller by that.
+fn filled(model: &Model) -> Option<Model> {
+    let all = |parts: &[Model]| parts.iter().map(filled).collect::<Option<Vec<Model>>>();
+    Some(match model {
+        Model::Unknown(_, _, 0) => Model::Int(BigInt::from(1)),
+        Model::Unknown(_, _, width) => Model::Bits(*width, BigUint::from(1u32)),
+        Model::App(symbol, args) => Model::App(*symbol, all(args)?),
+        Model::List(sort, items) => Model::List(*sort, all(items)?),
+        Model::Set(sort, items) => {
+            let new: BTreeSet<Model> = items.iter().map(filled).collect::<Option<_>>()?;
+            (new.len() == items.len()).then_some(Model::Set(*sort, new))?
+        }
+        Model::Map(sort, entries) => {
+            let new = entries.iter().map(|(key, value)| Some((filled(key)?, filled(value)?)));
+            let new: BTreeMap<Model, Model> = new.collect::<Option<_>>()?;
+            (new.len() == entries.len()).then_some(Model::Map(*sort, new))?
+        }
+        other => other.clone(),
+    })
+}
+
 proptest! {
+    #[test]
+    fn unknowns_can_be_replaced_everywhere(a in model(), b in model()) {
+        let mut store = Store::new();
+        let [at_a, at_b] = [&a, &b].map(|model| build(&mut store, model));
+        let number = |store: &mut Store, unknown| {
+            let model = read(store, unknown);
+            build(store, &filled(&model).unwrap())
+        };
+        let new_a = store.replace_unknowns(at_a, &mut |store, term| number(store, term));
+        let new_b = store.replace_unknowns(at_b, &mut |store, term| number(store, term));
+        prop_assert_eq!(new_a.map(|term| read(&store, term)), filled(&a));
+        if new_a.is_some() && new_a == new_b {
+            prop_assert!(store.may_be_equal(at_a, at_b));
+        }
+    }
+
     #[test]
     fn equal_terms_have_one_number(a in model(), b in model()) {
         let mut store = Store::new();
