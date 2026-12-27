@@ -297,6 +297,31 @@ impl Engine {
         Ok(Partial { term, steps: machine.depth, applied: machine.applied, pause })
     }
 
+    /// Every configuration that one rule makes of this one, whichever rule is tried first. None if no
+    /// rule fits. It needs a configuration without functions.
+    pub fn successors(
+        &self,
+        store: &mut Store,
+        configuration: TermId,
+        limits: Limits,
+        interrupted: Interrupted,
+        unknowns: &mut dyn Unknowns,
+    ) -> Result<Vec<TermId>, SearchError> {
+        let machine = Machine::new(self, self.every_rule()?, store, limits, interrupted);
+        let mut machine = machine.with_unknowns(unknowns);
+        match machine.rewrite(configuration) {
+            Ok(End::Found(found)) => Ok(found),
+            Ok(_) => Ok(Vec::new()),
+            Err(stop) => Err(machine.reason(stop).into()),
+        }
+    }
+
+    /// The code that finds every rule that fits.
+    fn every_rule(&self) -> Result<&Code, Refusal> {
+        let compile = || Compiler::compile(&self.definition, Goal::AllSteps);
+        self.search.get_or_init(compile).as_ref().map_err(Refusal::clone)
+    }
+
     /// Follows every rule that fits, and gives every configuration in which that ends, or that is
     /// `reach.depth` steps away.
     // ponytail: a search never throws terms away, so its memory limit ends a very long one; clean
@@ -310,9 +335,7 @@ impl Engine {
         interrupted: Interrupted,
     ) -> Result<Vec<TermId>, SearchError> {
         let start = self.evaluate(store, configuration, limits, interrupted)?;
-        let compile = || Compiler::compile(&self.definition, Goal::AllSteps);
-        let code = self.search.get_or_init(compile).as_ref().map_err(Refusal::clone)?;
-        let mut machine = Machine::new(self, code, store, limits, interrupted);
+        let mut machine = Machine::new(self, self.every_rule()?, store, limits, interrupted);
         machine.keep_everything();
         let mut seen = HashSet::from([start]);
         let (mut level, mut ends) = (vec![start], Vec::new());

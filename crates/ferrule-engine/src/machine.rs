@@ -408,11 +408,14 @@ impl Machine<'_> {
         self.stack[start..][..terms.len()].copy_from_slice(terms);
     }
 
-    /// Stops if a term isn't known, because then nothing can be said about its form.
+    /// Stops if a term isn't known, because then nothing can be said about its form. An unknown
+    /// integer has no parts either, so it is no reason to stop.
     fn known(&self, register: Register) -> Result<View<'_>, Stop> {
         let term = self.get(register);
         match self.store.view(term) {
-            View::Unknown { .. } => Err(Stop::Unknown(term)),
+            View::Unknown { sort, .. } if !self.engine.definition().sort(sort).kind.is_value() => {
+                Err(Stop::Unknown(term))
+            }
             view => Ok(view),
         }
     }
