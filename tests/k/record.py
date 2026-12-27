@@ -1,7 +1,4 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.12"
-# ///
+#!/usr/bin/env -S uv run --no-project
 """Record what the real K does with the test programs, so that the tests don't need K.
 
 Run without arguments, it starts itself again in a rootless podman container that has no network and
@@ -13,6 +10,7 @@ import argparse
 import re
 import subprocess
 import time
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -43,19 +41,17 @@ SEARCH_SECONDS = 90
 TERM_SECONDS = 1
 
 
-def run(*command, seconds=None, stdin=None):
+def run(*command: object, seconds: float | None = None, stdin: bytes | None = None) -> bytes | None:
     """Run a command and return what it printed, or None if it failed or took too long."""
-    command = [str(part) for part in command]
+    words = [str(part) for part in command]
     try:
-        done = subprocess.run(
-            command, check=False, capture_output=True, timeout=seconds, input=stdin
-        )
+        done = subprocess.run(words, check=False, capture_output=True, timeout=seconds, input=stdin)
     except subprocess.TimeoutExpired:
         return None
     return done.stdout if done.returncode == 0 else None
 
 
-def compile_module(name, module, product):
+def compile_module(name: str, module: str, product: str) -> Path:
     """Compile a module as far as `product`, and return the folder that K has written it to."""
     source, main, _ = LANGUAGES[name]
     folder = BUILD / f"{module.lower()}-kompiled"
@@ -73,14 +69,14 @@ def compile_module(name, module, product):
     return folder
 
 
-def compile_language(name, product):
+def compile_language(name: str, product: str) -> Path:
     """Compile the main module of a definition, and keep its KORE."""
     folder = compile_module(name, LANGUAGES[name][1], product)
     (HERE / name / "definition.kore").write_bytes((folder / "definition.kore").read_bytes())
     return folder
 
 
-def interpret(tool, start, depth, seconds, *options):
+def interpret(tool: Path, start: Path, depth: int, seconds: float, *options: str) -> str | None:
     """Run K's compiled interpreter or search. It appends to its output, so that starts out new."""
     out = start.with_suffix(f".{tool.name}.out")
     out.unlink(missing_ok=True)
@@ -89,10 +85,10 @@ def interpret(tool, start, depth, seconds, *options):
     return out.read_text()
 
 
-def first_configuration(name, folder, program):
+def first_configuration(name: str, folder: Path, program: Path) -> Path:
     """Let K parse a program, and put it into the first configuration."""
-    stdin = Path(f"{program}.in")
-    stdin = stdin.read_bytes() if stdin.exists() else b""
+    given = Path(f"{program}.in")
+    stdin = given.read_bytes() if given.exists() else b""
     krun = ["krun", "--definition", folder, program, "--io", "off", "--output", "kore"]
     text = run(*krun, "--depth", 0, stdin=stdin)
     if text is None:
@@ -103,27 +99,31 @@ def first_configuration(name, folder, program):
     return start
 
 
-def last_configuration(folder, start):
-    """Run a program to its end, or for some steps if it has none."""
-    interpreter = folder / "interpreter"
-    ended = "yes"
-    text = interpret(interpreter, start, -1, RUN_SECONDS, "--statistics")
-    if text is None:
-        ended = "no"
-        text = interpret(interpreter, start, STEPS, RUN_SECONDS, "--statistics")
+def go(folder: Path, start: Path, depth: int, *options: str) -> str:
+    """Run a program for some steps, which has to work."""
+    text = interpret(folder / "interpreter", start, depth, RUN_SECONDS, *options)
     if text is None:
         raise SystemExit(f"K can't run {start.stem}")
+    return text
+
+
+def last_configuration(folder: Path, start: Path) -> tuple[str, str, str]:
+    """Run a program to its end, or for some steps if it has none."""
+    ended = "yes"
+    text = interpret(folder / "interpreter", start, -1, RUN_SECONDS, "--statistics")
+    if text is None:
+        ended = "no"
+        text = go(folder, start, STEPS, "--statistics")
     steps, end = text.split("\n", 1)
     return steps, ended, end
 
 
-def way(folder, start, steps):
+def way(folder: Path, start: Path, steps: int) -> list[str]:
     """Some of the configurations between the first one and the last."""
-    depths = range(PATH_STEPS, steps, PATH_STEPS)
-    return [interpret(folder / "interpreter", start, depth, RUN_SECONDS) for depth in depths]
+    return [go(folder, start, depth) for depth in range(PATH_STEPS, steps, PATH_STEPS)]
 
 
-def configurations(text):
+def configurations(text: str) -> list[str]:
     """The configurations in what a search prints: \\or{SORT}(FIRST,SECOND,...), or only one."""
     top = "Lbl'-LT-'generatedTop'-GT-'{}("
     if text.startswith("\\or{"):
@@ -134,22 +134,23 @@ def configurations(text):
     return found
 
 
-def every_end(folder, start):
+def every_end(folder: Path, start: Path) -> tuple[str, list[str]]:
     """Every configuration in which a program can end, or that it can reach in some steps."""
-    for depth, name in ((-1, "all"), (SEARCH_DEPTH, SEARCH_DEPTH)):
+    limit = str(SEARCH_DEPTH)
+    for depth, name in ((-1, "all"), (SEARCH_DEPTH, limit)):
         text = interpret(folder / "search", start, depth, SEARCH_SECONDS)
         if text is not None:
             return name, configurations(text.strip())
-    return SEARCH_DEPTH, []
+    return limit, []
 
 
-def write_result(name, file, configurations):
+def write_result(name: str, file: str, configurations: Iterable[str]) -> None:
     results = HERE / name / "results"
     results.mkdir(exist_ok=True)
     (results / f"{file}.kore").write_text("".join(f"{one.strip()}\n" for one in configurations))
 
 
-def record_program(name, folder, program):
+def record_program(name: str, folder: Path, program: Path) -> str:
     """Run one program, from its start to every end."""
     start = first_configuration(name, folder, program)
     steps, ended, end = last_configuration(folder, start)
@@ -164,7 +165,7 @@ def record_program(name, folder, program):
     return facts
 
 
-def record_language(name):
+def record_language(name: str) -> None:
     folder = compile_language(name, "search")
     suffix = LANGUAGES[name][2]
     programs = sorted((HERE / name / "programs").glob(f"*{suffix}"))
@@ -174,7 +175,7 @@ def record_language(name):
     (HERE / name / "results.txt").write_text("\n".join([head, *facts, ""]))
 
 
-def evaluate(interpreter, start, item):
+def evaluate(interpreter: Path, start: Path, item: str) -> str | None:
     """The value of a term in KORE, or nothing if K needs too long for it."""
     counter = "Lbl'-LT-'generatedCounter'-GT-'{}(\\dv{SortInt{}}(\"0\"))"
     k = f"Lbl'-LT-'k'-GT-'{{}}(kseq{{}}({item},dotk{{}}()))"
@@ -188,7 +189,9 @@ def evaluate(interpreter, start, item):
     return found[1] if found else "undefined"
 
 
-def record_operation(pool, interpreter, call, items):
+def record_operation(
+    pool: ThreadPoolExecutor, interpreter: Path, call: str, items: list[str]
+) -> list[str]:
     """What K gives for each application of an operation, one on each line."""
     starts = [BUILD / "builtins" / f"{index}.kore" for index in range(len(items))]
     values = list(pool.map(partial(evaluate, interpreter), starts, items))
@@ -198,22 +201,24 @@ def record_operation(pool, interpreter, call, items):
     return [f"{item}\t{value}\n" for item, value in pairs if value is not None]
 
 
-def record_operations():
+def record_operations() -> None:
     """Evaluate each term in a process of its own, because K stops on an undefined one."""
     definition = (compile_language("builtins", "definition.kore") / "definition.kore").read_text()
     tools = [compile_module("builtins", f"WIDTH-{width}", "interpreter") for width in WIDTHS]
     (BUILD / "builtins").mkdir(exist_ok=True)
-    lines = []
+    lines: list[str] = []
     with ThreadPoolExecutor(4) as pool:
         for call, items in terms(definition):
             width = re.search(r"\{Sort(\d+)\{", call)
             folder = tools[WIDTHS.index(int(width[1])) if width else 0]
             lines += record_operation(pool, folder / "interpreter", call, items)
     (HERE / "builtins" / "results.txt").write_text("".join(lines))
-    print(f"builtins: {len(lines)} terms, {sum('undefined' in line for line in lines)} undefined")
+    results = [line for line in lines if not line.startswith("#")]
+    undefined = sum(line.endswith("\tundefined\n") for line in results)
+    print(f"builtins: {len(results)} terms, {undefined} of them undefined")
 
 
-def start_container(names, build):
+def start_container(names: list[str], build: Path | None) -> int:
     """Run this script again where K is."""
     command = ["podman", "run", "--rm", "--network=none", "--memory=3g", "--memory-swap=3g"]
     # A crash would dump 1 TB of reserved memory. The kernel skips the dump when the limit is 1.
@@ -225,7 +230,7 @@ def start_container(names, build):
     return subprocess.run(command, check=False).returncode
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", default=list(LANGUAGES), help="what to record")
     parser.add_argument("--build", type=Path, help="a folder that keeps K's compiled definitions")

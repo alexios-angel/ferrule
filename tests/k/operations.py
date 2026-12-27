@@ -3,6 +3,7 @@
 import itertools
 import random
 import re
+from collections.abc import Iterator, Sequence
 
 # K's manual promises machine integers of 64 and 256 bits. Most operations take 8 and 32 as well.
 WIDTHS = (8, 32, 64, 256)
@@ -18,14 +19,14 @@ CASES = 60
 FEW = 5
 
 
-def literal(sort, text):
+def literal(sort: str, text: str) -> str:
     """A value in KORE. One with special characters is written in codes, which are always right."""
     if not text.isascii() or not text.isprintable() or set(text) & {'"', "\\"}:
         text = "".join(f"\\x{ord(character):02x}" for character in text)
     return f'\\dv{{{sort}}}("{text}")'
 
 
-def plain_values():
+def plain_values() -> dict[str, list[str]]:
     """The values of the sorts that hold no other terms."""
     integers = INTEGERS + [-value for value in INTEGERS if value > 1]
     return {
@@ -39,7 +40,7 @@ def plain_values():
     }
 
 
-def machine_integers(width):
+def machine_integers(width: int) -> tuple[str, list[str]]:
     """They come from integers, because K misreads its own literals of more than 64 bits."""
     half = 2 ** (width - 1)
     numbers = [0, 1, 2, 3, 7, 8, width - 1, width, half - 1, half, half + 1, 2 * half - 1]
@@ -48,7 +49,7 @@ def machine_integers(width):
     return f"SortMInt{{Sort{width}{{}}}}", values
 
 
-def collections(unit, concat, elements):
+def collections(unit: str, concat: str, elements: list[str]) -> list[str]:
     """Collections with up to three of these elements."""
     found = [f"{unit}{{}}()", *elements[:3]]
     for size in (2, 3):
@@ -57,7 +58,7 @@ def collections(unit, concat, elements):
     return found
 
 
-def edge_values():
+def edge_values() -> dict[str, list[str]]:
     """The values with which each operation is tried, by sort."""
     values = plain_values() | dict(machine_integers(width) for width in WIDTHS)
     items = [f"inj{{SortInt{{}}, SortKItem{{}}}}({value})" for value in values["SortInt{}"][:4]]
@@ -78,15 +79,15 @@ def edge_values():
     return values
 
 
-def fill(sort, replace):
+def fill(sort: str, replace: dict[str, str]) -> str:
     """Put sorts in the place of parameters."""
     return re.sub(r"\bSort\w+", lambda found: replace.get(found[0], found[0]), sort)
 
 
-def signatures(operation):
+def signatures(operation: Sequence[str]) -> Iterator[tuple[str, list[str], str]]:
     """An operation as it is called, with its sorts, for each choice of its parameters."""
-    name, parameters, args, result = operation
-    parameters = parameters.split(", ") if parameters else []
+    name, declared, args, result = operation
+    parameters = declared.split(", ") if declared else []
     # A parameter is either any sort at all or the width of a machine integer.
     sorts = ["SortInt{}"] if parameters == ["SortSort"] else [f"Sort{n}{{}}" for n in WIDTHS]
     for choice in itertools.product(sorts, repeat=len(parameters)):
@@ -95,7 +96,7 @@ def signatures(operation):
         yield f"{name}{{{', '.join(choice)}}}", needs, fill(result, replace)
 
 
-def applications(call, values, result):
+def applications(call: str, values: list[list[str]], result: str) -> Iterator[str]:
     """An operation applied to some combinations of these values, each as a KItem."""
     combinations = list(itertools.product(*values))
     # The same ones every time, and few enough to be quick.
@@ -105,7 +106,9 @@ def applications(call, values, result):
         yield term if result == "SortKItem{}" else f"inj{{{result}, SortKItem{{}}}}({term})"
 
 
-def cases(operation, values):
+def cases(
+    operation: Sequence[str], values: dict[str, list[str]]
+) -> Iterator[tuple[str, list[str]]]:
     """An operation as it is called, and its applications to edge values, for each width."""
     for call, sorts, result in signatures(operation):
         every = [values[sort] for sort in sorts]
@@ -114,7 +117,7 @@ def cases(operation, values):
         yield call, list(dict.fromkeys(found))
 
 
-def terms(definition):
+def terms(definition: str) -> Iterator[tuple[str, list[str]]]:
     """Some applications of every built-in operation in a definition."""
     values = edge_values()
     pattern = r"hooked-symbol (\S+?)\{([^}]*)\}\((.*?)\) : (\S+) \[.*?hook\{\}\(\"([^\"]+)\"\)"
