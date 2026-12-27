@@ -24,7 +24,7 @@ pub(crate) const TABLE: &[Builtin] = &[
     Builtin { hook: "STRING.rfindChar", run: |call| find(call, true, starts_with_any) },
     Builtin { hook: "STRING.replaceAll", run: |call| replace(call, usize::MAX) },
     Builtin { hook: "STRING.replaceFirst", run: |call| replace(call, 1) },
-    Builtin { hook: "STRING.replace", run: |call| replace(call, call.index(3)?) },
+    Builtin { hook: "STRING.replace", run: |call| replace(call, call.place(3)?) },
     Builtin {
         hook: "STRING.countAllOccurrences",
         run: |call| call.count(count(call.string(0)?, call.string(1)?)),
@@ -48,7 +48,7 @@ fn compare(call: &mut Call, test: fn(Ordering) -> bool) -> Outcome {
 }
 
 fn from_code(call: &mut Call) -> Outcome {
-    let code = u32::try_from(call.index(0)?).ok().and_then(char::from_u32);
+    let code = u32::try_from(call.place(0)?).ok().and_then(char::from_u32);
     let text = code.ok_or(Problem::Undefined)?.to_string();
     Ok(call.store.string(&text))
 }
@@ -72,7 +72,7 @@ fn offset(text: &str, place: usize) -> Result<usize, Problem> {
 
 fn substring(call: &mut Call) -> Outcome {
     let text = call.string(0)?;
-    let (start, end) = (offset(text, call.index(1)?)?, offset(text, call.index(2)?)?);
+    let (start, end) = (offset(text, call.place(1)?)?, offset(text, call.place(2)?)?);
     let text = text.get(start..end).ok_or(Problem::Undefined)?.to_owned();
     Ok(call.store.string(&text))
 }
@@ -90,7 +90,7 @@ fn starts_with_any(text: &str, characters: &str) -> bool {
 fn find(call: &mut Call, backwards: bool, test: fn(&str, &str) -> bool) -> Outcome {
     let (text, wanted) = (call.string(0)?, call.string(1)?);
     let length = text.chars().count();
-    let from = call.index(2)?;
+    let from = call.place(2)?;
     let test = |&place: &usize| offset(text, place).is_ok_and(|start| test(&text[start..], wanted));
     let place = if backwards {
         (0..=from.min(length)).rev().find(test).filter(|_| !wanted.is_empty())
@@ -115,7 +115,7 @@ fn replace(call: &mut Call, times: usize) -> Outcome {
 }
 
 fn base(call: &Call) -> Result<u32, Problem> {
-    let base = u32::try_from(call.index(1)?).map_err(|_| Problem::Undefined)?;
+    let base = u32::try_from(call.place(1)?).map_err(|_| Problem::Undefined)?;
     if (2..=36).contains(&base) { Ok(base) } else { Err(Problem::Undefined) }
 }
 

@@ -1,7 +1,7 @@
 //! What an operation gets, and what it can answer.
 
 use ferrule_term::{Bits, Collection, Int, SortId, Store, SymbolId, TermId, View};
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
 
 /// An application of a built-in operation.
 pub struct Call<'a> {
@@ -53,14 +53,26 @@ impl<'a> Call<'a> {
         }
     }
 
-    /// A place or a length, given as an integer or as a machine integer without a sign.
-    pub(crate) fn index(&self, index: usize) -> Result<usize, Problem> {
-        let value = match self.view(index) {
-            View::Int(value) => usize::try_from(value.to_big().as_ref()).ok(),
-            View::Bits(value) => usize::try_from(value.unsigned()).ok(),
-            _ => return Err(Problem::Unknown),
-        };
-        value.ok_or(Problem::Undefined)
+    /// A number of items, given as an integer or as a machine integer without a sign. There is none
+    /// if it is too large for `usize`.
+    fn number(&self, index: usize) -> Result<Option<usize>, Problem> {
+        match self.view(index) {
+            View::Int(value) => not_negative(&value.to_big()),
+            View::Bits(value) => Ok(usize::try_from(value.unsigned()).ok()),
+            _ => Err(Problem::Unknown),
+        }
+    }
+
+    /// A place in something. A number that is too large for `usize` is outside of everything.
+    pub(crate) fn place(&self, index: usize) -> Result<usize, Problem> {
+        self.number(index)?.ok_or(Problem::Undefined)
+    }
+
+    /// How long the result has to be. One that doesn't fit into the memory would still be defined.
+    pub(crate) fn length(&self, index: usize) -> Result<usize, Problem> {
+        let length = self.number(index)?.ok_or(Problem::TooLarge)?;
+        check_size(length as u64)?;
+        Ok(length)
     }
 
     pub(crate) fn name(&self, symbol: SymbolId) -> &'a str {
@@ -135,6 +147,14 @@ impl<'a> Call<'a> {
         }
         Ok(())
     }
+}
+
+/// A number that may not be negative. There is none if it is too large for `usize`.
+pub(crate) fn not_negative(value: &BigInt) -> Result<Option<usize>, Problem> {
+    if value.sign() == Sign::Minus {
+        return Err(Problem::Undefined);
+    }
+    Ok(usize::try_from(value).ok())
 }
 
 /// Refuses a result with too many bits or items, before it is made.

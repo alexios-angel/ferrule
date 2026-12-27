@@ -1,7 +1,7 @@
 //! `INT`: integers of any size.
 
 use crate::Builtin;
-use crate::call::{Call, Outcome, Problem, check_size};
+use crate::call::{Call, Outcome, Problem, check_size, not_negative};
 use ferrule_term::Int;
 use num_bigint::{BigInt, Sign};
 use std::cmp::Ordering;
@@ -102,13 +102,8 @@ fn log2(a: &BigInt) -> Result<BigInt, Problem> {
     if a.sign() == Sign::Plus { Ok((a.bits() - 1).into()) } else { Err(Problem::Undefined) }
 }
 
-/// The distance of a shift. One that is too large for `usize` shifts everything out.
-fn distance(b: &BigInt) -> Result<Option<usize>, Problem> {
-    if b.sign() == Sign::Minus { Err(Problem::Undefined) } else { Ok(usize::try_from(b).ok()) }
-}
-
 fn shift_left(a: &BigInt, b: &BigInt) -> Result<BigInt, Problem> {
-    let distance = distance(b)?;
+    let distance = not_negative(b)?;
     if a.sign() == Sign::NoSign {
         return Ok(a.clone());
     }
@@ -119,7 +114,7 @@ fn shift_left(a: &BigInt, b: &BigInt) -> Result<BigInt, Problem> {
 
 fn shift_right(a: &BigInt, b: &BigInt) -> Result<BigInt, Problem> {
     // Shifting by more than the length leaves only the sign.
-    let distance = distance(b)?.unwrap_or(usize::MAX).min(a.bits() as usize + 1);
+    let distance = not_negative(b)?.unwrap_or(usize::MAX).min(a.bits() as usize + 1);
     Ok(a >> distance)
 }
 
@@ -160,7 +155,7 @@ fn power_modulo(call: &mut Call) -> Outcome {
 /// Some bits from the middle of an integer in two's complement, read with or without a sign.
 fn bit_range(call: &mut Call, signed: bool) -> Outcome {
     let (value, start) = (call.int(0)?.to_big(), call.int(1)?.to_big());
-    let length = distance(&call.int(2)?.to_big())?;
+    let length = not_negative(&call.int(2)?.to_big())?;
     let mut bits = shift_right(&value, &start)?;
     // Most integers fit into the length, however large that is. A negative one read without a sign
     // never does, because its first bits are all 1.

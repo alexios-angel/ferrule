@@ -35,3 +35,10 @@ file = "crates/ferrule-engine/src/machine.rs"
 old = "            && (1..=collection.size).contains(&size)\n"
 new = "            && false && (1..=collection.size).contains(&size)\n"
 test = "-p ferrule-engine --test naive"
+
+[[break]]
+why = "a length that no memory can hold looks like an undefined one"
+file = "crates/ferrule-builtins/src/call.rs"
+old = "self.number(index)?.ok_or(Problem::TooLarge)?;"
+new = "self.number(index)?.ok_or(Problem::Undefined)?;"
+test = "-p ferrule-builtins"

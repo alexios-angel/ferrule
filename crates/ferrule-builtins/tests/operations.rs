@@ -252,6 +252,34 @@ fn a_place_can_be_a_machine_integer_of_any_width() {
     assert_eq!(apply_wide(store, 8, "BYTES.lengthMInt", &[bytes]), Ok(three));
 }
 
+/// Such a result is defined, although nobody can hold it. That must never look as if there was none.
+#[test]
+fn a_huge_result_is_not_an_undefined_one() {
+    let store = &mut Store::new();
+    let (three, order) = (store.small_int(3), store.app(LITTLE, &[]));
+    let (list, bytes) = (store.list(SORT, &[three]), store.bytes(&[1]));
+    for power in [28, 40, 70] {
+        let huge = store.int(&(BigInt::from(1) << power));
+        for (hook, args) in [
+            ("INT.shl", &[three, huge][..]),
+            ("INT.pow", &[three, huge]),
+            ("LIST.make", &[huge, three]),
+            ("BYTES.padLeft", &[bytes, huge, three]),
+            ("BYTES.padRight", &[bytes, huge, three]),
+            ("BYTES.int2bytes", &[huge, three, order]),
+        ] {
+            assert_eq!(apply(store, hook, args), Err(Problem::TooLarge), "{hook} {power}");
+        }
+        // Here the length is that of something that has to be there already.
+        for (hook, args) in [
+            ("LIST.fill", &[list, three, huge, three][..]),
+            ("BYTES.memset", &[bytes, three, huge, three]),
+        ] {
+            assert_eq!(apply(store, hook, args), Err(Problem::Undefined), "{hook} {power}");
+        }
+    }
+}
+
 /// Two unknown items may turn out to be the same, and the order depends on what they are.
 #[test]
 fn unknown_keys_leave_the_order_and_the_number_open() {
