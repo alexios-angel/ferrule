@@ -1,0 +1,61 @@
+[project]
+# The name `ferrule` is taken on PyPI. The package is still imported as `ferrule`.
+name = "ferrule-rewrite"
+description = "Runs programs with the rules of their language, and checks what they mean"
+readme = "README.md"
+license = "Apache-2.0 WITH LLVM-exception"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = []
+# It is the version in Cargo.toml.
+dynamic = ["version"]
+
+[project.scripts]
+ferrule = "ferrule.__main__:main"
+
+[dependency-groups]
+dev = ["maturin>=1.17", "mypy>=1.19", "pytest>=9", "ruff>=0.17", "ty>=0.0.1"]
+
+[build-system]
+requires = ["maturin>=1.17,<2"]
+build-backend = "maturin"
+
+[tool.maturin]
+manifest-path = "crates/ferrule-py/Cargo.toml"
+module-name = "ferrule._native"
+python-source = "python"
+
+# Build again when the Rust changes, not only when this file does.
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "crates/**/*.rs" },
+    { file = "crates/**/Cargo.toml" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+addopts = "--strict-markers --strict-config"
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+src = ["python", "tests/python", "tests/k"]
+# Maturin writes it.
+extend-exclude = ["_native.pyi"]
+
+[tool.ruff.lint]
+select = ["ANN", "ARG", "B", "C90", "D1", "E", "F", "I", "PTH", "RUF", "SIM", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ARG", "D"]
+
+[tool.mypy]
+strict = true
+files = ["python", "tests"]
+mypy_path = ["python", "tests/python", "tests/k"]
+
+[tool.ty.environment]
+root = ["python", "tests/python", "tests/k"]

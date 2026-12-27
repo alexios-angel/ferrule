@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
 ferrule-builtins = { path = "crates/ferrule-builtins" }
+ferrule-cli = { path = "crates/ferrule-cli" }
 ferrule-engine = { path = "crates/ferrule-engine" }
 ferrule-kore = { path = "crates/ferrule-kore" }
 ferrule-term = { path = "crates/ferrule-term" }
@@ -19,6 +20,7 @@ hashbrown = { version = "0.17", default-features = false, features = ["default-h
 # PyO3 converts Python's integers to this version.
 num-bigint = "0.4"
 proptest = "1.12"
+pyo3 = { version = "0.30.1", features = ["abi3-py312", "abi3t-py315", "experimental-inspect", "num-bigint"] }
 stacker = "0.1"
 
 [workspace.lints.rust]
