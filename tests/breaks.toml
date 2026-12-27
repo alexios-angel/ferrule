@@ -198,3 +198,66 @@ old = '''    if is_big {
 new = '''    if false {
         bytes.reverse();'''
 test = "test -p ferrule-builtins"
+
+[[break]]
+why = 'Z3 ran out of steps, and that is read as "there is no such input"'
+file = "crates/ferrule-symbolic/src/question.rs"
+old = 'Possible::Maybe(GaveUp::because("Z3 has reached its limit on steps"))'
+new = "Possible::No"
+test = "test -p ferrule-symbolic --test questions"
+
+[[break]]
+why = "two unknown addresses are taken to be different"
+file = "crates/ferrule-symbolic/src/memory.rs"
+old = "None => return Err(Obstacle::Depends(apart)),"
+new = "None => return Ok(None),"
+test = "test -p ferrule-symbolic --test questions"
+
+[[break]]
+why = "two runs become one, and what is only known in the first counts for both"
+file = "crates/ferrule-symbolic/src/explore.rs"
+old = "        state.facts.retain(|fact, holds| b.facts.get(fact) == Some(holds));\n"
+new = ""
+test = "test -p ferrule-symbolic --lib program_tests"
+
+[[break]]
+why = "a jump to one of its targets forgets when it goes there"
+file = "crates/ferrule-symbolic/src/explore.rs"
+old = "        case.assume(&mut self.context.values, same);\n"
+new = "        let _ = same;\n"
+test = "test -p ferrule-symbolic --test questions"
+
+[[break]]
+why = "an input is reported without running the program on it"
+file = "crates/ferrule-symbolic/src/ask.rs"
+old = "if self.result_for(side, program, input)?.as_ref() == Some(wanted) {"
+new = "if self.result_for(side, program, input)?.as_ref() == Some(wanted) || true {"
+test = "test -p ferrule-symbolic --lib program_tests::an_input"
+
+[[break]]
+why = "a simplification rule that is wrong is used without a proof"
+file = "crates/ferrule-symbolic/src/ask.rs"
+old = "answer.and_then(|answer| proved.map(|()| answer))"
+new = "{ let _ = proved; answer }"
+test = "test -p ferrule-symbolic --test questions"
+
+[[break]]
+why = "a division by an unknown number that can be 0 goes on"
+file = "crates/ferrule-symbolic/src/hooks.rs"
+old = "        self.require(call, has_result)\n    }\n\n    fn shift"
+new = "        let _ = (call, has_result);\n        Ok(())\n    }\n\n    fn shift"
+test = "test -p ferrule-symbolic --test questions"
+
+[[break]]
+why = "Z3 is asked for a division with signs in the place of one without"
+file = "crates/ferrule-symbolic/src/formula.rs"
+old = 'Op::Udiv => "bvudiv",'
+new = 'Op::Udiv => "bvsdiv",'
+test = "test -p ferrule-symbolic --lib tests::z3"
+
+[[break]]
+why = "a remainder gets the wrong sign in its normal form"
+file = "crates/ferrule-symbolic/src/value.rs"
+old = "rest.add_all(&whole, &ones(width));"
+new = "rest.add_all(&whole, &BigUint::from(1u32));"
+test = "test -p ferrule-symbolic --lib tests::simplified"
