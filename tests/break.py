@@ -10,6 +10,7 @@ The places are in breaks.toml. This works on a copy of the repository in target/
 
 import argparse
 import filecmp
+import os
 import shutil
 import subprocess
 import sys
@@ -52,10 +53,12 @@ def copy_repository() -> None:
 
 
 def passes(command: list[str]) -> bool:
-    """Runs a command in the copy, and says whether it succeeds."""
+    """Runs a command in the copy, and says whether it succeeds. What it builds stays there too, so
+    that nobody uses it by accident."""
+    env = os.environ | {"CARGO_TARGET_DIR": str(TREE.parent / "target")}
     try:
         done = subprocess.run(
-            command, cwd=TREE, capture_output=True, timeout=60 * MINUTES, check=False
+            command, cwd=TREE, env=env, capture_output=True, timeout=60 * MINUTES, check=False
         )
     except subprocess.TimeoutExpired:
         return False
@@ -63,10 +66,9 @@ def passes(command: list[str]) -> bool:
 
 
 def cargo(arguments: str, *more: str) -> bool:
-    """Runs cargo in the copy, which has a target folder of its own."""
-    target = f"--target-dir={TREE.parent / 'target'}"
+    """Runs cargo in the copy."""
     first, *rest = arguments.split()
-    return passes(["cargo", first, "--quiet", target, *rest, *more])
+    return passes(["cargo", first, "--quiet", *rest, *more])
 
 
 def builds(test: str) -> bool:
