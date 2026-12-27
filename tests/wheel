@@ -1,0 +1,14 @@
+#!/bin/sh -ex
+# Builds the wheel, installs it in an environment of its own, and runs the README's examples and
+# command there. Other arguments go to maturin, such as `-i python3.14t`.
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+folder=$(mktemp -d)
+trap 'rm -r "$folder"' EXIT
+uv run --locked --no-sync maturin build --quiet --release --strip --locked --out "$folder" "$@"
+uv venv --quiet --python 3.12 "$folder/venv"
+uv pip install --quiet --python "$folder/venv/bin/python" "$folder"/*.whl pytest
+"$folder/venv/bin/python" -P -c 'import ferrule; print(ferrule.__file__)'
+"$folder/venv/bin/python" -P -m pytest --quiet -p no:cacheprovider tests/python/test_readme.py
+"$folder/venv/bin/ferrule" run --statistics tests/k/imp/definition.kore \
+    tests/k/imp/results/sum.imp.start.kore >"$folder/end.kore"
