@@ -205,6 +205,18 @@ impl Store {
         }
     }
 
+    /// What a term directly holds: its arguments, its items, or its keys and values.
+    pub fn parts(&self, term: TermId) -> Vec<TermId> {
+        match self.view(term) {
+            View::App { args: parts, .. } | View::List { items: parts, .. } => parts.to_vec(),
+            View::Set(set) => self.items(set),
+            View::Map(map) => {
+                self.entries(map).into_iter().flat_map(|(key, value)| [key, value]).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// The number of the term with this content, which is added if it is new.
     pub(crate) fn add(&mut self, content: Content) -> TermId {
         let mark = self.mark_of(&content);

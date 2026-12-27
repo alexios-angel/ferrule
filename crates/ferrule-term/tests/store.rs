@@ -215,6 +215,23 @@ proptest! {
 }
 
 #[test]
+fn a_term_lists_what_it_holds() {
+    let store = &mut Store::new();
+    let [one, two] = [1, 2].map(|value| store.small_int(value));
+    let app = store.app(SymbolId(0), &[two, one, two]);
+    let list = store.list(SortId(0), &[two, app]);
+    let empty = store.empty_set(SortId(0));
+    let set = store.insert_item(collection(store, empty), list);
+    let empty = store.empty_map(SortId(0));
+    let map = store.insert_entry(collection(store, empty), set, one);
+    assert_eq!(store.parts(app), [two, one, two]);
+    assert_eq!(store.parts(list), [two, app]);
+    assert_eq!(store.parts(set), [list]);
+    assert_eq!(store.parts(map), [set, one]);
+    assert_eq!(store.parts(one), []);
+}
+
+#[test]
 fn machine_integers_are_cut_to_their_width_and_read_both_ways() {
     let mut store = Store::new();
     let mut check = |width: u32, value: u32, unsigned: u32, signed: i32| {

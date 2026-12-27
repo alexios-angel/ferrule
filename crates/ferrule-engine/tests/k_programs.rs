@@ -203,14 +203,8 @@ fn first_of_k_cell(engine: &Engine, store: &Store, start: TermId) -> TermId {
     let mut pending = vec![start];
     while let Some(term) = pending.pop() {
         match store.view(term) {
-            View::App { symbol, args } if symbol == cell => match store.view(args[0]) {
-                View::App { args, .. } => return args[0],
-                other => panic!("this isn't a K sequence: {other:?}"),
-            },
-            View::App { args, .. } => pending.extend(args),
-            View::Map(map) => pending.extend(store.entries(map).iter().map(|entry| entry.1)),
-            View::Set(set) => pending.extend(store.items(set)),
-            _ => {}
+            View::App { symbol, args } if symbol == cell => return store.parts(args[0])[0],
+            _ => pending.extend(store.parts(term)),
         }
     }
     panic!("there is no k cell")
