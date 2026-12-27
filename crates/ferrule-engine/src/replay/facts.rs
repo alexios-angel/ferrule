@@ -6,7 +6,7 @@
 use super::Stopover;
 use super::code::Path;
 use super::record::{Operand, Origin, Question};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 /// Some questions and their answers. They are about the values of one stop.
 pub(super) type Facts = HashMap<Question, bool>;

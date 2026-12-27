@@ -11,6 +11,7 @@ publish.workspace = true
 ferrule-builtins.workspace = true
 ferrule-kore.workspace = true
 ferrule-term.workspace = true
+hashbrown.workspace = true
 stacker.workspace = true
 
 [dev-dependencies]

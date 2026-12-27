@@ -6,7 +6,7 @@ use super::record::{Called, Check, Operand, Operation, Origin, Question};
 use super::young::{Word, Young, integer_word, to_integer, to_word};
 use ferrule_builtins::{Call, Outcome};
 use ferrule_term::{Int, SortId, Store, SymbolId, TermId, View};
-use std::collections::{HashMap, HashSet};
+use hashbrown::{HashMap, HashSet};
 
 type Register = u32;
 type Pc = u32;

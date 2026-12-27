@@ -3,7 +3,7 @@
 
 use crate::engine::Engine;
 use ferrule_term::{Collection, Int, SortId, Store, SymbolId, TermId, View};
-use std::collections::{HashMap, HashSet};
+use hashbrown::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// How much room a thread has to have left, and how much it gets if it hasn't.

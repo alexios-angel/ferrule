@@ -8,7 +8,7 @@ use super::record::{Now, Operand, Operation, Origin, Question, Recording};
 use super::{Entry, Hole, Stopover};
 use ferrule_kore::SortKind;
 use ferrule_term::{Collection, Int, SortId, Store, TermId, View};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 /// A list as far as it is known: items, maybe a list that isn't known, and more items.
 #[derive(Default)]

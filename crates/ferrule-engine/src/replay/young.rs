@@ -8,7 +8,7 @@
 
 use super::collections::{collection, item, size};
 use ferrule_term::{Collection, Int, SortId, Store, SymbolId, TermId, View};
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 /// What a register holds: an integer that is computed with, or a word for a term. Two terms are the
 /// same if their words are. The other way round, that is only certain if none of them is young.

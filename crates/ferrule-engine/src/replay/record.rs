@@ -5,7 +5,7 @@ use crate::unknowns::Unknowns;
 use ferrule_builtins::{Call, Outcome, Problem};
 use ferrule_kore::Definition;
 use ferrule_term::{Int, SortId, Store, SymbolId, TermId, View};
-use std::collections::{HashMap, HashSet};
+use hashbrown::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// In one place, a program goes on with so many different pieces of its text before they are taken

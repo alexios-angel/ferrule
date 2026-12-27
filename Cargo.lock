@@ -384,6 +384,7 @@ dependencies = [
  "ferrule-builtins",
  "ferrule-kore",
  "ferrule-term",
+ "hashbrown",
  "num-bigint",
  "proptest",
  "stacker",
