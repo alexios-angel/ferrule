@@ -1,7 +1,7 @@
 //! What a term can be, and the hash of its content.
 
 use crate::{SortId, Store, SymbolId, TermId};
-use num_bigint::{BigInt, BigUint};
+use num_bigint::{BigInt, BigUint, Sign};
 use std::borrow::Cow;
 
 /// What a term is, borrowed from its store.
@@ -185,7 +185,10 @@ pub(crate) fn hash_head(content: &Content) -> u64 {
         }
         Content::Term(View::Bool(value)) => mix(start, u64::from(value)),
         Content::Term(View::Int(Int::Small(value))) => mix(start, value as u64),
-        Content::Term(View::Int(Int::Big(value))) => mix_bytes(start, &value.to_signed_bytes_le()),
+        Content::Term(View::Int(Int::Big(value))) => {
+            let start = mix(start, u64::from(value.sign() == Sign::Minus));
+            value.iter_u64_digits().fold(start, mix)
+        }
         Content::Term(View::Bits(Bits { width, value })) => match value {
             Word::Small(value) => mix(mix(start, u64::from(width)), value),
             Word::Big(value) => mix_bytes(mix(start, u64::from(width)), &value.to_bytes_le()),
