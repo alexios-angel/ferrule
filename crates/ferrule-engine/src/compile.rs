@@ -6,9 +6,7 @@ use crate::expression::{Expression, Finished};
 use crate::rows::Source;
 use crate::tree::{Goal, Tree};
 use ferrule_builtins::Builtin;
-use ferrule_kore::{
-    CollectionSymbols, Definition, Origin, Role, Rule, RuleKind, SortKind, readable,
-};
+use ferrule_kore::{CollectionSymbols, Definition, Origin, Role, Rule, RuleKind, readable};
 use ferrule_term::{SortId, Store, SymbolId, TermId, View};
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -185,18 +183,9 @@ fn choose_ways(definition: &Definition, equations: &BTreeMap<SymbolId, Vec<&Rule
     (0..).zip(&definition.symbols).map(way).collect()
 }
 
-/// Whether the values of a sort are lists, sets or maps.
-pub(crate) fn is_collection(definition: &Definition, sort: SortId) -> bool {
-    let kind = definition.sort(sort).kind;
-    matches!(kind, SortKind::List(_) | SortKind::Set(_) | SortKind::Map(_))
-}
-
 /// The symbols of the collection that a symbol belongs to, if it is one of them.
 pub(crate) fn collection(definition: &Definition, symbol: SymbolId) -> Option<CollectionSymbols> {
-    let kind = definition.sort(definition.symbol(symbol).result).kind;
-    let (SortKind::List(symbols) | SortKind::Set(symbols) | SortKind::Map(symbols)) = kind else {
-        return None;
-    };
+    let symbols = definition.sort(definition.symbol(symbol).result).kind.collection()?;
     [symbols.unit, symbols.element, symbols.concat].contains(&symbol).then_some(symbols)
 }
 

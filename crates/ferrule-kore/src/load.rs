@@ -409,7 +409,7 @@ impl<'f, 'a> Loader<'f, 'a> {
             store: &mut self.store,
             patterns: &self.syntax.patterns,
             replaced: HashMap::new(),
-            unknown_is_value: false,
+            is_input: false,
         };
         let mut arguments = HashMap::new();
         for &(variable, pattern) in &axiom.arguments {

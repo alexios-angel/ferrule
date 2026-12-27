@@ -1,7 +1,7 @@
 //! Prints terms as KORE, and reads them back.
 
 use crate::Error;
-use crate::definition::{Definition, Role, SortKind};
+use crate::definition::{Definition, Role};
 use crate::from_kore::Converter;
 use crate::printer::write_string;
 use crate::syntax::parse_pattern;
@@ -20,7 +20,7 @@ impl Definition {
         store: &mut Store,
         file: &str,
         text: &str,
-        unknown_is_value: bool,
+        is_input: bool,
     ) -> Result<TermId, Error> {
         let (patterns, root) = parse_pattern(file, text)?;
         let mut converter = Converter {
@@ -28,7 +28,7 @@ impl Definition {
             store,
             patterns: &patterns,
             replaced: HashMap::new(),
-            unknown_is_value,
+            is_input,
         };
         match converter.convert(root) {
             Ok(converted) => Ok(converted.term),
@@ -165,11 +165,8 @@ impl Printed<'_> {
         sort: SortId,
         pending: &mut Vec<Work>,
     ) -> fmt::Result {
-        let (SortKind::List(symbols) | SortKind::Set(symbols) | SortKind::Map(symbols)) =
-            self.definition.sort(sort).kind
-        else {
-            unreachable!("a collection has the sort of a collection")
-        };
+        let symbols = self.definition.sort(sort).kind.collection();
+        let symbols = symbols.expect("a collection has the sort of a collection");
         let mut elements: Vec<Vec<TermId>> = match self.store.view(term) {
             View::Set(set) => self.store.items(set).into_iter().map(|item| vec![item]).collect(),
             View::Map(map) => {

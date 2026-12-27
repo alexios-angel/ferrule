@@ -69,6 +69,18 @@ pub enum SortKind {
     Map(CollectionSymbols),
 }
 
+impl SortKind {
+    /// The symbols that write a list, a set or a map, if the values are one of these.
+    pub fn collection(self) -> Option<CollectionSymbols> {
+        match self {
+            SortKind::List(symbols) | SortKind::Set(symbols) | SortKind::Map(symbols) => {
+                Some(symbols)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// The three symbols with which KORE writes a list, a set or a map.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CollectionSymbols {

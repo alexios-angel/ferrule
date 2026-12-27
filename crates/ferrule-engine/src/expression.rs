@@ -90,9 +90,7 @@ impl Expression<'_> {
         let mut terms = vec![root];
         let mut next = 0;
         while let Some(&term) = terms.get(next) {
-            if let View::App { args, .. } = self.store.view(term) {
-                terms.extend(args.iter().filter(|&&arg| seen.insert(arg)));
-            }
+            terms.extend(self.store.parts(term).into_iter().filter(|&part| seen.insert(part)));
             next += 1;
         }
         // A term has a larger number than its parts, so they come first.
@@ -100,14 +98,11 @@ impl Expression<'_> {
         let mut open = HashSet::new();
         for term in terms {
             let is_open = match self.store.view(term) {
-                View::App { symbol, args } => {
-                    !matches!(self.ways[symbol.0 as usize], Way::Build)
-                        || args.iter().any(|arg| open.contains(arg))
-                }
+                View::App { symbol, .. } => !matches!(self.ways[symbol.0 as usize], Way::Build),
                 View::Unknown { .. } => matches!(self.finished, Finished::Constants),
                 _ => false,
             };
-            if is_open {
+            if is_open || self.store.parts(term).iter().any(|part| open.contains(part)) {
                 open.insert(term);
             }
         }
@@ -129,8 +124,16 @@ impl Expression<'_> {
         if let Some(source) = self.found.get(&term) {
             return Ok(load(source));
         }
-        let View::App { symbol, args } = self.store.view(term) else {
-            return Err(self.missing_variable(term));
+        let (symbol, args) = match self.store.view(term) {
+            View::App { symbol, args } => (symbol, args),
+            View::Unknown { name, .. } => return Err(self.missing_variable(name)),
+            // Only a collection can have open parts in another way.
+            _ => {
+                let sort = self.definition.sort_of(self.store, term);
+                let symbols = self.definition.sort(sort).kind.collection();
+                let symbols = symbols.expect("every other value is finished");
+                return Ok(self.collection(term, symbols));
+            }
         };
         if let Some(symbols) = collection(self.definition, symbol) {
             return Ok(self.collection(term, symbols));
@@ -155,14 +158,8 @@ impl Expression<'_> {
         Ok(args.chain([Work::Emit(instruction)]).collect())
     }
 
-    fn missing_variable(&self, term: TermId) -> String {
-        let name = match self.store.view(term) {
-            View::Unknown { name, .. } => match self.store.view(name) {
-                View::String(name) => name,
-                _ => unreachable!("a name is a string"),
-            },
-            _ => unreachable!("every other term is finished"),
-        };
+    fn missing_variable(&self, name: TermId) -> String {
+        let View::String(name) = self.store.view(name) else { unreachable!("a name is a string") };
         let name = name.strip_prefix("Var").unwrap_or(name);
         format!("the variable {name} isn't on the left side")
     }

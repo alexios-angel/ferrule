@@ -15,7 +15,7 @@ pub(crate) type Problem = (PatternId, String);
 pub(crate) struct Converted {
     pub(crate) term: TermId,
     pub(crate) sort: SortId,
-    /// Whether it is finished: nothing inside is still to be computed or matched.
+    /// Whether nothing inside is still to be computed or matched.
     is_value: bool,
 }
 
@@ -26,7 +26,7 @@ pub(crate) struct Converter<'d, 'p, 'a> {
     /// Variables that stand for something else.
     pub(crate) replaced: HashMap<&'a str, Converted>,
     /// In an input, a variable is a value that nobody knows. In a rule, it is still to be matched.
-    pub(crate) unknown_is_value: bool,
+    pub(crate) is_input: bool,
 }
 
 impl<'a> Converter<'_, '_, 'a> {
@@ -83,7 +83,7 @@ impl<'a> Converter<'_, '_, 'a> {
             _ => 0,
         };
         let term = self.store.unknown(sort, name, width);
-        Ok(Converted { term, sort, is_value: self.unknown_is_value })
+        Ok(Converted { term, sort, is_value: self.is_input })
     }
 
     fn literal(&mut self, sorts: &[WrittenSort], args: &[PatternId]) -> Result<Converted, String> {
@@ -133,58 +133,16 @@ impl<'a> Converter<'_, '_, 'a> {
         let sort = declared.result;
         let is_value = args.iter().all(|arg| arg.is_value);
         let terms: Vec<TermId> = args.iter().map(|arg| arg.term).collect();
-        if is_value && let Some(term) = self.collection(symbol, sort, &terms)? {
+        if self.is_input {
+            let term = self.definition.application(self.store, symbol, &terms)?;
+            return Ok(Converted { term, sort, is_value });
+        }
+        // A key that is there twice only matters when the rule is applied.
+        if is_value && let Ok(Some(term)) = self.definition.collection(self.store, symbol, &terms) {
             return Ok(Converted { term, sort, is_value });
         }
         let is_value = is_value && declared.role == Role::Constructor;
         Ok(Converted { term: self.store.app(symbol, &terms), sort, is_value })
-    }
-
-    /// Puts together a list, a set or a map whose parts are finished.
-    fn collection(
-        &mut self,
-        symbol: SymbolId,
-        sort: SortId,
-        args: &[TermId],
-    ) -> Result<Option<TermId>, String> {
-        let kind = self.definition.sort(sort).kind;
-        let (SortKind::List(symbols) | SortKind::Set(symbols) | SortKind::Map(symbols)) = kind
-        else {
-            return Ok(None);
-        };
-        if ![symbols.unit, symbols.element, symbols.concat].contains(&symbol) {
-            return Ok(None);
-        }
-        let store = &mut *self.store;
-        let empty = match kind {
-            SortKind::List(_) => store.list(sort, &[]),
-            SortKind::Set(_) => store.empty_set(sort),
-            _ => store.empty_map(sort),
-        };
-        if symbol == symbols.unit {
-            return Ok(Some(empty));
-        }
-        if symbol == symbols.element {
-            return Ok(Some(match store.view(empty) {
-                View::Set(set) => store.insert_item(set, args[0]),
-                View::Map(map) => store.insert_entry(map, args[0], args[1]),
-                _ => store.list(sort, args),
-            }));
-        }
-        match (store.view(args[0]), store.view(args[1])) {
-            (View::List { items: a, .. }, View::List { items: b, .. }) => {
-                let items = [a, b].concat();
-                Ok(Some(store.list(sort, &items)))
-            }
-            (View::Set(a), View::Set(b)) => Ok(Some(store.union(a, b))),
-            (View::Map(a), View::Map(b)) => match store.join(a, b) {
-                None if self.unknown_is_value => Err("a key appears twice in this map".to_owned()),
-                // In a rule, this only matters when the rule is applied.
-                joined => Ok(joined),
-            },
-            // One side is unknown.
-            _ => Ok(None),
-        }
     }
 
     fn expect_sort(&self, found: SortId, wanted: SortId) -> Result<(), String> {
@@ -196,7 +154,68 @@ impl<'a> Converter<'_, '_, 'a> {
     }
 }
 
+/// Two lists, sets or maps as one, if both are known.
+fn put_together(
+    store: &mut Store,
+    sort: SortId,
+    a: TermId,
+    b: TermId,
+) -> Result<Option<TermId>, String> {
+    match (store.view(a), store.view(b)) {
+        (View::List { items: a, .. }, View::List { items: b, .. }) => {
+            let items = [a, b].concat();
+            Ok(Some(store.list(sort, &items)))
+        }
+        (View::Set(a), View::Set(b)) => Ok(Some(store.union(a, b))),
+        (View::Map(a), View::Map(b)) => match store.join(a, b) {
+            None => Err("a key appears twice in this map".to_owned()),
+            joined => Ok(joined),
+        },
+        _ => Ok(None),
+    }
+}
+
 impl Definition {
+    /// A symbol applied to arguments, which have to fit it. The parts of a list, a set or a map are
+    /// put together at once, whichever way they are written. A map can't have the same key twice.
+    pub fn application(
+        &self,
+        store: &mut Store,
+        symbol: SymbolId,
+        args: &[TermId],
+    ) -> Result<TermId, String> {
+        let collection = self.collection(store, symbol, args)?;
+        Ok(collection.unwrap_or_else(|| store.app(symbol, args)))
+    }
+
+    /// The list, set or map that this makes, if it makes one and its parts are known.
+    fn collection(
+        &self,
+        store: &mut Store,
+        symbol: SymbolId,
+        args: &[TermId],
+    ) -> Result<Option<TermId>, String> {
+        let sort = self.symbol(symbol).result;
+        let kind = self.sort(sort).kind;
+        let Some(symbols) = kind.collection() else { return Ok(None) };
+        if symbol == symbols.concat {
+            return put_together(store, sort, args[0], args[1]);
+        }
+        if ![symbols.unit, symbols.element].contains(&symbol) {
+            return Ok(None);
+        }
+        let empty = match kind {
+            SortKind::List(_) => return Ok(Some(store.list(sort, args))),
+            SortKind::Set(_) => store.empty_set(sort),
+            _ => store.empty_map(sort),
+        };
+        Ok(Some(match (store.view(empty), args) {
+            (View::Set(set), &[item]) => store.insert_item(set, item),
+            (View::Map(map), &[key, value]) => store.insert_entry(map, key, value),
+            _ => empty,
+        }))
+    }
+
     /// The sort that is written like this.
     pub(crate) fn resolve_sort(&self, sort: &WrittenSort) -> Result<SortId, String> {
         let name = sort.to_string();

@@ -201,6 +201,27 @@ fn a_pattern_takes_any_entry_out_of_a_map() {
     assert_eq!(evaluate("total{}(empty{}())", Limits::default()), int(0));
 }
 
+/// The parts of an input are put together before anything in them is computed.
+#[test]
+fn a_function_inside_a_collection_is_computed() {
+    let evaluate = |question: &str| evaluate(question, Limits::default());
+    let three = format!("inj{{SortInt{{}}, SortKItem{{}}}}({})", sum("2"));
+    let many = |item: &str| {
+        let items = vec![format!("item{{}}({item})"); 100].join(", ");
+        format!("\\left-assoc{{}}(both{{}}({items}))")
+    };
+    assert_eq!(evaluate(&many(&three)), evaluate(&many(&item(3))));
+    let map = |key: &str| {
+        format!("maps{{}}(entry{{}}({key}, {three}), entry{{}}({}, {}))", item(4), item(5))
+    };
+    assert_eq!(evaluate(&map(&three)), evaluate(&map(&item(3))));
+    assert_eq!(evaluate(&format!("total{{}}({})", map(&three))), int(8));
+    // Only the computed keys turn out to be the same.
+    let four =
+        format!("inj{{SortInt{{}}, SortKItem{{}}}}(plus{{}}({ZERO}, \\dv{{SortInt{{}}}}(\"4\")))");
+    assert!(evaluate(&map(&four)).unwrap_err().starts_with("this has no value: "));
+}
+
 #[test]
 fn a_reason_names_the_term() {
     let stops = |question: &str| evaluate(question, Limits::default()).unwrap_err();
