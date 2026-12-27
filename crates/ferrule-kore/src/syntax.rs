@@ -89,7 +89,7 @@ pub struct Sort<'a> {
 }
 
 /// The number of a pattern in [`Patterns`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct PatternId(u32);
 
 /// Every pattern of a file.

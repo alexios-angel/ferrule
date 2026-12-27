@@ -128,6 +128,7 @@ name = "ferrule-kore"
 version = "0.1.0"
 dependencies = [
  "ferrule-term",
+ "num-bigint",
  "proptest",
 ]
 
