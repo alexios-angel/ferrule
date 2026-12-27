@@ -419,6 +419,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrule-symbolic"
+version = "0.1.0"
+dependencies = [
+ "ferrule-builtins",
+ "ferrule-term",
+ "num-bigint",
+ "proptest",
+ "stacker",
+]
+
+[[package]]
 name = "ferrule-term"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f6e71b1d6ec3cad292e9f5c23192ad128fbb467f4c0e8575da2229e1b838d23d # shrinks to plain = Op(add0, 3, [Op(add0, 3, [X, X]), X]), by = Op(and0, 3, [Op(and0, 3, [X, Y]), Op(shl0, 3, [Op(add0, 3, [X, X]), X])])
+cc 986f8704998e83ab14737c8621565e990e4ee105406be39d1f78905a27e56cc3 # shrinks to plain = Op(add0, 3, [Op(and0, 3, [Number(2, 3), Op(and0, 3, [X, Y])]), X])
+cc 6df57f7bf4449dd7c6369ff82b851fdcf61d2848378244dd4fa8842ad02c08ae # shrinks to plain = X, by = Op(and0, 6, [Op(mul0, 6, [Op(concat0, 6, [X, Number(1, 3)]), Op(concat0, 6, [Op(ult0, 1, [Number(0, 3), Number(1, 3)]), Number(32, 5)])]), Op(concat0, 6, [X, Number(8, 3)])])

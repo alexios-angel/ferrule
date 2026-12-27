@@ -1,0 +1,207 @@
+//! Every simplification gives the same number as the operation itself, for every small input.
+
+use crate::input::Input;
+use crate::op::{Op, compute, ones};
+use crate::value::{ValueId, Values};
+use num_bigint::BigUint;
+use proptest::prelude::*;
+
+/// An expression that no rule has touched.
+#[derive(Clone, Debug)]
+enum Plain {
+    Number(u32, u32),
+    X,
+    Y,
+    Op(Op, u32, Vec<Plain>),
+}
+
+const WIDTH: u32 = 3;
+
+impl Plain {
+    fn width(&self) -> u32 {
+        match self {
+            Plain::Number(_, width) | Plain::Op(_, width, _) => *width,
+            Plain::X | Plain::Y => WIDTH,
+        }
+    }
+
+    fn build(&self, values: &mut Values) -> ValueId {
+        match self {
+            Plain::Number(number, width) => values.number(*width, &BigUint::from(*number)),
+            Plain::X => values.input("x", WIDTH),
+            Plain::Y => values.input("y", WIDTH),
+            Plain::Op(op, width, args) => {
+                let args: Vec<ValueId> = args.iter().map(|arg| arg.build(values)).collect();
+                values.apply(*op, *width, &args)
+            }
+        }
+    }
+
+    fn compute(&self, x: u32, y: u32) -> BigUint {
+        match self {
+            Plain::Number(number, width) => BigUint::from(*number) & ones(*width),
+            Plain::X => x.into(),
+            Plain::Y => y.into(),
+            Plain::Op(op, width, args) => {
+                let known: Vec<(BigUint, u32)> =
+                    args.iter().map(|arg| (arg.compute(x, y), arg.width())).collect();
+                let known: Vec<(&BigUint, u32)> =
+                    known.iter().map(|(value, width)| (value, *width)).collect();
+                compute(*op, *width, &known)
+            }
+        }
+    }
+
+    /// The same with another width, by one of the operations that do that.
+    fn resized(self, width: u32, how: u32) -> Plain {
+        let own = self.width();
+        if own > width {
+            return Plain::Op(Op::Slice(how % (own - width + 1)), width, vec![self]);
+        }
+        if own == width {
+            return self;
+        }
+        match how % 3 {
+            0 => Plain::Op(Op::Sext, width, vec![self]),
+            1 => Plain::Op(Op::Concat, width, vec![Plain::Number(0, width - own), self]),
+            _ => Plain::Op(Op::Concat, width, vec![self, Plain::Number(how, width - own)]),
+        }
+    }
+}
+
+fn combine(a: Plain, b: Plain, c: Plain, op: u32, how: u32) -> Plain {
+    const ALIKE: [Op; 8] =
+        [Op::Add, Op::Mul, Op::And, Op::Or, Op::Xor, Op::Shl, Op::Lshr, Op::Ashr];
+    let width = a.width();
+    let two = |b: Plain| vec![a.clone(), b.resized(width, how)];
+    match op {
+        0..8 if op >= 5 && how.is_multiple_of(2) => {
+            Plain::Op(ALIKE[op as usize], width, vec![a.clone(), b])
+        }
+        0..8 => Plain::Op(ALIKE[op as usize], width, two(b)),
+        8 => Plain::Op(Op::Not, width, vec![a]),
+        9..12 => Plain::Op([Op::Eq, Op::Ult, Op::Slt][op as usize - 9], 1, two(b)),
+        12 => {
+            let mut args = two(b);
+            args.insert(0, c.resized(1, how));
+            Plain::Op(Op::Ite, width, args)
+        }
+        13 if width + b.width() <= 9 => Plain::Op(Op::Concat, width + b.width(), vec![a, b]),
+        14 => a.resized(how % 6 + 1, how / 6),
+        _ => {
+            let op = [Op::Udiv, Op::Urem, Op::Sdiv, Op::Srem][how as usize / 2 % 4];
+            let by = if how.is_multiple_of(2) {
+                b.resized(width, how)
+            } else {
+                Plain::Number(how, width)
+            };
+            Plain::Op(op, width, vec![a, by])
+        }
+    }
+}
+
+fn plain() -> impl Strategy<Value = Plain> {
+    let leaf = prop_oneof![
+        Just(Plain::X),
+        Just(Plain::Y),
+        (0..8u32).prop_map(|number| Plain::Number(number, WIDTH)),
+        (0..64u32, 1..6u32).prop_map(|(number, width)| Plain::Number(number, width)),
+    ];
+    leaf.prop_recursive(5, 40, 3, |inner| {
+        (inner.clone(), inner.clone(), inner, 0..17u32, 0..64u32)
+            .prop_map(|(a, b, c, op, how)| combine(a, b, c, op, how))
+    })
+}
+
+fn input(x: u32, y: u32) -> Input {
+    let mut input = Input::default();
+    input.values.insert("x".into(), x.into());
+    input.values.insert("y".into(), y.into());
+    input
+}
+
+/// What the normal form of a value gives. Two values with the same one count as equal, so it has to
+/// be right even where nobody computes with it.
+fn from_polynomial(values: &mut Values, value: ValueId, input: &mut Input) -> BigUint {
+    let polynomial = std::sync::Arc::clone(values.polynomial(value));
+    let mut sum = BigUint::ZERO;
+    for (product, factor) in &polynomial.terms {
+        let parts = product.iter().map(|&part| values.evaluate(part, input));
+        sum += parts.product::<BigUint>() * factor;
+    }
+    sum & ones(polynomial.width)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { max_shrink_iters: 20_000, ..ProptestConfig::default() })]
+
+    #[test]
+    fn simplified_values_stay_equal(plain in plain()) {
+        let mut values = Values::default();
+        let value = plain.build(&mut values);
+        prop_assert_eq!(values.width(value), plain.width());
+        for x in 0..1 << WIDTH {
+            for y in 0..1 << WIDTH {
+                let found = values.evaluate(value, &mut input(x, y));
+                prop_assert_eq!(found, plain.compute(x, y), "x = {}, y = {}", x, y);
+                for value in values.all() {
+                    let given = &mut input(x, y);
+                    let found = from_polynomial(&mut values, value, given);
+                    let wanted = values.evaluate(value, given);
+                    prop_assert_eq!(found, wanted, "{:?}, x = {}, y = {}", values.node(value), x, y);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn replacing_a_value_is_like_changing_the_input(plain in plain(), by in plain()) {
+        let mut values = Values::default();
+        let by = by.resized(WIDTH, 1);
+        let (value, by_value) = (plain.build(&mut values), by.build(&mut values));
+        let old = values.input("x", WIDTH);
+        let changed = values.replace(value, old, by_value, &mut Default::default());
+        for x in 0..1 << WIDTH {
+            for y in 0..1 << WIDTH {
+                let new = u32::try_from(by.compute(x, y)).unwrap();
+                let found = values.evaluate(changed, &mut input(x, y));
+                prop_assert_eq!(found, plain.compute(new, y), "x = {}, y = {}", x, y);
+            }
+        }
+    }
+}
+
+/// Equal formulas become the same value, without any solver.
+#[test]
+fn mixed_arithmetic_has_one_form() {
+    let mut values = Values::default();
+    let (x, y) = (values.input("x", 64), values.input("y", 64));
+    let (and, or, xor) = (values.and(x, y), values.or(x, y), values.apply(Op::Xor, 64, &[x, y]));
+    let sum = values.plus(x, y);
+    // x + y = (x ^ y) + 2 * (x & y) = (x | y) + (x & y)
+    let twice = values.plus(and, and);
+    assert_eq!(values.plus(xor, twice), sum);
+    assert_eq!(values.plus(or, and), sum);
+}
+
+#[test]
+fn a_product_can_be_split_by_common_bits() {
+    let mut values = Values::default();
+    let [x, y] = ["x", "y"].map(|name| values.input(name, 64));
+    let [not_x, not_y] = [x, y].map(|value| values.not(value));
+    // x * y = (x & y) * (x | y) + (x & ~y) * (~x & y)
+    let common = [values.and(x, y), values.or(x, y)];
+    let apart = [values.and(x, not_y), values.and(not_x, y)];
+    let [common, apart, product] =
+        [common, apart, [x, y]].map(|both| values.apply(Op::Mul, 64, &both));
+    assert_eq!(values.plus(common, apart), product);
+}
+
+#[test]
+fn the_parts_of_a_value_make_it_again() {
+    let mut values = Values::default();
+    let [x, y] = ["x", "y"].map(|name| values.input(name, 64));
+    let product = values.apply(Op::Mul, 64, &[x, y]);
+    let halves = [values.part(product, 32, 32), values.part(product, 0, 32)];
+    assert_eq!(values.join(&halves), product);
+}

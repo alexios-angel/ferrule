@@ -1,0 +1,20 @@
+[package]
+name = "ferrule-symbolic"
+description = "Runs programs whose input isn't known, and answers questions about them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferrule-builtins.workspace = true
+ferrule-term.workspace = true
+num-bigint.workspace = true
+stacker.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
