@@ -23,6 +23,8 @@ dev = [
     "ruff>=0.17",
     "ty>=0.0.1",
 ]
+# Checks the answers of Z3. It has no wheel for a Python without the global interpreter lock.
+solver = ["cvc5>=1.5.0"]
 
 [build-system]
 requires = ["maturin>=1.17,<2"]
@@ -35,6 +37,7 @@ python-source = "python"
 
 # Build again when the Rust changes, not only when this file does.
 [tool.uv]
+default-groups = ["dev", "solver"]
 cache-keys = [
     { file = "pyproject.toml" },
     { file = "Cargo.toml" },
