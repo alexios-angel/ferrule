@@ -8,7 +8,9 @@
 //! below the top never holds just one entry. A set is a map from each item to itself.
 
 use crate::content::{Collection, Content};
+use crate::store::number;
 use crate::{SortId, Store, TermId, View};
+use std::borrow::Cow;
 
 /// The bits of a hash that one level uses.
 const BITS: u32 = 4;
@@ -31,6 +33,13 @@ enum Rest {
 /// Where a key sits in a branch, as one bit of its two masks.
 fn place(hash: u64, level: u32) -> u16 {
     1 << ((hash >> (level * BITS)) & 15)
+}
+
+/// The bits of a hash in the order in which the levels use them, from the highest one on. So sorted
+/// keys lie next to each other if they go to the same tree.
+fn path(hash: u64) -> u64 {
+    let bytes = hash.swap_bytes();
+    (bytes >> 4) & 0x0F0F_0F0F_0F0F_0F0F | (bytes & 0x0F0F_0F0F_0F0F_0F0F) << 4
 }
 
 /// How many bits of `mask` come before `bit`.
@@ -112,6 +121,16 @@ impl Store {
         self.add(Content::Term(View::Map(map)))
     }
 
+    /// The map with many entries added at once, which win over its own ones. Each of them has another
+    /// key. That is faster than one after the other, because each part of the map is made only once.
+    pub fn insert_entries(&mut self, map: Collection, entries: &[(TermId, TermId)]) -> TermId {
+        let mut new: Vec<(u64, Entry)> =
+            entries.iter().map(|&entry| self.with_path(entry)).collect();
+        new.sort_unstable();
+        let map = if new.is_empty() { map } else { self.insert_sorted(map, &new) };
+        self.add(Content::Term(View::Map(map)))
+    }
+
     /// The map without this key.
     pub fn remove_entry(&mut self, map: Collection, key: TermId) -> TermId {
         let map = self.remove(map, key);
@@ -169,69 +188,73 @@ impl Store {
     }
 
     fn insert(&mut self, map: Collection, key: TermId, value: TermId) -> Collection {
-        if map.size == 0 {
-            let root = self.single(0, (key, value));
-            return Collection { size: 1, root, ..map };
-        }
-        let known = self.get(map, key);
-        if known == Some(value) {
+        if self.get(map, key) == Some(value) {
             return map;
         }
-        let root = self.insert_below(map.root, 0, (key, value));
-        Collection { size: map.size + u32::from(known.is_none()), root, ..map }
+        self.insert_sorted(map, &[self.with_path((key, value))])
     }
 
-    /// A branch with one entry. Only the top of a tree may be one.
-    fn single(&mut self, level: u32, entry: Entry) -> TermId {
-        let entries = place(self.hash(entry.0), level);
-        self.add(Content::Branch { entries, branches: 0, items: &[entry.0, entry.1] })
+    fn with_path(&self, entry: Entry) -> (u64, Entry) {
+        (path(self.hash(entry.0)), entry)
     }
 
-    fn insert_below(&mut self, node: TermId, level: u32, entry: Entry) -> TermId {
-        let (mut entries, mut branches, mut items) = match self.content(node) {
-            Content::Branch { entries, branches, items } => (entries, branches, items.to_vec()),
-            Content::Bucket { items } => {
-                let mut all: Vec<Entry> = pairs(items).filter(|old| old.0 != entry.0).collect();
-                all.push(entry);
-                return self.bucket(all);
+    /// The map with some entries added, which are sorted by the paths of their keys.
+    fn insert_sorted(&mut self, map: Collection, new: &[(u64, Entry)]) -> Collection {
+        let root = (map.size > 0).then_some(map.root);
+        let mut size = map.size + number(new.len());
+        let root = self.merge(root, 0, new, &mut size);
+        Collection { size, root, ..map }
+    }
+
+    /// A tree with more entries, which win over its own ones. They are sorted by the paths of their
+    /// keys. For each one that takes the place of an older one, `size` gets smaller.
+    fn merge(
+        &mut self,
+        tree: Option<TermId>,
+        level: u32,
+        new: &[(u64, Entry)],
+        size: &mut u32,
+    ) -> TermId {
+        let mut node = tree.map_or_else(Node::default, |tree| self.node(tree));
+        if level == LEVELS {
+            let mut all: Vec<Entry> = pairs(&node.items).collect();
+            all.retain(|old| !has_key(new, old.0));
+            *size -= number(node.items.len() / 2 - all.len());
+            all.extend(new.iter().map(|&(_, entry)| entry));
+            return self.bucket(all);
+        }
+        let place = |entry: &(u64, Entry)| (entry.0 >> (60 - BITS * level)) & 15;
+        for here in new.chunk_by(|a, b| place(a) == place(b)) {
+            let bit = 1 << place(&here[0]);
+            let old = node.entry(bit);
+            let left = old.filter(|old| !has_key(here, old.0));
+            *size -= u32::from(old != left);
+            let mut all = Cow::Borrowed(here);
+            if let Some(left) = left {
+                all.to_mut().push(self.with_path(left));
+                all.to_mut().sort_unstable();
             }
+            match (&*all, node.tree(bit)) {
+                (&[(_, only)], None) => node.set_entry(bit, only),
+                (all, tree) => node.set_tree(bit, self.merge(tree, level + 1, all, size)),
+            }
+        }
+        self.branch(&node)
+    }
+
+    /// The parts of a node.
+    fn node(&self, tree: TermId) -> Node {
+        let (entries, branches, items) = match self.content(tree) {
+            Content::Branch { entries, branches, items } => (entries, branches, items),
+            Content::Bucket { items } => (0, 0, items),
             Content::Term(_) => unreachable!("a tree consists of branches and buckets"),
         };
-        let bit = place(self.hash(entry.0), level);
-        let at = 2 * before(entries, bit);
-        let first_tree = 2 * entries.count_ones() as usize;
-        if branches & bit != 0 {
-            let tree = first_tree + before(branches, bit);
-            items[tree] = self.insert_below(items[tree], level + 1, entry);
-        } else if entries & bit == 0 {
-            entries |= bit;
-            items.splice(at..at, [entry.0, entry.1]);
-        } else if items[at] == entry.0 {
-            items[at + 1] = entry.1;
-        } else {
-            // Two keys for one place: both move into a new tree below it.
-            let tree = self.two(level + 1, (items[at], items[at + 1]), entry);
-            items.insert(first_tree + before(branches, bit), tree);
-            items.drain(at..at + 2);
-            entries &= !bit;
-            branches |= bit;
-        }
-        self.add(Content::Branch { entries, branches, items: &items })
+        Node { entries, branches, items: items.to_vec() }
     }
 
-    /// A tree with two entries.
-    fn two(&mut self, level: u32, a: Entry, b: Entry) -> TermId {
-        if level == LEVELS {
-            return self.bucket(vec![a, b]);
-        }
-        let (at_a, at_b) = (place(self.hash(a.0), level), place(self.hash(b.0), level));
-        if at_a == at_b {
-            let tree = self.two(level + 1, a, b);
-            return self.add(Content::Branch { entries: 0, branches: at_a, items: &[tree] });
-        }
-        let (a, b) = if at_a < at_b { (a, b) } else { (b, a) };
-        let items = [a.0, a.1, b.0, b.1];
-        self.add(Content::Branch { entries: at_a | at_b, branches: 0, items: &items })
+    fn branch(&mut self, node: &Node) -> TermId {
+        let Node { entries, branches, ref items } = *node;
+        self.add(Content::Branch { entries, branches, items })
     }
 
     fn bucket(&mut self, mut entries: Vec<Entry>) -> TermId {
@@ -248,51 +271,100 @@ impl Store {
         match self.remove_below(map.root, 0, key) {
             Rest::Unchanged => map,
             Rest::Empty => Collection { size, root: TermId(0), ..map },
-            Rest::One(entry) => Collection { size, root: self.single(0, entry), ..map },
+            Rest::One(entry) => {
+                self.insert_sorted(Collection { size: 0, ..map }, &[self.with_path(entry)])
+            }
             Rest::Tree(root) => Collection { size, root, ..map },
         }
     }
 
-    fn remove_below(&mut self, node: TermId, level: u32, key: TermId) -> Rest {
-        let (mut entries, mut branches, mut items) = match self.content(node) {
-            Content::Branch { entries, branches, items } => (entries, branches, items.to_vec()),
-            Content::Bucket { items } => {
-                let left: Vec<Entry> = pairs(items).filter(|entry| entry.0 != key).collect();
-                return match left[..] {
-                    _ if 2 * left.len() == items.len() => Rest::Unchanged,
-                    [entry] => Rest::One(entry),
-                    _ => Rest::Tree(self.bucket(left)),
-                };
-            }
-            Content::Term(_) => unreachable!("a tree consists of branches and buckets"),
-        };
-        let bit = place(self.hash(key), level);
-        let at = 2 * before(entries, bit);
-        let tree = 2 * entries.count_ones() as usize + before(branches, bit);
-        if entries & bit != 0 && items[at] == key {
-            entries &= !bit;
-            items.drain(at..at + 2);
-        } else if branches & bit != 0 {
-            match self.remove_below(items[tree], level + 1, key) {
-                Rest::Unchanged => return Rest::Unchanged,
-                Rest::Tree(below) => items[tree] = below,
-                Rest::One(entry) => {
-                    items.remove(tree);
-                    items.splice(at..at, [entry.0, entry.1]);
-                    branches &= !bit;
-                    entries |= bit;
-                }
-                Rest::Empty => unreachable!("a tree below the top has at least two entries"),
-            }
-        } else {
-            return Rest::Unchanged;
+    fn remove_below(&mut self, tree: TermId, level: u32, key: TermId) -> Rest {
+        let mut node = self.node(tree);
+        if level == LEVELS {
+            let left: Vec<Entry> = pairs(&node.items).filter(|entry| entry.0 != key).collect();
+            return match left[..] {
+                _ if 2 * left.len() == node.items.len() => Rest::Unchanged,
+                [entry] => Rest::One(entry),
+                _ => Rest::Tree(self.bucket(left)),
+            };
         }
-        match (entries.count_ones(), branches) {
+        let bit = place(self.hash(key), level);
+        match (node.entry(bit), node.tree(bit)) {
+            (Some(entry), _) if entry.0 == key => node.clear(bit),
+            (_, Some(tree)) => match self.remove_below(tree, level + 1, key) {
+                Rest::Unchanged => return Rest::Unchanged,
+                Rest::Tree(below) => node.set_tree(bit, below),
+                Rest::One(entry) => node.set_entry(bit, entry),
+                Rest::Empty => unreachable!("a tree below the top has at least two entries"),
+            },
+            _ => return Rest::Unchanged,
+        }
+        match (node.entries.count_ones(), node.branches) {
             (0, 0) => Rest::Empty,
-            (1, 0) => Rest::One((items[0], items[1])),
-            _ => Rest::Tree(self.add(Content::Branch { entries, branches, items: &items })),
+            (1, 0) => Rest::One((node.items[0], node.items[1])),
+            _ => Rest::Tree(self.branch(&node)),
         }
     }
+}
+
+/// A node while it changes. A bucket has only items.
+#[derive(Default)]
+struct Node {
+    entries: u16,
+    branches: u16,
+    items: Vec<TermId>,
+}
+
+impl Node {
+    /// Where the entry with this bit is among the items, or would be.
+    fn entry_at(&self, bit: u16) -> usize {
+        2 * before(self.entries, bit)
+    }
+
+    /// The same for a tree.
+    fn tree_at(&self, bit: u16) -> usize {
+        2 * self.entries.count_ones() as usize + before(self.branches, bit)
+    }
+
+    fn entry(&self, bit: u16) -> Option<Entry> {
+        let at = self.entry_at(bit);
+        (self.entries & bit != 0).then(|| (self.items[at], self.items[at + 1]))
+    }
+
+    fn tree(&self, bit: u16) -> Option<TermId> {
+        (self.branches & bit != 0).then(|| self.items[self.tree_at(bit)])
+    }
+
+    /// Takes away the entry or the tree with this bit.
+    fn clear(&mut self, bit: u16) {
+        if self.entries & bit != 0 {
+            let at = self.entry_at(bit);
+            self.items.drain(at..at + 2);
+            self.entries &= !bit;
+        } else if self.branches & bit != 0 {
+            self.items.remove(self.tree_at(bit));
+            self.branches &= !bit;
+        }
+    }
+
+    /// Puts an entry in the place of what was there.
+    fn set_entry(&mut self, bit: u16, (key, value): Entry) {
+        self.clear(bit);
+        let at = self.entry_at(bit);
+        self.items.splice(at..at, [key, value]);
+        self.entries |= bit;
+    }
+
+    fn set_tree(&mut self, bit: u16, tree: TermId) {
+        self.clear(bit);
+        self.items.insert(self.tree_at(bit), tree);
+        self.branches |= bit;
+    }
+}
+
+/// Whether one of these entries has this key.
+fn has_key(entries: &[(u64, Entry)], key: TermId) -> bool {
+    entries.iter().any(|(_, entry)| entry.0 == key)
 }
 
 /// The entries in a run of alternating keys and values.
@@ -363,6 +435,27 @@ mod tests {
             let backwards: Vec<_> = forwards.iter().rev().copied().collect();
             prop_assert_eq!(build(&mut store, &forwards), map);
             prop_assert_eq!(build(&mut store, &backwards), map);
+        }
+
+        /// Entries that are added at once make the same map as one after the other.
+        #[test]
+        fn many_entries_can_be_added_at_once(
+            old in prop::collection::btree_map(0i64..40, 0i64..3, 0..30),
+            new in prop::collection::btree_map(0i64..40, 0i64..3, 0..30),
+            hash_mask in prop::sample::select(vec![0, 3, 0x1FF, u64::MAX]),
+        ) {
+            let mut store = Store::with_weak_hashes(hash_mask);
+            let entries = |map: &BTreeMap<i64, i64>| -> Vec<(i64, i64)> {
+                map.iter().map(|(&key, &value)| (key, value)).collect()
+            };
+            let map = build(&mut store, &entries(&old));
+            let more = entries(&new).into_iter();
+            let more = more.map(|(key, value)| (store.small_int(key), store.small_int(value)));
+            let more: Vec<(TermId, TermId)> = more.collect();
+            let both = store.insert_entries(collection(&store, map), &more);
+            let mut expected = old;
+            expected.extend(new);
+            prop_assert_eq!(both, build(&mut store, &entries(&expected)));
         }
 
         #[test]

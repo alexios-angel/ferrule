@@ -72,7 +72,7 @@ impl Span {
 }
 
 /// A length as a `u32`. The memory limit stops a store long before this could fail.
-fn number(length: usize) -> u32 {
+pub(crate) fn number(length: usize) -> u32 {
     u32::try_from(length).expect("a store holds fewer than 2^32 things")
 }
 

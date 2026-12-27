@@ -541,3 +541,17 @@ file = "crates/ferrule-term/src/store.rs"
 old = "(own & (bit - 1)).count_ones()) as usize)"
 new = "(own & bit).count_ones()) as usize)"
 test = "test -p ferrule-term --test store"
+
+[[break]]
+why = "a map counts a key twice when its value changes"
+file = "crates/ferrule-term/src/map.rs"
+old = "            *size -= u32::from(old != left);\n"
+new = ""
+test = "test -p ferrule-term --lib"
+
+[[break]]
+why = "a map loses an entry when another one needs its place"
+file = "crates/ferrule-term/src/map.rs"
+old = "            if let Some(left) = left {"
+new = "            if let Some(left) = left.filter(|_| false) {"
+test = "test -p ferrule-term --lib"
