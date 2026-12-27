@@ -9,11 +9,15 @@ publish.workspace = true
 
 [dependencies]
 ferrule-builtins.workspace = true
+ferrule-engine.workspace = true
+ferrule-kore.workspace = true
+ferrule-smt.workspace = true
 ferrule-term.workspace = true
 num-bigint.workspace = true
 stacker.workspace = true
 
 [dev-dependencies]
+ferrule-front.workspace = true
 proptest.workspace = true
 
 [lints]

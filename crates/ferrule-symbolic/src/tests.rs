@@ -2,7 +2,10 @@
 
 use crate::input::Input;
 use crate::op::{Op, compute, ones};
+use crate::question::{Possible, Question};
+use crate::rules::Rules;
 use crate::value::{ValueId, Values};
+use ferrule_engine::Limits;
 use num_bigint::BigUint;
 use proptest::prelude::*;
 
@@ -169,6 +172,40 @@ proptest! {
             }
         }
     }
+}
+
+/// Z3 has to understand every operation as we do. It gets an input and is asked for another result.
+#[test]
+fn z3_computes_the_same() {
+    let options = crate::Options {
+        solver: std::path::Path::new("z3"),
+        limits: Limits::default(),
+        save_queries: None,
+    };
+    let mut runner = proptest::test_runner::TestRunner::default();
+    let given = (plain(), 0..1u32 << WIDTH, 0..1u32 << WIDTH);
+    let result = runner.run(&given, |(plain, x, y)| {
+        let mut interrupted = || false;
+        check_z3(&mut Question::new(&options, Rules::default(), &mut interrupted), &plain, x, y)
+    });
+    result.unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn check_z3(question: &mut Question, plain: &Plain, x: u32, y: u32) -> Result<(), TestCaseError> {
+    let values = &mut question.context.values;
+    let value = plain.build(values);
+    let wanted = values.number(plain.width(), &plain.compute(x, y));
+    let is_wanted = values.equal(value, wanted);
+    let given = [("x", x), ("y", y)].map(|(name, number)| {
+        let (input, number) = (values.input(name, WIDTH), values.small(WIDTH, number.into()));
+        values.equal(input, number)
+    });
+    let other = values.not(is_wanted);
+    let same = question.possible(&[given[0], given[1], is_wanted], &[]);
+    prop_assert!(matches!(same, Possible::Yes(_)), "x = {}, y = {}", x, y);
+    let different = question.possible(&[given[0], given[1], other], &[]);
+    prop_assert!(matches!(different, Possible::No), "x = {}, y = {}", x, y);
+    Ok(())
 }
 
 /// Equal formulas become the same value, without any solver.

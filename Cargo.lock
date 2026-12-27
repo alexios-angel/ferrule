@@ -423,6 +423,10 @@ name = "ferrule-symbolic"
 version = "0.1.0"
 dependencies = [
  "ferrule-builtins",
+ "ferrule-engine",
+ "ferrule-front",
+ "ferrule-kore",
+ "ferrule-smt",
  "ferrule-term",
  "num-bigint",
  "proptest",
