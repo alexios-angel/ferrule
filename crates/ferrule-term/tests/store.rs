@@ -210,6 +210,19 @@ fn machine_integers_are_cut_to_their_width_and_read_both_ways() {
     check(0, 1, 0, 0);
 }
 
+#[test]
+fn an_integer_wraps_around_the_width() {
+    let store = &mut Store::new();
+    for (width, value, wanted) in
+        [(8, -1, 0xFF), (8, 0x100, 0), (8, -0x80, 0x80), (8, -0x181, 0x7F), (100, 5, 5)]
+    {
+        let wrapped = store.wrap(width, &BigInt::from(value));
+        assert_eq!(wrapped, store.bits(width, &BigUint::from(wanted as u32)), "{value}");
+    }
+    let (all, power) = (store.wrap(100, &BigInt::from(-1)), BigUint::from(1u32) << 100u32);
+    assert_eq!(all, store.bits(100, &(power - 1u32)));
+}
+
 /// The limit on memory rests on this number.
 #[test]
 fn big_numbers_count_as_memory_once() {

@@ -315,6 +315,12 @@ impl Store {
         self.term(View::Bits(Bits { width, value: word }))
     }
 
+    /// A machine integer that holds `value`, modulo 2 to the power of `width`.
+    pub fn wrap(&mut self, width: u32, value: &BigInt) -> TermId {
+        let cut: BigInt = value & ((BigInt::from(1) << width) - 1i32);
+        self.bits(width, cut.magnitude())
+    }
+
     /// Text.
     pub fn string(&mut self, text: &str) -> TermId {
         self.term(View::String(text))
