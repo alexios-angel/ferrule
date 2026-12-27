@@ -251,6 +251,9 @@ impl<'py> Converter<'_, 'py> {
         place: Option<SortId>,
         depth: u32,
     ) -> Result<Typed, Wrong> {
+        if let (Some(sort), Some(chain)) = (place, self.terms.language.places.chain(place)) {
+            return Ok((self.chain(data, chain, depth)?, sort));
+        }
         let (sort, inside) = self.collection(place, Class::List)?;
         let items = data.iter().enumerate().map(|(index, item)| {
             let item = self.convert(&item, Some(inside[0]), depth + 1);
@@ -258,6 +261,24 @@ impl<'py> Converter<'_, 'py> {
         });
         let items = items.collect::<Result<Vec<TermId>, Wrong>>()?;
         Ok((self.terms.lock().list(sort, &items), sort))
+    }
+
+    /// A list whose sort is made by the definition, such as `List{Exp, ","}`.
+    fn chain(
+        &self,
+        data: &Bound<'py, PyList>,
+        (cons, empty): (SymbolId, SymbolId),
+        depth: u32,
+    ) -> Result<TermId, Wrong> {
+        let inside = self.terms.language.engine.definition().symbol(cons).args[0];
+        let items = data.iter().enumerate().map(|(index, item)| {
+            let item = self.convert(&item, Some(inside), depth + 1);
+            item.map_err(|wrong| wrong.at(format!("[{index}]")))
+        });
+        let items = items.collect::<Result<Vec<TermId>, Wrong>>()?;
+        let mut store = self.terms.lock();
+        let end = store.app(empty, &[]);
+        Ok(items.into_iter().rev().fold(end, |rest, item| store.app(cons, &[item, rest])))
     }
 
     fn set(

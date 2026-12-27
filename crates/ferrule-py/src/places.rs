@@ -1,7 +1,8 @@
 //! Which sort a piece of Python data gets, depending on the place where it stands.
 
-use ferrule_kore::{Definition, SortKind};
-use ferrule_term::SortId;
+use ferrule_kore::{Definition, SortKind, readable};
+use ferrule_term::{SortId, SymbolId};
+use std::collections::HashMap;
 
 /// The classes of Python data that become values.
 #[derive(Clone, Copy)]
@@ -57,19 +58,40 @@ pub(crate) enum Fitting {
 
 /// The answer for each place and class. A place is the sort that an argument has to have, and the
 /// last one is a place where anything can be.
-pub(crate) struct Places(Vec<[Fitting; Class::ALL.len()]>);
+pub(crate) struct Places {
+    fitting: Vec<[Fitting; Class::ALL.len()]>,
+    /// For each sort such as `List{Exp, ","}`, what puts an item before others, and the empty list.
+    chains: HashMap<SortId, (SymbolId, SymbolId)>,
+}
 
 impl Places {
     pub(crate) fn new(definition: &Definition) -> Places {
         let places = sorts(definition).map(Some).chain([None]);
         let fitting = |place| Class::ALL.map(|class| fitting(definition, place, class));
-        Places(places.map(fitting).collect())
+        Places { fitting: places.map(fitting).collect(), chains: chains(definition) }
+    }
+
+    /// How to build the lists of this sort, if it is one that the definition has made.
+    pub(crate) fn chain(&self, place: Option<SortId>) -> Option<(SymbolId, SymbolId)> {
+        self.chains.get(&place?).copied()
     }
 
     pub(crate) fn fitting(&self, place: Option<SortId>, class: Class) -> Fitting {
-        let index = place.map_or(self.0.len() - 1, |sort| sort.0 as usize);
-        self.0[index][class as usize]
+        let index = place.map_or(self.fitting.len() - 1, |sort| sort.0 as usize);
+        self.fitting[index][class as usize]
     }
+}
+
+fn chains(definition: &Definition) -> HashMap<SortId, (SymbolId, SymbolId)> {
+    let names =
+        || (0..).map(SymbolId).zip(definition.symbols.iter().map(|symbol| readable(&symbol.name)));
+    let labels: HashMap<String, SymbolId> = names().map(|(id, name)| (name, id)).collect();
+    // The empty list of `Exps` is called `.List{"exps"}_Exps`, where `exps` puts an item before it.
+    let chain = |(empty, name): (SymbolId, String)| {
+        let (label, _) = name.strip_prefix(".List{\"")?.rsplit_once("\"}")?;
+        Some((definition.symbol(empty).result, (*labels.get(label)?, empty)))
+    };
+    names().filter_map(chain).collect()
 }
 
 fn sorts(definition: &Definition) -> impl Iterator<Item = SortId> {
