@@ -60,15 +60,15 @@ test = "-p ferrule-builtins"
 [[break]]
 why = "a machine integer grows without its sign"
 file = "crates/ferrule-builtins/src/mint.rs"
-old = 'hook: "MINT.sext", run: |call| one(call, Signed, |a| a)'
-new = 'hook: "MINT.sext", run: |call| one(call, Unsigned, |a| a)'
+old = 'hook: "MINT.sext", args: 1, run: |call| one(call, Signed, |a| a)'
+new = 'hook: "MINT.sext", args: 1, run: |call| one(call, Unsigned, |a| a)'
 test = "-p ferrule-builtins"
 
 [[break]]
 why = "a machine integer grows with a sign that nobody asked for"
 file = "crates/ferrule-builtins/src/mint.rs"
-old = 'hook: "MINT.round", run: |call| one(call, Unsigned, |a| a)'
-new = 'hook: "MINT.round", run: |call| one(call, Signed, |a| a)'
+old = 'hook: "MINT.round", args: 1, run: |call| one(call, Unsigned, |a| a)'
+new = 'hook: "MINT.round", args: 1, run: |call| one(call, Signed, |a| a)'
 test = "-p ferrule-builtins"
 
 [[break]]
