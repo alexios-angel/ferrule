@@ -107,6 +107,12 @@ module PCODE-SYNTAX
   // The address where it starts, its instructions by their address, its interface, and those of the
   // functions that it calls by their address.
   syntax Function ::= "function" "(" Int "," Map "," Interface "," Map ")" [symbol(function)]
+
+  // For questions about a piece of code: the address where it starts, and its instructions. It has the
+  // registers and the memory that it is given, and ends where it jumps out, calls or returns.
+  syntax Function ::= "block" "(" Int "," Map ")" [symbol(block)]
+  // The same function or piece of code with another result: what this place has at the end.
+                    | "watch" "(" Function "," Varnode ")" [symbol(watch)]
 endmodule
 
 module PCODE
@@ -170,6 +176,22 @@ module PCODE
     requires width(V) ==Int 8 *Int Size
 
   // From one operation to the next.
+
+  // In a piece of code, the cell `<interface>` has its result.
+  syntax KItem ::= "piece" "(" Return ")" | "end"
+  rule <k> enter(Address) ~> _ => end </k> <code> Code </code> <interface> piece(_) </interface>
+    requires notBool Address in_keys(Code) [priority(40)]
+  rule <k> BRANCHIND(_) ~> _ => end </k>       <interface> piece(_) </interface> [priority(40)]
+  rule <k> RETURN(_) ~> _ => end </k>          <interface> piece(_) </interface> [priority(40)]
+  rule <k> CALL(_) ~> _ => end </k>            <interface> piece(_) </interface> [priority(40)]
+  rule <k> CALLIND(_) ~> _ => end </k>         <interface> piece(_) </interface> [priority(40)]
+  rule <k> CALLOTHER(_, _, _) ~> _ => end </k> <interface> piece(_) </interface> [priority(40)]
+  rule <k> end => returned </k> <interface> piece(nothing) </interface>
+  rule <k> end => returned(value(V, state(R, U, M))) </k>
+       <interface> piece(V:Varnode) </interface>
+       <registers> R </registers>
+       <unique> U </unique>
+       <memory> M </memory>
 
   syntax KItem ::= "enter" "(" Int ")" | "operation" "(" Int ")"
   rule <k> enter(Address) ~> _ => operation(0) </k>
@@ -262,8 +284,7 @@ module PCODE
 
   // A Boolean is one byte.
   syntax Bits ::= "bool" "(" Bool ")" [function, total]
-  rule bool(true)  => 1p8
-  rule bool(false) => 0p8
+  rule bool(B) => pick(B, 1p8, 0p8)
 
   syntax Bits ::= "resize" "(" Bits "," Int ")" [function]
   rule resize(A, Width) => zext(A, Width)     requires width(A) <=Int Width
@@ -353,6 +374,15 @@ module PCODE
 
   // Interfaces.
 
+  // How many bits each argument has.
+  syntax List ::= "parameterWidths" "(" Function ")" [function, symbol(parameterWidths)]
+                | "widthsOf" "(" List ")"            [function]
+  rule parameterWidths(function(_, _, interface(Parameters, _, _, _, _, _), _)) => widthsOf(Parameters)
+  rule parameterWidths(block(_, _)) => .List
+  rule parameterWidths(watch(F, _)) => parameterWidths(F)
+  rule widthsOf(.List) => .List
+  rule widthsOf(ListItem(V:Varnode) Rest) => ListItem(bitsOf(V)) widthsOf(Rest)
+
   // Reads some places, given the registers, the memory and the stack pointer.
   syntax Bits ::= "fetch" "(" Varnode "," State "," Bits ")" [function]
   rule fetch(stack(N, Size), state(_, _, M), Pointer)
@@ -388,6 +418,20 @@ module PCODE
        <code> _ => Code </code>
        <interface> _ => interface(Parameters, Result, Place, Back, Popped, Kept) </interface>
        <callees> _ => Callees </callees>
+  rule <k> begin(block(Start, Code), input(_, M, Answers, R)) => enter(Start) ...</k>
+       <registers> _ => R </registers>
+       <memory> _ => M </memory>
+       <answers> _ => Answers </answers>
+       <code> _ => Code </code>
+       <interface> _ => piece(nothing) </interface>
+  rule <k> begin(watch(block(Start, Code), V), input(_, M, Answers, R)) => enter(Start) ...</k>
+       <registers> _ => R </registers>
+       <memory> _ => M </memory>
+       <answers> _ => Answers </answers>
+       <code> _ => Code </code>
+       <interface> _ => piece(V) </interface>
+  rule <k> begin(watch(function(Start, Code, interface(Parameters, _, Place, Back, Popped, Kept), Callees), V), I)
+        => begin(function(Start, Code, interface(Parameters, V, Place, Back, Popped, Kept), Callees), I) ...</k>
   rule <k> begin(Start, Pointer) => enter(Start) ...</k>
        <registers> R </registers>
        <memory> M </memory>

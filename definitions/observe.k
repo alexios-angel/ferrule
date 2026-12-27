@@ -6,6 +6,7 @@
 // - The cell `<memory>` has the memory that a caller can see.
 // - The cell `<calls>` has a `called(…)` for each call, the first one first. What a call gives comes from
 //   the front of the cell `<answers>`.
+// - The function `parameterWidths` gives a list with the number of bits of each argument of a program.
 // - The cell `<at>` says which place in the source is running.
 
 requires "target.k"

@@ -235,8 +235,7 @@ module TREE-VALUES
   // Conversions.
 
   syntax Bits ::= "bit" "(" Bool ")" [function, total]
-  rule bit(true)  => 1p8
-  rule bit(false) => 0p8
+  rule bit(B) => pick(B, 1p8, 0p8)
   syntax Bits ::= "extend" "(" Bits "," Type "," Int ")" [function]
   rule extend(B, _, Width) => truncate(B, Width) requires Width <=Int width(B)
   rule extend(B, T, Width) => sext(B, Width) requires Width >Int width(B) andBool kind(T) ==String "signed"
@@ -633,6 +632,13 @@ module TREE
   rule <k> endOfFunction => unspecified("the result of a function that ends without `return`") </k>
        <result> T </result>
     requires T =/=K void
+
+  // How many bits each argument has.
+  syntax List ::= "parameterWidths" "(" Function ")" [function, symbol(parameterWidths)]
+                | "widthsOf" "(" Params ")"          [function]
+  rule parameterWidths(_ _ _ (Ps) _) => widthsOf(Ps)
+  rule widthsOf(.Params) => .List
+  rule widthsOf(T _, Ps) => ListItem(bitsOf(T)) widthsOf(Ps)
 
   syntax Map ::= "parameters" "(" Params "," List ")" [function]
                | "externs" "(" Externs ")"            [function]
