@@ -259,6 +259,20 @@ fn only_what_is_still_needed_counts_as_memory() {
     assert_eq!(evaluate(&down("1000000"), limits), int(0));
 }
 
+/// A long run cleans up, but only what it has made itself.
+#[test]
+fn the_terms_of_the_caller_outlive_a_long_run() {
+    let engine = engine();
+    let store = &mut Store::above(Arc::clone(&engine.definition().store));
+    let states = |numbers: [i64; 3], store: &mut Store| {
+        numbers.map(|number| engine.definition().parse_term(store, "", &state(number)).unwrap())
+    };
+    let [start, other, _] = states([100_000, -7, 5], store);
+    let limits = Limits { memory: 1 << 20, ..Limits::default() };
+    let run = engine.run(store, start, u64::MAX, limits, &mut || false).unwrap();
+    assert_eq!([start, other, run.term], states([100_000, -7, 0], store));
+}
+
 #[test]
 fn the_caller_can_stop_it() {
     let mut asked = 0;

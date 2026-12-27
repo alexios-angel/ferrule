@@ -185,13 +185,32 @@ proptest! {
         let kept = Model::App(7, vec![a.clone(), b.clone()]);
         let mut roots = [build(&mut store, &kept), build(&mut store, &b)];
         let before = store.len();
-        store.collect(&mut roots);
+        store.collect(0, &mut roots);
         prop_assert!(store.len() <= before);
         prop_assert_eq!(read(&store, roots[0]), kept.clone());
         prop_assert_eq!(build(&mut store, &kept), roots[0]);
         prop_assert_eq!(build(&mut store, &b), roots[1]);
-        store.collect(&mut []);
+        store.collect(0, &mut []);
         prop_assert_eq!(store.bytes_used(), 0);
+    }
+
+    #[test]
+    fn collecting_leaves_older_terms_alone(old in model(), new in model(), garbage in model()) {
+        let mut store = Store::new();
+        let at_old = build(&mut store, &old);
+        let (kept, bytes) = (store.len(), store.bytes_used());
+        build(&mut store, &garbage);
+        let both = Model::App(7, vec![old.clone(), new]);
+        let mut roots = [build(&mut store, &both), at_old];
+        store.collect(kept, &mut roots);
+        prop_assert_eq!(read(&store, roots[0]), both.clone());
+        prop_assert_eq!(build(&mut store, &both), roots[0]);
+        // Nobody has asked for this one, but whoever built it still has its number.
+        prop_assert_eq!(read(&store, at_old), old.clone());
+        prop_assert_eq!(build(&mut store, &old), at_old);
+        prop_assert_eq!(roots[1], at_old);
+        store.collect(kept, &mut []);
+        prop_assert_eq!((store.len(), store.bytes_used()), (kept, bytes));
     }
 }
 

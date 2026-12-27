@@ -350,12 +350,12 @@ impl Store {
         self.term(View::List { sort, items })
     }
 
-    /// Every term of this layer that the roots are made of, each after its parts.
-    fn reachable(&self, roots: &[TermId]) -> Vec<TermId> {
+    /// The terms from number `first` on that the roots are made of, each after its parts.
+    fn reachable(&self, first: u32, roots: &[TermId]) -> Vec<TermId> {
         let mut seen = HashSet::new();
         let mut pending = roots.to_vec();
         while let Some(term) = pending.pop() {
-            if term.0 >= self.first && seen.insert(term) {
+            if term.0 >= first && seen.insert(term) {
                 pending.extend_from_slice(self.content(term).children());
             }
         }
@@ -368,7 +368,7 @@ impl Store {
     /// Copies terms from another store on the same base.
     pub fn import(&mut self, from: &Store, roots: &mut [TermId]) {
         let mut copies = HashMap::new();
-        for term in from.reachable(roots) {
+        for term in from.reachable(from.first, roots) {
             let copy = self.copy(from.content(term), |child| copies.get(&child).copied());
             copies.insert(term, copy);
         }
@@ -409,12 +409,16 @@ impl Store {
         self.add(content)
     }
 
-    /// Throws away every term of this layer that the roots don't need, and renumbers the roots.
-    pub fn collect(&mut self, roots: &mut [TermId]) {
+    /// Throws away the terms that were added after the first `kept` ones and that the roots aren't
+    /// made of. The roots may get new numbers, but the first `kept` terms always keep theirs.
+    pub fn collect(&mut self, kept: usize, roots: &mut [TermId]) {
         let mut fresh = Store::with(self.base.clone(), self.first);
         // A long run collects often, so numbers are looked up in an array here.
         let mut copies = vec![None; self.nodes.len()];
-        for term in self.reachable(roots) {
+        let newer = number(kept).max(self.first);
+        let older = (self.first..newer).map(TermId);
+        // They are added in the same order as before, so the older ones end up in the same place.
+        for term in older.chain(self.reachable(newer, roots)) {
             let first = self.first;
             let find = |child: TermId| copies[child.0.checked_sub(first)? as usize];
             let copy = fresh.copy(self.content(term), find);

@@ -41,6 +41,8 @@ pub(crate) struct Machine<'a> {
     next_check: u64,
     /// The memory is cleaned up when the store has grown to this size.
     collect_at: usize,
+    /// How many terms the store had at the start. The caller may still use those.
+    kept: usize,
 }
 
 /// Where a function goes on when the one that it called is done.
@@ -81,6 +83,7 @@ impl<'a> Machine<'a> {
         Machine {
             engine,
             code,
+            kept: store.len(),
             store,
             stack: Vec::new(),
             base: 0,
@@ -100,7 +103,7 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// Never throws a term away, because the caller holds on to some.
+    /// Never throws a term away, for a caller that holds on to some between two steps.
     pub(crate) fn keep_everything(&mut self) {
         self.collect_at = usize::MAX;
     }
@@ -647,7 +650,7 @@ impl<'a> Machine<'a> {
         let (entries, found) = (self.stack.len(), self.stack.len() + self.entries.len());
         self.stack.append(&mut self.entries);
         self.stack.append(&mut self.found);
-        self.store.collect(&mut self.stack);
+        self.store.collect(self.kept, &mut self.stack);
         self.found = self.stack.split_off(found);
         self.entries = self.stack.split_off(entries);
         // While it is cleaned up, there are two copies of what is needed. So a store may only fill
