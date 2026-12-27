@@ -14,6 +14,7 @@ mod names;
 mod parser;
 mod printer;
 pub mod syntax;
+mod to_kore;
 
 pub use definition::{
     CollectionSymbols, Definition, Origin, Role, Rule, RuleKind, Sort, SortKind, Symbol,
