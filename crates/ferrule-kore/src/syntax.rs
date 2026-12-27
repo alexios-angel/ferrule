@@ -1,7 +1,7 @@
 //! KORE as it is written: modules, sentences and patterns.
 //!
-//! The format is described in K's `docs/kore-syntax.md`. Names are borrowed from the text that was
-//! parsed.
+//! The documentation of K's Haskell backend describes the format. Names are borrowed from the text
+//! that was parsed.
 
 use crate::Error;
 use std::borrow::Cow;

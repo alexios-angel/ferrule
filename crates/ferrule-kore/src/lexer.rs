@@ -101,30 +101,29 @@ impl<'a> Lexer<'a> {
         Ok(&self.text[start..self.at])
     }
 
+    /// Reads a string. Most have no escapes, and are borrowed from the text.
     fn string(&mut self) -> Result<Cow<'a, str>, Error> {
-        let start = self.at + 1;
-        let mut piece = start;
-        let mut result = String::new();
-        self.at = start;
-        loop {
-            match self.text.as_bytes().get(self.at) {
-                None | Some(b'\n') => return Err(self.error(start - 1, "this string never ends")),
-                Some(b'"') => {
-                    let last = &self.text[piece..self.at];
-                    self.at += 1;
-                    if piece == start {
-                        return Ok(Cow::Borrowed(last));
-                    }
-                    result.push_str(last);
-                    return Ok(Cow::Owned(result));
-                }
-                Some(b'\\') => {
-                    result.push_str(&self.text[piece..self.at]);
-                    result.push(self.escape()?);
-                    piece = self.at;
-                }
-                Some(_) => self.at += 1,
+        let start = self.at;
+        self.at += 1;
+        let mut result = Cow::Borrowed(self.piece(start)?);
+        while self.text.as_bytes()[self.at] == b'\\' {
+            let character = self.escape()?;
+            result.to_mut().push(character);
+            result.to_mut().push_str(self.piece(start)?);
+        }
+        self.at += 1;
+        Ok(result)
+    }
+
+    /// The part of a string up to its end or to the next escape.
+    fn piece(&mut self, start: usize) -> Result<&'a str, Error> {
+        let rest = &self.text[self.at..];
+        match rest.find(['"', '\\', '\n']) {
+            Some(end) if !rest[end..].starts_with('\n') => {
+                self.at += end;
+                Ok(&rest[..end])
             }
+            _ => Err(self.error(start, "this string never ends")),
         }
     }
 

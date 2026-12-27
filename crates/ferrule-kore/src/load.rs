@@ -101,25 +101,30 @@ impl<'f, 'a> Loader<'f, 'a> {
         Some(Origin { file, line: place.split(',').next()?.parse().ok()? })
     }
 
+    /// The sorts that are declared with parameters, or the ones without.
+    fn sorts(
+        &self,
+        with_parameters: bool,
+    ) -> impl Iterator<Item = (&'f Sentence<'a>, &'a str)> + use<'f, 'a> {
+        self.sentences().filter_map(move |sentence| match &sentence.kind {
+            SentenceKind::Sort { name, parameters, .. }
+                if parameters.is_empty() != with_parameters =>
+            {
+                Some((sentence, *name))
+            }
+            _ => None,
+        })
+    }
+
     fn add_sorts(&mut self) -> Result<(), Error> {
-        for sentence in self.sentences() {
-            let SentenceKind::Sort { name, parameters, .. } = &sentence.kind else { continue };
-            if !parameters.is_empty() {
-                continue;
-            }
+        for (sentence, name) in self.sorts(false) {
             let sort = self.add_sort(sentence, format!("{name}{{}}"))?;
-            if let Some(width) = self.attributes(&sentence.attributes).text("nat") {
-                let Ok(width) = width.parse() else {
-                    return Err(self.error(sentence.offset, "the number of bits is out of range"));
-                };
-                self.widths.push((sort, width));
-            }
+            let Some(width) = self.attributes(&sentence.attributes).text("nat") else { continue };
+            let wrong = |_| self.error(sentence.offset, "the number of bits is out of range");
+            let width = width.parse().map_err(wrong)?;
+            self.widths.push((sort, width));
         }
-        for sentence in self.sentences() {
-            let SentenceKind::Sort { name, parameters, .. } = &sentence.kind else { continue };
-            if parameters.is_empty() {
-                continue;
-            }
+        for (sentence, name) in self.sorts(true) {
             if self.attributes(&sentence.attributes).text("hook") != Some("MINT.MInt") {
                 return Err(self.error(sentence.offset, "a sort with parameters isn't supported"));
             }
@@ -173,26 +178,25 @@ impl<'f, 'a> Loader<'f, 'a> {
         sentence: &Sentence<'a>,
         parameters: &[&'a str],
     ) -> Vec<Vec<(&'a str, SortId)>> {
+        parameters.iter().fold(vec![Vec::new()], |choices, &parameter| {
+            let sorts = self.sorts_for(sentence, parameter);
+            let extend = |choice: Vec<(&'a str, SortId)>| {
+                sorts.iter().map(move |&sort| [&choice[..], &[(parameter, sort)]].concat())
+            };
+            choices.into_iter().flat_map(extend).collect()
+        })
+    }
+
+    /// The sorts that a parameter of a symbol can stand for.
+    fn sorts_for(&self, sentence: &Sentence, parameter: &str) -> Vec<SortId> {
         let SentenceKind::Symbol { args, result, .. } = &sentence.kind else { return Vec::new() };
-        let mut choices = vec![Vec::new()];
-        for &parameter in parameters {
-            // In `SortMInt{SortWidth}`, a parameter stands for a number of bits.
-            let inside =
-                |sort: &WrittenSort| sort.args.iter().flatten().any(|sort| sort.name == parameter);
-            let is_width = args.iter().chain([result]).any(inside);
-            let widths: Vec<SortId> = self.widths.iter().map(|&(sort, _)| sort).collect();
-            let all = (0..number(self.definition.sorts.len())).map(SortId);
-            let sorts: Vec<SortId> = all.filter(|sort| widths.contains(sort) == is_width).collect();
-            let extended = choices.iter().flat_map(|choice| {
-                sorts.iter().map(|&sort| {
-                    let mut choice = choice.clone();
-                    choice.push((parameter, sort));
-                    choice
-                })
-            });
-            choices = extended.collect();
-        }
-        choices
+        // In `SortMInt{SortWidth}`, a parameter stands for a number of bits.
+        let inside =
+            |sort: &WrittenSort| sort.args.iter().flatten().any(|sort| sort.name == parameter);
+        let is_width = args.iter().chain([result]).any(inside);
+        let widths: Vec<SortId> = self.widths.iter().map(|&(sort, _)| sort).collect();
+        let all = (0..number(self.definition.sorts.len())).map(SortId);
+        all.filter(|sort| widths.contains(sort) == is_width).collect()
     }
 
     fn add_symbol(
@@ -203,13 +207,6 @@ impl<'f, 'a> Loader<'f, 'a> {
         let SentenceKind::Symbol { hooked, name, args, result, .. } = &sentence.kind else {
             unreachable!("the caller has checked it")
         };
-        let resolve = |sort: &WrittenSort<'a>| {
-            self.resolve(sort, choice).map_err(|message| self.error(sentence.offset, message))
-        };
-        let args = args.iter().map(resolve).collect::<Result<Vec<SortId>, Error>>()?;
-        let result = resolve(result)?;
-        let attributes = Attributes { patterns: &self.syntax.patterns, list: &sentence.attributes };
-        let function = *hooked || attributes.has("function");
         let sorts: Vec<&str> =
             choice.iter().map(|&(_, sort)| &self.definition.sort(sort).name[..]).collect();
         let name = format!("{name}{{{}}}", sorts.join(", "));
@@ -217,10 +214,20 @@ impl<'f, 'a> Loader<'f, 'a> {
         if self.definition.symbol_names.insert(name.clone(), symbol).is_some() {
             return Err(self.error(sentence.offset, format!("{name} is declared twice")));
         }
-        let role = if function { Role::Function } else { Role::Constructor };
-        let hook = attributes.text("hook").map(str::to_owned);
-        let overloads = Vec::new();
-        self.definition.symbols.push(Symbol { name, args, result, role, hook, overloads });
+        let resolve = |sort: &WrittenSort<'a>| {
+            self.resolve(sort, choice).map_err(|message| self.error(sentence.offset, message))
+        };
+        let attributes = Attributes { patterns: &self.syntax.patterns, list: &sentence.attributes };
+        let is_function = *hooked || attributes.has("function");
+        let symbol = Symbol {
+            name,
+            args: args.iter().map(resolve).collect::<Result<_, _>>()?,
+            result: resolve(result)?,
+            role: if is_function { Role::Function } else { Role::Constructor },
+            hook: attributes.text("hook").map(str::to_owned),
+            overloads: Vec::new(),
+        };
+        self.definition.symbols.push(symbol);
         Ok(())
     }
 
@@ -241,11 +248,7 @@ impl<'f, 'a> Loader<'f, 'a> {
 
     /// Finds out what the values of each sort are.
     fn set_kinds(&mut self) -> Result<(), Error> {
-        for sentence in self.sentences() {
-            let SentenceKind::Sort { name, parameters, .. } = &sentence.kind else { continue };
-            if !parameters.is_empty() {
-                continue;
-            }
+        for (sentence, name) in self.sorts(false) {
             let attributes = self.attributes(&sentence.attributes);
             let hook = attributes.text("hook").unwrap_or_default();
             let sort =
@@ -297,20 +300,22 @@ impl<'f, 'a> Loader<'f, 'a> {
         let widths = self.widths.iter().map(|&(sort, _)| sort);
         let mut pairs: Vec<_> = widths.zip(item.into_iter().cycle()).collect();
         for sentence in self.sentences() {
-            let find = |sort| {
+            let Some([small, large]) = self.subsort(sentence) else { continue };
+            let resolve = |sort| {
                 let found = self.definition.resolve_sort(sort);
                 found.map_err(|message| self.error(sentence.offset, message))
             };
-            for &id in &sentence.attributes {
-                let attribute = self.syntax.patterns.get(id);
-                if let Pattern::Application { symbol: "subsort", sorts, .. } = attribute
-                    && let [small, large] = &sorts[..]
-                {
-                    pairs.push((find(small)?, find(large)?));
-                }
-            }
+            pairs.push((resolve(small)?, resolve(large)?));
         }
         Ok(pairs)
+    }
+
+    /// The two sorts, if this says that the first belongs to the second.
+    fn subsort(&self, sentence: &Sentence) -> Option<&'f [WrittenSort<'a>; 2]> {
+        sentence.attributes.iter().find_map(|&id| match self.syntax.patterns.get(id) {
+            Pattern::Application { symbol: "subsort", sorts, .. } => sorts[..].try_into().ok(),
+            _ => None,
+        })
     }
 
     /// Finds out which sorts belong to which.
@@ -325,10 +330,9 @@ impl<'f, 'a> Loader<'f, 'a> {
         // Whatever belongs to a member belongs to the whole as well (Warshall's algorithm).
         for middle in 0..count {
             let inner = members[middle].clone();
-            for outer in &mut members {
-                if is_member(outer, SortId(number(middle))) {
-                    outer.iter_mut().zip(&inner).for_each(|(word, more)| *word |= more);
-                }
+            let middle = SortId(number(middle));
+            for outer in members.iter_mut().filter(|outer| is_member(outer, middle)) {
+                outer.iter_mut().zip(&inner).for_each(|(word, more)| *word |= more);
             }
         }
         for (sort, members) in self.definition.sorts.iter_mut().zip(members) {
@@ -337,7 +341,8 @@ impl<'f, 'a> Loader<'f, 'a> {
         Ok(())
     }
 
-    fn add_rules(&mut self) -> Result<(), Error> {
+    /// Every rule, taken apart.
+    fn axioms(&self) -> Result<Vec<(&'f Sentence<'a>, Axiom<'a>)>, Error> {
         let shapes = Shapes { patterns: &self.syntax.patterns };
         let mut axioms = Vec::new();
         for sentence in self.sentences() {
@@ -349,18 +354,21 @@ impl<'f, 'a> Loader<'f, 'a> {
             let found = found.map_err(|(id, message)| self.error_in(sentence, id, &message))?;
             axioms.extend(found.map(|axiom| (sentence, axiom)));
         }
+        Ok(axioms)
+    }
+
+    fn add_rules(&mut self) -> Result<(), Error> {
+        let axioms = self.axioms()?;
         // Which constructors have rules must be known before any term is built.
-        for (_, axiom) in &axioms {
-            if axiom.kind == RuleKind::Equation {
-                self.mark_rewritten(axiom.left);
-            }
+        for (_, axiom) in axioms.iter().filter(|(_, axiom)| axiom.kind == RuleKind::Equation) {
+            self.mark_rewritten(axiom.left);
         }
-        let (mut line, mut counted) = (1, 0);
+        let breaks: Vec<usize> = self.text.match_indices('\n').map(|(at, _)| at).collect();
         for (sentence, axiom) in &axioms {
-            line += number(self.text[counted..sentence.offset].matches('\n').count());
-            counted = sentence.offset;
-            let here = || Origin { file: self.file.to_owned(), line };
-            let origin = self.origin(&sentence.attributes).unwrap_or_else(here);
+            let origin = self.origin(&sentence.attributes).unwrap_or_else(|| Origin {
+                file: self.file.to_owned(),
+                line: number(breaks.partition_point(|&at| at < sentence.offset)) + 1,
+            });
             let rule = self.rule(sentence, axiom, origin);
             let rule = rule.map_err(|(id, message)| self.error_in(sentence, id, &message))?;
             if self.attributes(&sentence.attributes).has("symbol-overload") {
@@ -416,21 +424,14 @@ impl<'f, 'a> Loader<'f, 'a> {
         let right = converter.convert(axiom.right)?.term;
         converter.replaced = arguments;
         let left = converter.convert(axiom.left)?.term;
-        let attributes = Attributes { patterns: &self.syntax.patterns, list: &sentence.attributes };
-        let priority = match attributes.text("priority") {
-            Some(priority) => priority
-                .parse()
-                .map_err(|_| (axiom.left, "the priority isn't a number".to_owned()))?,
-            None if attributes.has("owise") => OWISE_PRIORITY,
-            None => DEFAULT_PRIORITY,
-        };
+        let attributes = self.attributes(&sentence.attributes);
         Ok(Rule {
             kind: axiom.kind,
             left,
             right,
             requires,
             ensures,
-            priority,
+            priority: priority(attributes).map_err(|message| (axiom.left, message))?,
             label: attributes.text("label").map(str::to_owned),
             origin,
         })
@@ -445,6 +446,15 @@ impl<'f, 'a> Loader<'f, 'a> {
             self.definition.initializer = Some(symbol.map_err(|message| self.error(0, message))?);
         }
         Ok(())
+    }
+}
+
+/// Rules with a lower number are tried first.
+fn priority(attributes: Attributes) -> Result<u32, String> {
+    match attributes.text("priority") {
+        Some(written) => written.parse().map_err(|_| "the priority isn't a number".to_owned()),
+        None if attributes.has("owise") => Ok(OWISE_PRIORITY),
+        None => Ok(DEFAULT_PRIORITY),
     }
 }
 

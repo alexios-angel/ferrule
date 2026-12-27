@@ -77,15 +77,7 @@ impl Display for Printed<'_> {
                 Work::Application(symbol, args) => {
                     self.application(f, symbol, &args, &mut pending)?;
                 }
-                Work::Term(term, wanted) => {
-                    let sort = self.definition.sort_of(self.store, term);
-                    if sort != wanted {
-                        let name = |sort| &self.definition.sort(sort).name;
-                        write!(f, "inj{{{}, {}}}(", name(sort), name(wanted))?;
-                        pending.push(Work::Text(")"));
-                    }
-                    self.term(f, term, sort, &mut pending)?;
-                }
+                Work::Term(term, wanted) => self.injected(f, term, wanted, &mut pending)?,
             }
         }
         Ok(())
@@ -93,6 +85,23 @@ impl Display for Printed<'_> {
 }
 
 impl Printed<'_> {
+    /// Prints a term where a perhaps larger sort is expected.
+    fn injected(
+        &self,
+        f: &mut Formatter,
+        term: TermId,
+        wanted: SortId,
+        pending: &mut Vec<Work>,
+    ) -> fmt::Result {
+        let sort = self.definition.sort_of(self.store, term);
+        if sort != wanted {
+            let name = |sort| &self.definition.sort(sort).name;
+            write!(f, "inj{{{}, {}}}(", name(sort), name(wanted))?;
+            pending.push(Work::Text(")"));
+        }
+        self.term(f, term, sort, pending)
+    }
+
     fn application(
         &self,
         f: &mut Formatter,
@@ -192,6 +201,7 @@ impl Printed<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::definition::Rule;
     use std::path::Path;
     use std::sync::Arc;
 
@@ -203,13 +213,12 @@ mod tests {
             let text = std::fs::read_to_string(folder.join("definition.kore")).unwrap();
             let definition = Definition::from_kore(language, &text).unwrap();
             let store = &mut Store::above(Arc::clone(&definition.store));
-            for rule in &definition.rules {
-                for side in [rule.left, rule.right, rule.requires] {
-                    let text = definition.print(store, side).to_string();
-                    let read = definition.read(store, "printed", &text, false);
-                    let read = read.unwrap_or_else(|error| panic!("{language}: {error}\n{text}"));
-                    assert!(read == side, "{language}: {text}");
-                }
+            let sides = |rule: &Rule| [rule.left, rule.right, rule.requires];
+            for side in definition.rules.iter().flat_map(sides) {
+                let text = definition.print(store, side).to_string();
+                let read = definition.read(store, "printed", &text, false);
+                let read = read.unwrap_or_else(|error| panic!("{language}: {error}\n{text}"));
+                assert!(read == side, "{language}: {text}");
             }
         }
     }

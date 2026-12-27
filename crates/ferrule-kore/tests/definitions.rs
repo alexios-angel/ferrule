@@ -1,7 +1,7 @@
 //! Loads definitions, prints terms and reads them back.
 
 use ferrule_kore::{Definition, Role, RuleKind};
-use ferrule_term::{Store, TermId, View};
+use ferrule_term::{Collection, Store, TermId, View};
 use num_bigint::{BigInt, BigUint};
 use proptest::prelude::*;
 use std::path::Path;
@@ -188,18 +188,27 @@ fn build(store: &mut Store, value: &Value) -> TermId {
             let items: Vec<TermId> = items.iter().map(|item| build(store, item)).collect();
             store.list(sort("SortList{}"), &items)
         }
-        Value::Set(items) => items.iter().fold(store.empty_set(sort("SortSet{}")), |set, item| {
-            let item = build(store, item);
-            let View::Set(set) = store.view(set) else { panic!("it stays a set") };
-            store.insert_item(set, item)
-        }),
-        Value::Map(entries) => {
-            entries.iter().fold(store.empty_map(sort("SortMap{}")), |map, (key, value)| {
-                let (key, value) = (build(store, key), build(store, value));
-                let View::Map(map) = store.view(map) else { panic!("it stays a map") };
-                store.insert_entry(map, key, value)
+        Value::Set(items) => {
+            let empty = store.empty_set(sort("SortSet{}"));
+            items.iter().fold(empty, |set, item| {
+                let item = build(store, item);
+                store.insert_item(collection(store, set), item)
             })
         }
+        Value::Map(entries) => {
+            let empty = store.empty_map(sort("SortMap{}"));
+            entries.iter().fold(empty, |map, (key, value)| {
+                let (key, value) = (build(store, key), build(store, value));
+                store.insert_entry(collection(store, map), key, value)
+            })
+        }
+    }
+}
+
+fn collection(store: &Store, term: TermId) -> Collection {
+    match store.view(term) {
+        View::Set(collection) | View::Map(collection) => collection,
+        other => panic!("neither a set nor a map: {other:?}"),
     }
 }
 

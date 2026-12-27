@@ -41,43 +41,62 @@ impl<'p, 'a> Shapes<'p, 'a> {
             None if self.is_injection_law(axiom) => return Ok(None),
             None => {}
         }
-        let (symbol, args) = self.application(axiom)?;
-        let overload = attributes.has("symbol-overload");
-        match (symbol, args) {
-            ("\\rewrites", &[left, right]) => {
-                let [left, requires] = self.connective(left, "\\and")?;
-                let [right, ensures] = self.connective(right, "\\and")?;
-                Ok(Some(Axiom {
-                    kind: RuleKind::Rewrite,
-                    left,
-                    arguments: Vec::new(),
-                    right,
-                    requires: self.predicate(requires)?,
-                    ensures: self.predicate(ensures)?,
-                }))
+        let found = match self.application(axiom)? {
+            ("\\rewrites", &[left, right]) => self.rewrite(left, right)?,
+            ("\\implies", &[condition, equation]) if attributes.has("simplification") => {
+                self.simplification(condition, equation)?
             }
-            ("\\implies", &[condition, equation]) => {
-                let [left, right] = self.connective(equation, "\\equals")?;
-                let [right, ensures] = self.connective(right, "\\and")?;
-                let ensures = self.predicate(ensures)?;
-                let simplification = attributes.has("simplification");
-                let (kind, (requires, arguments)) = if simplification {
-                    (RuleKind::Simplification, (self.predicate(condition)?, Vec::new()))
-                } else {
-                    (RuleKind::Equation, self.condition(condition)?)
-                };
-                Ok(Some(Axiom { kind, left, arguments, right, requires, ensures }))
-            }
-            ("\\equals", &[left, right]) if overload => Ok(Some(Axiom {
+            ("\\implies", &[condition, equation]) => self.equation(condition, equation)?,
+            ("\\equals", &[left, right]) if attributes.has("symbol-overload") => Axiom {
                 kind: RuleKind::Equation,
                 left,
                 arguments: Vec::new(),
                 right,
                 requires: None,
                 ensures: None,
-            })),
-            _ => Err((axiom, "an axiom of this shape isn't supported".to_owned())),
-        }
+            },
+            _ => return Err((axiom, "an axiom of this shape isn't supported".to_owned())),
+        };
+        Ok(Some(found))
+    }
+
+    fn rewrite(&self, left: PatternId, right: PatternId) -> Result<Axiom<'a>, Problem> {
+        let [left, requires] = self.connective(left, "\\and")?;
+        let [right, ensures] = self.connective(right, "\\and")?;
+        Ok(Axiom {
+            kind: RuleKind::Rewrite,
+            left,
+            arguments: Vec::new(),
+            right,
+            requires: self.predicate(requires)?,
+            ensures: self.predicate(ensures)?,
+        })
+    }
+
+    fn equation(&self, condition: PatternId, equation: PatternId) -> Result<Axiom<'a>, Problem> {
+        let [left, right] = self.connective(equation, "\\equals")?;
+        let [right, ensures] = self.connective(right, "\\and")?;
+        let ensures = self.predicate(ensures)?;
+        let (requires, arguments) = self.condition(condition)?;
+        Ok(Axiom { kind: RuleKind::Equation, left, arguments, right, requires, ensures })
+    }
+
+    /// Its left side can be any term, so it is written with its patterns in place.
+    fn simplification(
+        &self,
+        condition: PatternId,
+        equation: PatternId,
+    ) -> Result<Axiom<'a>, Problem> {
+        let [left, right] = self.connective(equation, "\\equals")?;
+        let [right, ensures] = self.connective(right, "\\and")?;
+        Ok(Axiom {
+            kind: RuleKind::Simplification,
+            left,
+            arguments: Vec::new(),
+            right,
+            requires: self.predicate(condition)?,
+            ensures: self.predicate(ensures)?,
+        })
     }
 
     fn application(&self, id: PatternId) -> Result<Parts<'p, 'a>, Problem> {

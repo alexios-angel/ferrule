@@ -123,23 +123,21 @@ impl File<'_> {
     }
 
     fn write_sentence(&self, f: &mut Formatter, sentence: &Sentence) -> fmt::Result {
-        let prefix = |hooked: &bool| if *hooked { "hooked-" } else { "" };
         match &sentence.kind {
             SentenceKind::Import(module) => write!(f, "import {module}")?,
             SentenceKind::Sort { hooked, name, parameters } => {
-                write!(f, "{}sort {name}", prefix(hooked))?;
+                write!(f, "{}sort {name}", prefix(*hooked))?;
                 write_parameters(f, parameters)?;
             }
             SentenceKind::Symbol { hooked, name, parameters, args, result, alias } => {
                 let keyword = if alias.is_some() { "alias" } else { "symbol" };
-                write!(f, "{}{keyword} {name}", prefix(hooked))?;
+                write!(f, "{}{keyword} {name}", prefix(*hooked))?;
                 write_parameters(f, parameters)?;
                 f.write_char('(')?;
                 write_list(f, args)?;
                 write!(f, ") : {result}")?;
-                if let Some((left, right)) = alias {
-                    let (left, right) = (self.patterns.print(*left), self.patterns.print(*right));
-                    write!(f, " where {left} := {right}")?;
+                if let &Some(alias) = alias {
+                    self.write_alias(f, alias)?;
                 }
             }
             SentenceKind::Axiom { claim, parameters, pattern } => {
@@ -151,6 +149,15 @@ impl File<'_> {
         f.write_char(' ')?;
         self.patterns.attributes(f, &sentence.attributes)
     }
+
+    fn write_alias(&self, f: &mut Formatter, (left, right): (PatternId, PatternId)) -> fmt::Result {
+        write!(f, " where {} := {}", self.patterns.print(left), self.patterns.print(right))
+    }
+}
+
+/// A name with this in front has a meaning that is built in.
+fn prefix(hooked: bool) -> &'static str {
+    if hooked { "hooked-" } else { "" }
 }
 
 fn write_parameters(f: &mut Formatter, parameters: &[&str]) -> fmt::Result {

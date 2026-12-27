@@ -7,10 +7,10 @@ use std::borrow::Cow;
 
 /// A pattern as a tree of its own, to compare patterns from different tables.
 #[derive(Clone, PartialEq, Debug)]
-enum Model {
-    Variable(&'static str, Sort<'static>),
+enum Model<'a> {
+    Variable(&'a str, Sort<'a>),
     String(String),
-    Application(&'static str, Vec<Sort<'static>>, Vec<Model>),
+    Application(&'a str, Vec<Sort<'a>>, Vec<Model<'a>>),
 }
 
 fn name() -> impl Strategy<Value = &'static str> {
@@ -27,7 +27,7 @@ fn sort() -> impl Strategy<Value = Sort<'static>> {
     })
 }
 
-fn model() -> impl Strategy<Value = Model> {
+fn model() -> impl Strategy<Value = Model<'static>> {
     let variable = prop::sample::select(vec!["VarX", "@Y"]);
     let leaf = prop_oneof![
         (variable, sort()).prop_map(|(name, sort)| Model::Variable(name, sort)),
@@ -40,7 +40,7 @@ fn model() -> impl Strategy<Value = Model> {
     })
 }
 
-fn add(patterns: &mut Patterns<'static>, model: &Model) -> PatternId {
+fn add(patterns: &mut Patterns<'static>, model: &Model<'static>) -> PatternId {
     let pattern = match model.clone() {
         Model::Variable(name, sort) => Pattern::Variable { name, sort },
         Model::String(text) => Pattern::String(Cow::Owned(text)),
@@ -52,20 +52,14 @@ fn add(patterns: &mut Patterns<'static>, model: &Model) -> PatternId {
     patterns.add(pattern, 0)
 }
 
-fn same(patterns: &Patterns, id: PatternId, model: &Model) -> bool {
-    match (patterns.get(id), model) {
-        (Pattern::Variable { name, sort }, Model::Variable(n, s)) => name == n && sort == s,
-        (Pattern::String(text), Model::String(t)) => text == t,
-        (
-            Pattern::Application { symbol, sorts, args },
-            Model::Application(model_symbol, model_sorts, model_args),
-        ) => {
-            symbol == model_symbol
-                && sorts == model_sorts
-                && args.len() == model_args.len()
-                && args.iter().zip(model_args).all(|(&arg, model)| same(patterns, arg, model))
+fn read<'a>(patterns: &Patterns<'a>, id: PatternId) -> Model<'a> {
+    match patterns.get(id).clone() {
+        Pattern::Variable { name, sort } => Model::Variable(name, sort),
+        Pattern::String(text) => Model::String(text.into_owned()),
+        Pattern::Application { symbol, sorts, args } => {
+            let args = args.into_iter().map(|arg| read(patterns, arg)).collect();
+            Model::Application(symbol, sorts, args)
         }
-        _ => false,
     }
 }
 
@@ -76,7 +70,7 @@ proptest! {
         let id = add(&mut patterns, &model);
         let text = patterns.print(id).to_string();
         let (parsed, root) = parse_pattern("test", &text).unwrap();
-        prop_assert!(same(&parsed, root, &model), "{}", text);
+        prop_assert_eq!(read(&parsed, root), model, "{}", text);
         prop_assert_eq!(parsed.print(root).to_string(), text);
     }
 

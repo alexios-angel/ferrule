@@ -210,41 +210,59 @@ impl<'a> Parser<'a> {
     fn pattern(&mut self) -> Result<PatternId, Error> {
         let mut open: Vec<Open<'a>> = Vec::new();
         loop {
-            let offset = self.offset;
-            let mut done = match self.advance()? {
-                Token::String(text) => self.patterns.add(Pattern::String(text), offset),
-                Token::Name(name) if self.at(b':') => {
-                    self.advance()?;
-                    let sort = self.sort(0)?;
-                    self.patterns.add(Pattern::Variable { name, sort }, offset)
-                }
-                Token::Name(symbol) => {
-                    let sorts = self.list(b'{', b'}', |parser| parser.sort(0))?;
-                    self.expect(b'(')?;
-                    let started = Open { symbol, sorts, args: Vec::new(), offset };
-                    if !self.eat(b')')? {
-                        open.push(started);
-                        continue;
-                    }
-                    self.finish(started)?
-                }
-                other => {
-                    let message = format!("expected a pattern, found {}", other.describe());
-                    return Err(self.lexer.error(offset, message));
-                }
-            };
-            // A pattern is complete. Close every application that ends with it.
-            loop {
-                let Some(mut inner) = open.pop() else { return Ok(done) };
-                inner.args.push(done);
-                if self.eat(b',')? {
-                    open.push(inner);
-                    break;
-                }
-                self.expect(b')')?;
-                done = self.finish(inner)?;
+            if let Some(done) = self.start_pattern(&mut open)?
+                && let Some(whole) = self.close_patterns(&mut open, done)?
+            {
+                return Ok(whole);
             }
         }
+    }
+
+    /// Reads a pattern up to its first argument. Gives it if it is complete, and else puts it on
+    /// `open`.
+    fn start_pattern(&mut self, open: &mut Vec<Open<'a>>) -> Result<Option<PatternId>, Error> {
+        let offset = self.offset;
+        let done = match self.advance()? {
+            Token::String(text) => self.patterns.add(Pattern::String(text), offset),
+            Token::Name(name) if self.eat(b':')? => {
+                let sort = self.sort(0)?;
+                self.patterns.add(Pattern::Variable { name, sort }, offset)
+            }
+            Token::Name(symbol) => {
+                let sorts = self.list(b'{', b'}', |parser| parser.sort(0))?;
+                self.expect(b'(')?;
+                let started = Open { symbol, sorts, args: Vec::new(), offset };
+                if !self.eat(b')')? {
+                    open.push(started);
+                    return Ok(None);
+                }
+                self.finish(started)?
+            }
+            other => {
+                let message = format!("expected a pattern, found {}", other.describe());
+                return Err(self.lexer.error(offset, message));
+            }
+        };
+        Ok(Some(done))
+    }
+
+    /// Closes every application that ends with the pattern `done`. Gives the outermost one if that
+    /// was all.
+    fn close_patterns(
+        &mut self,
+        open: &mut Vec<Open<'a>>,
+        mut done: PatternId,
+    ) -> Result<Option<PatternId>, Error> {
+        while let Some(mut inner) = open.pop() {
+            inner.args.push(done);
+            if self.eat(b',')? {
+                open.push(inner);
+                return Ok(None);
+            }
+            self.expect(b')')?;
+            done = self.finish(inner)?;
+        }
+        Ok(Some(done))
     }
 
     /// Adds an application whose arguments are known.
