@@ -49,7 +49,7 @@ const SMALL: bool = cfg!(debug_assertions);
 
 /// Recording a step takes about as long as this many steps of the machine. So only one step in so
 /// many is recorded.
-const COST: u64 = 10;
+const COST: u64 = 5;
 /// A recording that has led nowhere counts so many times. So a program that can't be replayed loses
 /// little time.
 const FAILED: u64 = 4;
