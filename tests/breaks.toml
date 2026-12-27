@@ -604,3 +604,10 @@ file = "crates/ferrule-engine/src/replay/code.rs"
 old = "        self.later_starts.clone_from(&self.starts);\n"
 new = ""
 test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "a map that stays young forgets a state that another one still has"
+file = "crates/ferrule-engine/src/replay/young.rs"
+old = "            self.grow_values(store, map);\n"
+new = "            self.grow_values(store, map);\n            self.maps[map].log.clear();\n"
+test = "test -p ferrule-engine --lib"

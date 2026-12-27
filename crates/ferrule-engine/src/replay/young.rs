@@ -149,8 +149,10 @@ pub(super) struct Young {
     maps: Vec<Changing>,
     /// Those that have grown up.
     grown: HashMap<Word, TermId>,
-    /// About how many bytes all of this takes.
+    /// About how many bytes all of this takes, without the maps that have stayed here.
     pub(super) bytes: usize,
+    /// The same for those maps.
+    pub(super) kept: usize,
 }
 
 /// The value of a key in a map in the store.
@@ -190,13 +192,57 @@ impl Changing {
 
 /// Making terms and looking at them.
 impl Young {
-    /// Forgets all of them.
-    pub(super) fn clear(&mut self) {
+    /// Lets the terms that these words stand for grow up, and forgets all others. If `is_last` is
+    /// false, a map that has changed stays here, because its next change is likely to follow.
+    pub(super) fn settle(&mut self, store: &mut Store, words: &mut [Word], is_last: bool) {
+        let mut maps = Vec::new();
+        for word in &mut *words {
+            match self.latest(*word) {
+                Some(map) if !is_last => maps.push(map),
+                _ => {
+                    let term = self.grow(store, *word);
+                    *word = to_word(store, term);
+                }
+            }
+        }
+        maps.sort_unstable();
+        maps.dedup();
+        for &map in &maps {
+            self.grow_values(store, map);
+        }
+        self.forget_all_but(&maps, words);
+    }
+
+    /// Lets the values that a map has got since the last time grow up.
+    fn grow_values(&mut self, store: &mut Store, map: usize) {
+        let keys: Vec<Word> = self.maps[map].log.iter().map(|&(key, _)| key).collect();
+        for key in keys {
+            let value = self.maps[map].slots[&key].now;
+            if value != NOTHING {
+                let term = self.grow(store, value);
+                let slot = self.maps[map].slots.get_mut(&key).expect("it was just there");
+                slot.now = to_word(store, term);
+            }
+        }
+    }
+
+    /// Forgets all but the last states of some maps, and gives those new numbers in the words.
+    fn forget_all_but(&mut self, maps: &[usize], words: &mut [Word]) {
+        let mut numbers = 0..;
+        let stays = |number| maps.binary_search(&number).is_ok();
+        self.maps.retain(|_| numbers.next().is_some_and(stays));
+        self.maps.iter_mut().for_each(|map| map.log.clear());
+        for word in words {
+            if let Meaning::Changed(map, _) = meaning(*word) {
+                let number = maps.binary_search(&(map as usize)).expect("it stays");
+                *word = from_meaning(Meaning::Changed(number as u32, 0));
+            }
+        }
         self.values.clear();
         self.parts.clear();
-        self.maps.clear();
         self.grown.clear();
         self.bytes = 0;
+        self.kept = self.maps.iter().map(|map| map.slots.len() * SLOT).sum();
     }
 
     fn add(&mut self, kind: Kind, parts: impl IntoIterator<Item = Word>) -> Word {
@@ -687,13 +733,15 @@ mod tests {
             }
         }
 
-        /// Lets all of them grow up. They have to be the terms that they stand for.
-        fn settle(&mut self) {
-            for (word, term) in self.known.iter_mut().flatten() {
-                assert_eq!(self.young.grow(&mut self.store, *word), *term);
-                *word = to_word(&self.store, *term);
+        /// Lets all of them grow up, but maps that change only if `is_last` is true. Then all have to
+        /// be the terms that they stand for.
+        fn settle(&mut self, is_last: bool) {
+            let mut words: Vec<Word> = self.known.iter().flatten().map(|both| both.0).collect();
+            self.young.settle(&mut self.store, &mut words, is_last);
+            for ((word, term), settled) in self.known.iter_mut().flatten().zip(words) {
+                assert!(!is_last || settled == to_word(&self.store, *term));
+                *word = settled;
             }
-            self.young.clear();
         }
     }
 
@@ -707,10 +755,11 @@ mod tests {
             rounds in 1usize..100,
         ) {
             let mut both = Both::new();
-            for round in steps.chunks(rounds) {
+            for (round, number) in steps.chunks(rounds).zip(1..) {
                 round.iter().for_each(|&(what, with)| both.step(what, with));
-                both.settle();
+                both.settle(number % 4 == 0);
             }
+            both.settle(true);
         }
     }
 }

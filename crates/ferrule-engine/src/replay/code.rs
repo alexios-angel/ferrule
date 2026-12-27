@@ -273,26 +273,36 @@ impl Program {
         }
     }
 
-    /// Whether the terms have filled the room that there is for them.
+    /// Whether the store has to be cleaned up.
     pub(super) fn is_full(&self, store: &Store) -> bool {
-        self.young.bytes >= self.most_young || store.bytes_used() >= self.most_bytes
+        store.bytes_used() + self.young.kept >= self.most_bytes
+    }
+
+    /// Whether the young terms have filled the room that there is for them.
+    pub(super) fn is_crowded(&self) -> bool {
+        self.young.bytes >= self.most_young
     }
 
     fn has_to_pause(&self, store: &Store, passes: u32) -> bool {
-        passes >= self.most_passes || self.is_full(store)
+        passes >= self.most_passes || self.is_crowded() || self.is_full(store)
     }
 
     /// Lets the terms in the holes of a stop grow up, and forgets all others. `integers` says which
-    /// words aren't terms.
-    pub(super) fn settle(&mut self, store: &mut Store, stop: usize, integers: &[bool]) {
-        for (&hole, &is_integer) in self.holes[stop].iter().zip(integers) {
-            if !is_integer {
-                let word = &mut self.registers[hole as usize];
-                let term = self.young.grow(store, *word);
-                *word = to_word(store, term);
-            }
+    /// words aren't terms. If this isn't the last time, maps that change may stay as they are.
+    pub(super) fn settle(
+        &mut self,
+        store: &mut Store,
+        stop: usize,
+        integers: &[bool],
+        is_last: bool,
+    ) {
+        let holes = self.holes[stop].iter().zip(integers).filter(|&(_, integer)| !integer);
+        let holes: Vec<usize> = holes.map(|(&hole, _)| hole as usize).collect();
+        let mut words: Vec<Word> = holes.iter().map(|&hole| self.registers[hole]).collect();
+        self.young.settle(store, &mut words, is_last);
+        for (hole, word) in holes.into_iter().zip(words) {
+            self.registers[hole] = word;
         }
-        self.young.clear();
     }
 
     /// How many instructions there are, those that aren't used any more included.

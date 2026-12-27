@@ -295,8 +295,8 @@ impl Known {
     }
 
     /// Puts the terms that are still needed at a stop into the store.
-    fn settle(&mut self, stop: usize) {
-        self.program.settle(&mut self.store, stop, &self.stops[stop].integers());
+    fn settle(&mut self, stop: usize, is_last: bool) {
+        self.program.settle(&mut self.store, stop, &self.stops[stop].integers(), is_last);
     }
 
     /// Writes code that doesn't ask what is certain, if there has been nothing new for a while.
@@ -427,8 +427,9 @@ impl<'a> Replay<'a> {
             let exit;
             (stop, exit) = self.known.program.run(&mut self.known.store, stop, &mut left);
             machine.pass(before, left);
-            if exit != Exit::Pause || self.known.program.is_full(&self.known.store) {
-                self.known.settle(stop);
+            let is_last = exit != Exit::Pause || self.known.program.is_full(&self.known.store);
+            if is_last || self.known.program.is_crowded() {
+                self.known.settle(stop, is_last);
             }
             match exit {
                 Exit::Pause => {
@@ -439,7 +440,8 @@ impl<'a> Replay<'a> {
                 _ => break,
             }
             let known = &mut self.known;
-            is_full = known.store.bytes_used() >= known.program.most_bytes && !known.clean(stop);
+            let has_garbage = is_last && known.store.bytes_used() >= known.program.most_bytes;
+            is_full = has_garbage && !known.clean(stop);
             if is_full {
                 break;
             }
