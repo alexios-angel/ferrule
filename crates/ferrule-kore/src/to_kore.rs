@@ -5,7 +5,7 @@ use crate::definition::{Definition, Role};
 use crate::from_kore::Converter;
 use crate::printer::write_string;
 use crate::syntax::parse_pattern;
-use ferrule_term::{SortId, Store, SymbolId, TermId, View};
+use ferrule_term::{Int, SortId, Store, SymbolId, TermId, View};
 use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 
@@ -52,14 +52,18 @@ struct Printed<'d> {
 enum Work {
     /// A term where one of this sort is expected.
     Term(TermId, SortId),
-    Application(SymbolId, Vec<TermId>),
+    /// An item of a list or a set, or a key and its value.
+    Element(SymbolId, TermId, Option<TermId>),
     Text(&'static str),
 }
 
 /// Plans to print items with commas in between, and then `close`.
-fn push_list(pending: &mut Vec<Work>, items: Vec<Work>, close: &'static str) {
+fn push_list<I>(pending: &mut Vec<Work>, items: I, close: &'static str)
+where
+    I: DoubleEndedIterator<Item = Work> + ExactSizeIterator,
+{
     pending.push(Work::Text(close));
-    for (index, item) in items.into_iter().enumerate().rev() {
+    for (index, item) in items.enumerate().rev() {
         pending.push(item);
         if index > 0 {
             pending.push(Work::Text(", "));
@@ -74,8 +78,11 @@ impl Display for Printed<'_> {
         while let Some(work) = pending.pop() {
             match work {
                 Work::Text(text) => f.write_str(text)?,
-                Work::Application(symbol, args) => {
-                    self.application(f, symbol, &args, &mut pending)?;
+                Work::Element(symbol, item, None) => {
+                    self.application(f, symbol, &[item], &mut pending)?;
+                }
+                Work::Element(symbol, key, Some(value)) => {
+                    self.application(f, symbol, &[key, value], &mut pending)?;
                 }
                 Work::Term(term, wanted) => self.injected(f, term, wanted, &mut pending)?,
             }
@@ -113,11 +120,11 @@ impl Printed<'_> {
         if symbol.role == Role::Both {
             let sort = self.definition.sort_of(self.store, args[1]);
             let args = args.iter().map(|&arg| Work::Term(arg, sort));
-            push_list(pending, args.collect(), ")");
+            push_list(pending, args, ")");
             return write!(f, "\\and{{{}}}(", self.definition.sort(sort).name);
         }
         let args = args.iter().zip(&symbol.args).map(|(&arg, &sort)| Work::Term(arg, sort));
-        push_list(pending, args.collect(), ")");
+        push_list(pending, args, ")");
         write!(f, "{}(", symbol.name)
     }
 
@@ -137,7 +144,8 @@ impl Printed<'_> {
         match self.store.view(term) {
             View::App { symbol, args } => self.application(f, symbol, args, pending),
             View::Bool(value) => literal(f, &value.to_string()),
-            View::Int(value) => literal(f, &value.to_big().to_string()),
+            View::Int(Int::Small(value)) => literal(f, &value.to_string()),
+            View::Int(Int::Big(value)) => literal(f, &value.to_string()),
             View::Bits(value) => literal(f, &format!("{}p{}", value.unsigned(), value.width)),
             View::String(value) => literal(f, value),
             View::Bytes(bytes) => {
@@ -158,6 +166,20 @@ impl Printed<'_> {
         }
     }
 
+    /// Sorts entries by their keys, or items.
+    fn sort(&self, elements: &mut [(TermId, Option<TermId>)]) {
+        // The memory of a program has many numbers as keys, and looking up each one once is enough.
+        let number = |&(key, _): &_| match self.store.view(key) {
+            View::Int(Int::Small(value)) => Some(value),
+            _ => None,
+        };
+        if elements.iter().all(|element| number(element).is_some()) {
+            elements.sort_by_cached_key(number);
+        } else {
+            elements.sort_by(|a, b| self.store.compare(a.0, b.0));
+        }
+    }
+
     fn collection(
         &self,
         f: &mut Formatter,
@@ -167,28 +189,28 @@ impl Printed<'_> {
     ) -> fmt::Result {
         let symbols = self.definition.sort(sort).kind.collection();
         let symbols = symbols.expect("a collection has the sort of a collection");
-        let mut elements: Vec<Vec<TermId>> = match self.store.view(term) {
-            View::Set(set) => self.store.items(set).into_iter().map(|item| vec![item]).collect(),
+        let mut elements: Vec<(TermId, Option<TermId>)> = match self.store.view(term) {
+            View::Set(set) => self.store.items(set).into_iter().map(|item| (item, None)).collect(),
             View::Map(map) => {
-                self.store.entries(map).into_iter().map(|(key, value)| vec![key, value]).collect()
+                let entries = self.store.entries(map).into_iter();
+                entries.map(|(key, value)| (key, Some(value))).collect()
             }
-            View::List { items, .. } => items.iter().map(|&item| vec![item]).collect(),
+            View::List { items, .. } => items.iter().map(|&item| (item, None)).collect(),
             _ => unreachable!("the caller has checked it"),
         };
         if !matches!(self.store.view(term), View::List { .. }) {
             // People look things up in a printed map.
-            elements.sort_by(|a, b| self.store.compare(a[0], b[0]));
+            self.sort(&mut elements);
         }
-        let mut elements: Vec<Work> =
-            elements.into_iter().map(|args| Work::Application(symbols.element, args)).collect();
-        match elements.len() {
-            0 => self.application(f, symbols.unit, &[], pending),
-            1 => {
-                pending.append(&mut elements);
+        let element = |&(item, value): &_| Work::Element(symbols.element, item, value);
+        match &elements[..] {
+            [] => self.application(f, symbols.unit, &[], pending),
+            [only] => {
+                pending.push(element(only));
                 Ok(())
             }
             _ => {
-                push_list(pending, elements, "))");
+                push_list(pending, elements.iter().map(element), "))");
                 write!(f, "\\left-assoc{{}}({}(", self.definition.symbol(symbols.concat).name)
             }
         }
@@ -201,6 +223,34 @@ mod tests {
     use crate::definition::Rule;
     use std::path::Path;
     use std::sync::Arc;
+
+    /// The map from each of these integers to 0, in this order.
+    fn map_text(keys: &[&str]) -> String {
+        let int = |value: &str| {
+            format!("inj{{SortInt{{}}, SortKItem{{}}}}(\\dv{{SortInt{{}}}}(\"{value}\"))")
+        };
+        let entry =
+            |key: &&str| format!("Lbl'UndsPipe'-'-GT-Unds'{{}}({}, {})", int(key), int("0"));
+        let entries: Vec<String> = keys.iter().map(entry).collect();
+        format!("\\left-assoc{{}}(Lbl'Unds'Map'Unds'{{}}({}))", entries.join(", "))
+    }
+
+    #[test]
+    fn a_map_is_printed_in_the_order_of_its_keys() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/k/imp/definition.kore");
+        let text = std::fs::read_to_string(file).unwrap();
+        let definition = Definition::from_kore("imp", &text).unwrap();
+        let store = &mut Store::above(Arc::clone(&definition.store));
+        let large = "36893488147419103232";
+        let maps = [
+            (vec!["10", "-7", "2"], vec!["-7", "2", "10"]),
+            (vec![large, "10", "-7"], vec!["-7", "10", large]),
+        ];
+        for (keys, sorted) in maps {
+            let map = definition.parse_term(store, "map", &map_text(&keys)).unwrap();
+            assert_eq!(definition.print(store, map).to_string(), map_text(&sorted));
+        }
+    }
 
     /// Both sides of a rule are read as parts of a rule again, so nothing may change.
     #[test]

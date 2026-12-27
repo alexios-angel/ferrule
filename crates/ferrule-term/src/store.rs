@@ -584,8 +584,8 @@ impl Store {
 
     /// Puts terms into an order that depends on their content only.
     pub fn compare(&self, a: TermId, b: TermId) -> Ordering {
-        let mut pending = vec![(a, b)];
-        while let Some((a, b)) = pending.pop() {
+        let (mut pending, mut next) = (Vec::new(), Some((a, b)));
+        while let Some((a, b)) = next.take().or_else(|| pending.pop()) {
             if a == b {
                 continue;
             }
@@ -608,6 +608,7 @@ fn compare_heads(a: &Content, b: &Content) -> Ordering {
     match (a, b) {
         (Term(View::App { symbol: a, .. }), Term(View::App { symbol: b, .. })) => a.cmp(b),
         (Term(View::Bool(a)), Term(View::Bool(b))) => a.cmp(b),
+        (Term(View::Int(Int::Small(a))), Term(View::Int(Int::Small(b)))) => a.cmp(b),
         (Term(View::Int(a)), Term(View::Int(b))) => a.to_big().cmp(&b.to_big()),
         (Term(View::Bits(a)), Term(View::Bits(b))) => {
             a.width.cmp(&b.width).then_with(|| a.unsigned().cmp(&b.unsigned()))
