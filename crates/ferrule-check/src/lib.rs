@@ -7,9 +7,12 @@
 mod access;
 mod compare;
 mod decide;
+mod loops;
+mod meeting;
 mod rule;
 mod trace;
 
 pub use compare::What;
 pub use decide::{Did, Difference, Facts, Pair, Program, Verdict, equivalent};
+pub use loops::Match;
 pub use rule::{Rule, check_rule};

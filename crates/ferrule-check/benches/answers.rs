@@ -47,6 +47,18 @@ const PROGRAMS: &[(&str, &str, &str, bool)] = &[
         "uint32 f(uint32 a) { return a; }",
         false,
     ),
+    (
+        "same, with a loop",
+        "uint32 f(uint32 n) { uint32 s = 0; @ 1 while (n != 0) { s += n; n--; } return s; }",
+        "uint32 f(uint32 n) { uint32 s = 0; @ 1 for (; n > 0; n = n - 1) s = n + s; return s; }",
+        true,
+    ),
+    (
+        "different, with a loop",
+        "uint32 f(uint32 n) { uint32 s = 0; @ 1 while (n != 0) { s += n; n--; } return s; }",
+        "uint32 f(uint32 n) { uint32 s = 0; @ 1 while (n != 0) { n--; s += n; } return s; }",
+        false,
+    ),
 ];
 
 fn is_same(answer: Answer) -> bool {
@@ -57,7 +69,7 @@ fn answers(criterion: &mut Criterion) {
     let tree = Language::load("tree.k", "c");
     let mut group = criterion.benchmark_group("answer");
     for &(name, original, proposed, same) in PROGRAMS {
-        let ask = || is_same(tree.compare(original, &tree, proposed, Facts::default()));
+        let ask = || is_same(tree.compare(original, &tree, proposed, Facts::default(), &[[1, 1]]));
         assert_eq!(ask(), same, "{name}");
         group.bench_function(name, |bencher| bencher.iter(ask));
     }

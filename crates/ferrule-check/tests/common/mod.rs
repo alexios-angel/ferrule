@@ -1,6 +1,6 @@
 //! Loads the definitions that come with Ferrule, and asks about programs in them.
 
-use ferrule_check::{Did, Facts, Pair, Program, Rule, Verdict, check_rule, equivalent};
+use ferrule_check::{Did, Facts, Match, Pair, Program, Rule, Verdict, check_rule, equivalent};
 use ferrule_engine::{Engine, Limits};
 use ferrule_front::Compiled;
 use ferrule_kore::Definition;
@@ -69,12 +69,14 @@ impl Language {
         other: &Language,
         proposed: &str,
         facts: Facts,
+        loops: &[[i64; 2]],
     ) -> Answer {
         let solver = solver();
         let mut pair = Pair {
             original: self.program(original),
             proposed: other.program(proposed),
             facts,
+            matching: loops.iter().map(|&places| Match { places, variables: Ok(vec![]) }).collect(),
             options: options(&solver),
             trusted: Vec::new(),
             refused: None,

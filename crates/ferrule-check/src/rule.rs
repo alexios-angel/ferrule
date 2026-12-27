@@ -76,6 +76,7 @@ fn check_case(
     let mut roots = [after];
     other.import(&rule.store, &mut roots);
     let mut pair = Pair {
+        matching: Vec::new(),
         original: Program { engine, store: std::mem::take(&mut rule.store), term: before },
         proposed: Program { engine, store: other, term: roots[0] },
         facts: Facts::default(),

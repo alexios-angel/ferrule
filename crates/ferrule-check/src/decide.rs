@@ -1,7 +1,8 @@
-//! Compares two programs without loops for every input.
+//! Decides whether two programs do the same: first with some inputs, and then for all of them.
 
 use crate::access::{new_accesses, touches_null};
 use crate::compare::{Comparison, Problem, Seen, Suspect, What, observe};
+use crate::loops::{Found, Match, Part};
 use crate::trace;
 use ferrule_engine::{Engine, Interrupted};
 use ferrule_symbolic::{
@@ -11,6 +12,10 @@ use ferrule_term::{Store, TermId};
 
 /// So many concrete inputs are tried before anything else.
 const FIRST_TRIES: usize = 4;
+
+/// A run on a concrete input is given up after so many rules, because a loop can take billions of
+/// rounds.
+const TRY_STEPS: u64 = 200_000;
 
 /// A program and the definition of its language.
 pub struct Program<'a> {
@@ -40,6 +45,8 @@ pub struct Pair<'a> {
     pub proposed: Program<'a>,
     /// What may be relied on.
     pub facts: Facts,
+    /// Where the programs meet in their loops. A wrong hint costs at most the answer.
+    pub matching: Vec<Match>,
     /// How the question is answered.
     pub options: Options<'a>,
     /// The simplification rules that the last answer relies on without a proof, by file and line.
@@ -84,32 +91,34 @@ pub enum Verdict {
 
 /// Two runs that start with the same input.
 #[derive(Clone)]
-struct Joint {
-    original: State,
+pub(crate) struct Joint {
+    pub(crate) original: State,
     /// Its path has the conditions of both runs.
-    proposed: State,
+    pub(crate) proposed: State,
 }
 
 /// What it takes to compare the two programs of a pair.
-struct Check<'q, 'i, 'a> {
-    question: &'q mut Question<'i>,
-    sides: [Side<'a>; 2],
+pub(crate) struct Check<'q, 'i, 'a> {
+    pub(crate) question: &'q mut Question<'i>,
+    pub(crate) sides: [Side<'a>; 2],
     /// The simplification rules of each side, except for those of the side that is worked on.
     rules: [Rules; 2],
     programs: [TermId; 2],
     arguments: Vec<ValueId>,
-    frames: Vec<Frame>,
+    pub(crate) frames: Vec<Frame>,
     facts: Facts,
     refused: Option<String>,
+    /// The conditions on the way through the last part of the original.
+    pub(crate) conditions: Vec<ValueId>,
 }
 
 /// Whether the proposed program does the same as the original for every input for which the
 /// original is defined.
 pub fn equivalent(pair: &mut Pair, interrupted: Interrupted) -> Result<Verdict, GaveUp> {
     let mut question = Question::new(&pair.options, Rules::default(), interrupted);
-    let Pair { original, proposed, facts, .. } = pair;
-    let definitions = [original.engine.definition(), proposed.engine.definition()];
-    let rules = [Rules::new(definitions[0])?, Rules::new(definitions[1])?];
+    let Pair { original, proposed, facts, matching, .. } = pair;
+    let rules =
+        [Rules::new(original.engine.definition())?, Rules::new(proposed.engine.definition())?];
     let take = |program: &mut Program<'_>| std::mem::take(&mut program.store);
     let sides = [
         Side { engine: original.engine, store: take(original) },
@@ -124,8 +133,9 @@ pub fn equivalent(pair: &mut Pair, interrupted: Interrupted) -> Result<Verdict, 
         frames: Vec::new(),
         facts: *facts,
         refused: None,
+        conditions: Vec::new(),
     };
-    let answer = check.decide().and_then(|answer| {
+    let answer = check.decide(matching).and_then(|answer| {
         // Rules only say something about unknown values, so a difference doesn't need them.
         if answer == Verdict::Same {
             check.prove_rules()?;
@@ -140,7 +150,7 @@ pub fn equivalent(pair: &mut Pair, interrupted: Interrupted) -> Result<Verdict, 
 
 impl Check<'_, '_, '_> {
     /// Does something with one of the programs, which needs the rules of its own language.
-    fn on<T>(
+    pub(crate) fn on<T>(
         &mut self,
         number: usize,
         work: impl FnOnce(&mut Question, &mut Side) -> Result<T, GaveUp>,
@@ -156,15 +166,16 @@ impl Check<'_, '_, '_> {
         self.on(1, |question, side| question.prove_rules(&mut side.store))
     }
 
-    fn decide(&mut self) -> Result<Verdict, GaveUp> {
+    fn decide(&mut self, hints: &[Match]) -> Result<Verdict, GaveUp> {
         let [original, proposed] = self.prepare()?;
         for index in 0..FIRST_TRIES {
             if let Some(difference) = self.try_first(index)? {
                 return Ok(Verdict::Different(difference));
             }
         }
-        match self.prove(original, proposed) {
-            Err(why) if !why.timed_out => self.search(why),
+        let start = Joint { original, proposed };
+        match self.prove(start.clone(), hints) {
+            Err(why) if !why.timed_out => self.search(why, start, hints),
             answer => answer,
         }
     }
@@ -188,52 +199,65 @@ impl Check<'_, '_, '_> {
         ])
     }
 
-    /// When there is no proof, more concrete inputs may still show a difference.
-    fn search(&mut self, why: GaveUp) -> Result<Verdict, GaveUp> {
+    /// When there is no proof, more concrete inputs may still show a difference. So may the first
+    /// rounds of a loop.
+    fn search(&mut self, why: GaveUp, start: Joint, hints: &[Match]) -> Result<Verdict, GaveUp> {
         for index in FIRST_TRIES..self.question.inputs.len() {
             if let Some(difference) = self.try_first(index)? {
                 return Ok(Verdict::Different(difference));
             }
         }
-        Err(why)
+        if hints.is_empty() {
+            return Err(why);
+        }
+        self.first_rounds(start, hints).map_or(Err(why), |found| Ok(Verdict::Different(found)))
     }
 
     /// Tries an input that nothing is known about. A run that can't be finished says nothing.
-    fn try_first(&mut self, index: usize) -> Result<Option<Box<Difference>>, GaveUp> {
+    fn try_first(&mut self, index: usize) -> Result<Found, GaveUp> {
         match self.try_input(index) {
             Err(why) if !why.timed_out => Ok(None),
             answer => answer,
         }
     }
 
-    fn prove(&mut self, original: State, proposed: State) -> Result<Verdict, GaveUp> {
-        let ends = self.on(0, |question, side| question.explore(side, vec![original]))?;
-        let mut unsure = None;
-        let mut is_ever_defined = false;
-        for original in ends {
-            match self.compare_end(original, &proposed) {
-                Ok(Settled::Different(difference)) => return Ok(Verdict::Different(difference)),
-                Ok(Settled::Same { is_defined }) => is_ever_defined |= is_defined,
-                Err(why) if why.timed_out => return Err(why),
-                // Another way to go can still have an input that settles it.
-                Err(why) => unsure = unsure.or(Some(why)),
-            }
-        }
-        match unsure {
-            Some(why) => Err(why),
-            None if is_ever_defined => Ok(Verdict::Same),
-            None => Err(GaveUp::because("the original is undefined for every input")),
-        }
-    }
-
-    /// Follows the proposed program for all inputs for which the original ends in this way.
-    fn compare_end(&mut self, mut original: State, proposed: &State) -> Result<Settled, GaveUp> {
+    /// Follows the proposed program for all inputs for which the original ends in this way. If the
+    /// original has stopped at a meeting point, `place` is where the other one has to stop.
+    pub(crate) fn compare_end(
+        &mut self,
+        mut original: State,
+        proposed: &State,
+        place: Option<i64>,
+        part: &mut Part,
+    ) -> Result<Found, GaveUp> {
         if self.facts.null_unmapped {
             self.exclude_null(&mut original);
         }
         if !self.question.is_possible(&original)? {
-            return Ok(Settled::Same { is_defined: false });
+            return Ok(None);
         }
+        if place.is_none() && !self.has_effects(&original, part)? {
+            return Ok(None);
+        }
+        let start = self.follow(&original, proposed)?;
+        let stops = place.into_iter().collect();
+        let ends =
+            self.on(1, |question, side| question.explore_until(side, vec![start], &stops))?;
+        let mut unsure = None;
+        self.conditions.extend(ends.iter().flat_map(|end| &end.path));
+        for proposed in ends {
+            match self.compare_joint(original.clone(), proposed, &mut part.met) {
+                Ok(None) => {}
+                Ok(Some(difference)) => return Ok(Some(difference)),
+                Err(why) => unsure = unsure.or(Some(why)),
+            }
+        }
+        unsure.map_or(Ok(None), Err)
+    }
+
+    /// Whether a finished run of the original has done anything that the proposed program has to do
+    /// as well.
+    fn has_effects(&mut self, original: &State, part: &mut Part) -> Result<bool, GaveUp> {
         let seen = observe(self.question, &self.sides[0], original.term)?;
         if let End::Refused(why) = &seen.end {
             self.refused = Some(why.clone());
@@ -242,20 +266,8 @@ impl Check<'_, '_, '_> {
             return Err(GaveUp::because(format!("in the original, {why}")));
         }
         let is_defined = matches!(seen.end, End::Returned(_));
-        if !is_defined && seen.calls.is_empty() {
-            return Ok(Settled::Same { is_defined });
-        }
-        let start = self.follow(&original, proposed)?;
-        let ends = self.on(1, |question, side| question.explore(side, vec![start]))?;
-        let mut unsure = None;
-        for proposed in ends {
-            match self.compare_joint(original.clone(), proposed) {
-                Ok(None) => {}
-                Ok(Some(difference)) => return Ok(Settled::Different(difference)),
-                Err(why) => unsure = unsure.or(Some(why)),
-            }
-        }
-        unsure.map_or(Ok(Settled::Same { is_defined }), Err)
+        part.is_defined |= is_defined;
+        Ok(is_defined || !seen.calls.is_empty())
     }
 
     fn exclude_null(&mut self, original: &mut State) {
@@ -278,6 +290,7 @@ impl Check<'_, '_, '_> {
             accesses: Vec::new(),
             replaced: Vec::new(),
             finished: false,
+            met: None,
             ..original.clone()
         };
         self.repeat(1, &mut start, &original.replaced)?;
@@ -296,13 +309,14 @@ impl Check<'_, '_, '_> {
         })
     }
 
-    /// Compares two runs that have ended. `None` if they do the same for every input that gets
-    /// there.
+    /// Compares two runs that have ended or met. `None` if they do the same for every input that
+    /// gets there. Those that can go on are added to `met`.
     fn compare_joint(
         &mut self,
         mut original: State,
         proposed: State,
-    ) -> Result<Option<Box<Difference>>, GaveUp> {
+        met: &mut Vec<Joint>,
+    ) -> Result<Found, GaveUp> {
         let new = proposed.replaced[original.replaced.len()..].to_vec();
         self.repeat(0, &mut original, &new)?;
         let mut open = vec![Joint { original, proposed }];
@@ -310,6 +324,7 @@ impl Check<'_, '_, '_> {
         while let Some(joint) = open.pop() {
             match self.suspects(&joint) {
                 Ok(suspects) => match self.settle(&joint, suspects) {
+                    Ok(None) if joint.original.met.is_some() => met.push(joint),
                     Ok(None) => {}
                     Ok(difference) => return Ok(difference),
                     Err(why) => unsure = unsure.or(Some(why)),
@@ -345,6 +360,7 @@ impl Check<'_, '_, '_> {
     fn suspects(&mut self, joint: &Joint) -> Result<Vec<Suspect>, Problem> {
         let seen = self.observe_both(joint).map_err(Problem::GaveUp)?;
         if let End::Open(why) | End::Refused(why) = &seen[1].end
+            && joint.proposed.met.is_none()
             && self.question.is_possible(&joint.proposed).map_err(Problem::GaveUp)?
         {
             let reason = format!("in the proposed program, {why}");
@@ -360,13 +376,15 @@ impl Check<'_, '_, '_> {
         };
         let [original, proposed] = &seen;
         let result = match original.end {
+            _ if joint.proposed.met.is_some() => comparison.meeting(original, proposed),
+            _ if joint.original.met.is_some() => comparison.no_meeting(original, proposed),
             // A called function may never return. So the calls before count in any case.
             End::Undefined(_) => comparison.calls(original, proposed, original.calls.len()),
             _ => comparison.all(original, proposed),
         };
-        let suspects = comparison.suspects;
-        context.aliasing.facts = facts;
-        result.map(|()| suspects)
+        let result = result.map(|()| comparison.suspects);
+        self.question.context.aliasing.facts = facts;
+        result
     }
 
     fn observe_both(&mut self, joint: &Joint) -> Result<[Seen; 2], GaveUp> {
@@ -377,11 +395,7 @@ impl Check<'_, '_, '_> {
     }
 
     /// Looks for an input for which one of the suspects is a difference.
-    fn settle(
-        &mut self,
-        joint: &Joint,
-        suspects: Vec<Suspect>,
-    ) -> Result<Option<Box<Difference>>, GaveUp> {
+    fn settle(&mut self, joint: &Joint, suspects: Vec<Suspect>) -> Result<Found, GaveUp> {
         let mut unsure = None;
         for suspect in &suspects {
             match self.settle_one(joint, suspect) {
@@ -397,11 +411,7 @@ impl Check<'_, '_, '_> {
     }
 
     /// Looks for a clear difference first, because the caller surely sees that one.
-    fn settle_one(
-        &mut self,
-        joint: &Joint,
-        suspect: &Suspect,
-    ) -> Result<Option<Box<Difference>>, GaveUp> {
+    fn settle_one(&mut self, joint: &Joint, suspect: &Suspect) -> Result<Found, GaveUp> {
         match self.find(joint, suspect.clearly)? {
             None => self.find(joint, suspect.differs),
             found => Ok(found),
@@ -410,11 +420,7 @@ impl Check<'_, '_, '_> {
 
     /// An input for which a condition holds, and for which the programs were seen to differ. `None`
     /// if the condition never holds.
-    fn find(
-        &mut self,
-        joint: &Joint,
-        condition: ValueId,
-    ) -> Result<Option<Box<Difference>>, GaveUp> {
+    fn find(&mut self, joint: &Joint, condition: ValueId) -> Result<Found, GaveUp> {
         let mut path = joint.proposed.path.clone();
         path.push(condition);
         let index = match self.question.possible(&path, &joint.proposed.witnesses) {
@@ -457,12 +463,15 @@ impl Check<'_, '_, '_> {
     }
 
     /// Runs both programs on an input, and compares what they do.
-    fn try_input(&mut self, index: usize) -> Result<Option<Box<Difference>>, GaveUp> {
+    fn try_input(&mut self, index: usize) -> Result<Found, GaveUp> {
         let calls = usize::MAX;
         let mut ends = Vec::new();
         for (side, &program) in self.sides.iter_mut().zip(&self.programs) {
             let input = self.question.input_term(side, index, calls)?;
-            ends.push(self.question.run(side, program, input)?);
+            let before = self.question.limit_steps(TRY_STEPS);
+            let end = self.question.run(side, program, input);
+            self.question.end_limit(before);
+            ends.push(end?);
         }
         let mut seen = Vec::new();
         for (side, &end) in self.sides.iter().zip(&ends) {
@@ -561,8 +570,8 @@ impl Check<'_, '_, '_> {
     }
 }
 
-/// What has come out for one way in which the original can end.
-enum Settled {
-    Same { is_defined: bool },
+/// What has come out for a part of the programs.
+pub(crate) enum Settled {
+    Same(Part),
     Different(Box<Difference>),
 }

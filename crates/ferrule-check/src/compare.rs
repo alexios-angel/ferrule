@@ -162,9 +162,7 @@ pub(crate) struct Comparison<'a> {
 impl Comparison<'_> {
     /// Compares everything. The original has returned.
     pub(crate) fn all(&mut self, original: &Seen, proposed: &Seen) -> Result<(), Problem> {
-        if let End::Undefined(why) = &proposed.end {
-            self.calls(original, proposed, original.calls.len().min(proposed.calls.len()))?;
-            self.always(What::Undefined(why.clone()));
+        if self.is_undefined(original, proposed)? {
             return Ok(());
         }
         self.calls(original, proposed, original.calls.len().max(proposed.calls.len()))?;
@@ -178,6 +176,32 @@ impl Comparison<'_> {
             self.memories(&original.memory, &proposed.memory, true, &What::Memory)?;
         }
         Ok(())
+    }
+
+    /// Compares two runs that have stopped at a meeting point. What is in the stack frames is looked
+    /// at there.
+    pub(crate) fn meeting(&mut self, original: &Seen, proposed: &Seen) -> Result<(), Problem> {
+        if original.memory.start != proposed.memory.start {
+            return Err(Problem::GaveUp(GaveUp::because("the calls in a loop don't match")));
+        }
+        self.calls(original, proposed, original.calls.len().max(proposed.calls.len()))?;
+        self.memories(&original.memory, &proposed.memory, true, &What::Memory)
+    }
+
+    /// Compares two runs of which only the original has come to a meeting point.
+    pub(crate) fn no_meeting(&mut self, original: &Seen, proposed: &Seen) -> Result<(), Problem> {
+        if !self.is_undefined(original, proposed)? {
+            self.always(What::Result);
+        }
+        Ok(())
+    }
+
+    /// Whether the proposed program ends without a meaning, which is a difference.
+    fn is_undefined(&mut self, original: &Seen, proposed: &Seen) -> Result<bool, Problem> {
+        let End::Undefined(why) = &proposed.end else { return Ok(false) };
+        self.calls(original, proposed, original.calls.len().min(proposed.calls.len()))?;
+        self.always(What::Undefined(why.clone()));
+        Ok(true)
     }
 
     /// Compares the first calls. If one of the runs has fewer of them, that is a difference.

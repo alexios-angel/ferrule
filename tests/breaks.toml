@@ -321,22 +321,22 @@ test = "test -p ferrule-check --test programs"
 [[break]]
 why = "new code may do something undefined"
 file = "crates/ferrule-check/src/compare.rs"
-old = "            self.always(What::Undefined(why.clone()));\n"
-new = "            let _ = why;\n"
+old = "        self.always(What::Undefined(why.clone()));\n"
+new = "        let _ = why;\n"
 test = "test -p ferrule-check --test programs"
 
 [[break]]
 why = "an original that is never defined is the same as anything"
-file = "crates/ferrule-check/src/decide.rs"
-old = "None if is_ever_defined => Ok(Verdict::Same),"
-new = "None if is_ever_defined || true => Ok(Verdict::Same),"
+file = "crates/ferrule-check/src/loops.rs"
+old = "return is_ever_defined.then_some("
+new = "return (is_ever_defined || true).then_some("
 test = "test -p ferrule-check --test programs"
 
 [[break]]
 why = "an end that couldn't be compared counts as compared"
-file = "crates/ferrule-check/src/decide.rs"
-old = "        unsure.map_or(Ok(Settled::Same { is_defined }), Err)"
-new = "        let _ = unsure;\n        Ok(Settled::Same { is_defined })"
+file = "crates/ferrule-check/src/loops.rs"
+old = "        unsure.map_or(Ok(Settled::Same(part)), Err)"
+new = "        let _ = unsure;\n        Ok(Settled::Same(part))"
 test = "test -p ferrule-check --test programs"
 
 [[break]]

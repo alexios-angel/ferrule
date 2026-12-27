@@ -7,7 +7,7 @@ use ferrule_check::Facts;
 
 fn tree(original: &str, proposed: &str) -> common::Answer {
     let c = Language::load("tree.k", "c");
-    let answer = c.compare(original, &c, proposed, Facts::default());
+    let answer = c.compare(original, &c, proposed, Facts::default(), &[]);
     println!("{answer:?}");
     answer
 }

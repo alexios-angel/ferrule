@@ -35,6 +35,7 @@ pub(crate) fn compare<'py>(
         original,
         proposed,
         facts,
+        matching: Vec::new(),
         options: settings.options(&solver),
         trusted: Vec::new(),
         refused: None,
