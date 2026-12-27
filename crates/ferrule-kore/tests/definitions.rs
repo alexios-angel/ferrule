@@ -7,12 +7,15 @@ use proptest::prelude::*;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
-/// A definition that K wrote.
-fn recorded(language: &str) -> Definition {
+/// The text of a definition that K wrote.
+fn recorded_text(language: &str) -> String {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/k").join(language);
-    let path = folder.join("definition.kore");
-    let text = std::fs::read_to_string(&path).unwrap();
-    Definition::from_kore(&path.to_string_lossy(), &text).unwrap_or_else(|error| panic!("{error}"))
+    std::fs::read_to_string(folder.join("definition.kore")).unwrap()
+}
+
+fn recorded(language: &str) -> Definition {
+    let definition = Definition::from_kore("definition.kore", &recorded_text(language));
+    definition.unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn above(definition: &Definition) -> Store {
@@ -42,9 +45,23 @@ fn definitions_from_k_can_be_loaded() {
         );
         assert!(count(RuleKind::Rewrite) >= rewrites, "{language}: {}", count(RuleKind::Rewrite));
         assert!(definition.initializer.is_some(), "{language}");
-        let place = |rule: &ferrule_kore::Rule| rule.origin.as_ref().map(|origin| origin.line);
-        assert!(definition.rules.iter().any(|rule| place(rule) > Some(1)), "{language}");
     }
+}
+
+/// K notes where the author wrote a rule. The rules that it adds are only in the KORE text.
+#[test]
+fn every_rule_has_a_place() {
+    let text = recorded_text("imp");
+    let lines: Vec<&str> = text.lines().collect();
+    let rules = recorded("imp").rules;
+    let (added, written): (Vec<_>, Vec<_>) =
+        rules.iter().partition(|rule| rule.origin.file == "definition.kore");
+    assert!(added.len() > 10 && written.len() > 100, "{} {}", added.len(), written.len());
+    for rule in added {
+        let line = lines[rule.origin.line as usize - 1];
+        assert!(line.trim_start().starts_with("axiom"), "{line}");
+    }
+    assert!(written.iter().any(|rule| rule.origin.file.ends_with("imp.k")));
 }
 
 #[test]

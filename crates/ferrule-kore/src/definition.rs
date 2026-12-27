@@ -127,8 +127,8 @@ pub struct Rule {
     pub priority: u32,
     /// The name that the author gave it.
     pub label: Option<String>,
-    /// Where the author wrote it.
-    pub origin: Option<Origin>,
+    /// Where the author wrote it. A rule that K has added is only in the KORE text.
+    pub origin: Origin,
 }
 
 /// When a rule is tried.

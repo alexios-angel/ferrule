@@ -90,6 +90,7 @@ impl<'f, 'a> Loader<'f, 'a> {
         }
     }
 
+    /// The place in the source that K compiled, if K has noted one.
     fn origin(&self, attributes: &[PatternId]) -> Option<Origin> {
         let attributes = Attributes { patterns: &self.syntax.patterns, list: attributes };
         let inside = |name, start| {
@@ -354,8 +355,13 @@ impl<'f, 'a> Loader<'f, 'a> {
                 self.mark_rewritten(axiom.left);
             }
         }
+        let (mut line, mut counted) = (1, 0);
         for (sentence, axiom) in &axioms {
-            let rule = self.rule(sentence, axiom);
+            line += number(self.text[counted..sentence.offset].matches('\n').count());
+            counted = sentence.offset;
+            let here = || Origin { file: self.file.to_owned(), line };
+            let origin = self.origin(&sentence.attributes).unwrap_or_else(here);
+            let rule = self.rule(sentence, axiom, origin);
             let rule = rule.map_err(|(id, message)| self.error_in(sentence, id, &message))?;
             if self.attributes(&sentence.attributes).has("symbol-overload") {
                 self.add_overload(&rule);
@@ -384,7 +390,12 @@ impl<'f, 'a> Loader<'f, 'a> {
         }
     }
 
-    fn rule(&mut self, sentence: &'f Sentence<'a>, axiom: &Axiom<'a>) -> Result<Rule, Problem> {
+    fn rule(
+        &mut self,
+        sentence: &'f Sentence<'a>,
+        axiom: &Axiom<'a>,
+        origin: Origin,
+    ) -> Result<Rule, Problem> {
         let mut converter = Converter {
             definition: &self.definition,
             store: &mut self.store,
@@ -421,7 +432,7 @@ impl<'f, 'a> Loader<'f, 'a> {
             ensures,
             priority,
             label: attributes.text("label").map(str::to_owned),
-            origin: self.origin(&sentence.attributes),
+            origin,
         })
     }
 
