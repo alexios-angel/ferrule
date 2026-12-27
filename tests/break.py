@@ -33,7 +33,8 @@ def files(folder: Path) -> set[Path]:
     found = set()
     for place, folders, names in folder.walk():
         folders[:] = [name for name in folders if name not in SKIPPED]
-        found |= {(place / name).relative_to(folder) for name in names}
+        # A link to a folder is among the names.
+        found |= {(place / name).relative_to(folder) for name in names if name not in SKIPPED}
     return found
 
 
