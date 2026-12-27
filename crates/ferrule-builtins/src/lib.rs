@@ -1,7 +1,8 @@
 //! The operations that are built into the engine, in one table.
 //!
 //! Each file holds the operations of one K module. To add an operation, add one entry to the table
-//! in its file, and a case to `tests/operations.rs`.
+//! in its file, and a case to `tests/operations.rs`. If it is one of K's own, `tests/k/record.py`
+//! asks the real K about it, and a test in the engine compares both.
 
 mod bool;
 mod bytes;

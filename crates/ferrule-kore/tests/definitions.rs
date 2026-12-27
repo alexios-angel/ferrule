@@ -34,7 +34,7 @@ fn error(sentences: &str) -> String {
 #[test]
 fn definitions_from_k_can_be_loaded() {
     for (language, functions, rewrites) in
-        [("imp", 100, 37), ("simple", 200, 162), ("kool", 200, 200)]
+        [("imp", 100, 37), ("simple", 200, 162), ("kool", 200, 200), ("builtins", 100, 150)]
     {
         let definition = recorded(language);
         let count = |kind| definition.rules.iter().filter(|rule| rule.kind == kind).count();

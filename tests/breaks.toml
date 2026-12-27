@@ -56,3 +56,10 @@ file = "crates/ferrule-builtins/src/mint.rs"
 old = "if a == smallest && b == BigInt::from(-1) {"
 new = "if a > smallest && b > a && a == b {"
 test = "-p ferrule-builtins"
+
+[[break]]
+why = "a machine integer grows without its sign"
+file = "crates/ferrule-builtins/src/mint.rs"
+old = 'hook: "MINT.sext", run: |call| one(call, Signed, |a| a)'
+new = 'hook: "MINT.sext", run: |call| one(call, Unsigned, |a| a)'
+test = "-p ferrule-engine --test k_builtins"

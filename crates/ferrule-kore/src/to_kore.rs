@@ -208,7 +208,7 @@ mod tests {
     /// Both sides of a rule are read as parts of a rule again, so nothing may change.
     #[test]
     fn the_sides_of_every_rule_read_back_as_themselves() {
-        for language in ["imp", "simple", "kool"] {
+        for language in ["imp", "simple", "kool", "builtins"] {
             let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/k").join(language);
             let text = std::fs::read_to_string(folder.join("definition.kore")).unwrap();
             let definition = Definition::from_kore(language, &text).unwrap();

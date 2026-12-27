@@ -8,6 +8,7 @@ their own results with them, so they don't need K.
 | `imp` | IMP, a small imperative language from K's tutorial |
 | `simple` | SIMPLE, a larger one with functions, exceptions, arrays and threads |
 | `kool` | KOOL, which adds classes and objects to SIMPLE |
+| `builtins` | our own definition, which only imports K's built-in operations |
 
 Each folder has
 
@@ -27,6 +28,10 @@ Each folder has
 
 If the limit of a search isn't `all`, the search was stopped after it had gone on from this many
 configurations, the nearest first. The ends are then those that it had reached.
+
+`builtins` has no programs. Instead, each line of its `results.txt` has an operation applied to some
+edge values, a tab, and what K gives for it. The cases come from `operations.py`. A call that takes K
+more than a second is left out, so a few lines can come and go when this is recorded again.
 
 IMP, SIMPLE and KOOL come from [K's repository](https://github.com/runtimeverification/k). Its
 tutorial has them inside Markdown files. Here they are plain `.k` files, with K's notices, under the

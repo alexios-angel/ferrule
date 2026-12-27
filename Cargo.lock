@@ -264,6 +264,7 @@ dependencies = [
  "ferrule-builtins",
  "ferrule-kore",
  "ferrule-term",
+ "num-bigint",
  "proptest",
  "stacker",
 ]

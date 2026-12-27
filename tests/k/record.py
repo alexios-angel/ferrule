@@ -10,9 +10,14 @@ what each file that it writes is for.
 """
 
 import argparse
+import re
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
+
+from operations import WIDTHS, terms
 
 IMAGE = "docker.io/runtimeverificationinc/kframework-k:ubuntu-noble-7.1.337"
 HERE = Path(__file__).resolve().parent
@@ -23,6 +28,7 @@ LANGUAGES = {
     "imp": ("imp.k", "IMP", ".imp"),
     "simple": ("simple-untyped.k", "SIMPLE-UNTYPED", ".simple"),
     "kool": ("kool-untyped.k", "KOOL-UNTYPED", ".kool"),
+    "builtins": ("builtins.k", "BUILTINS", ""),
 }
 
 # A program that doesn't end is stopped after this many steps.
@@ -34,6 +40,7 @@ SEARCH_DEPTH = 40
 PATH_STEPS = 25
 RUN_SECONDS = 20
 SEARCH_SECONDS = 90
+TERM_SECONDS = 1
 
 
 def run(*command, seconds=None, stdin=None):
@@ -48,18 +55,27 @@ def run(*command, seconds=None, stdin=None):
     return done.stdout if done.returncode == 0 else None
 
 
-def compile_language(name):
-    """Compile a definition, keep its KORE, and return the folder that K has written it to."""
-    source, module, _ = LANGUAGES[name]
+def compile_module(name, module, product):
+    """Compile a module as far as `product`, and return the folder that K has written it to."""
+    source, main, _ = LANGUAGES[name]
     folder = BUILD / f"{module.lower()}-kompiled"
-    if not (folder / "search").exists():
-        command = ["kompile", source, "--main-module", module, "--syntax-module"]
-        command += [f"{module}-SYNTAX", "--backend", "llvm", "-O1", "--enable-search"]
-        command += ["--output-definition", str(folder)]
-        done = subprocess.run(command, check=False, cwd=HERE / name, capture_output=True)
-        if done.returncode:
-            raise SystemExit(done.stderr.decode())
-        print(f"{name}: compiled", flush=True)
+    if (folder / product).exists():
+        return folder
+    command = ["kompile", source, "--main-module", module, "--syntax-module", f"{main}-SYNTAX"]
+    command += ["--backend", "llvm", "-O1", "--output-definition", str(folder)]
+    command += {"search": ["--enable-search"], "definition.kore": ["--no-llvm-kompile"]}.get(
+        product, []
+    )
+    done = subprocess.run(command, check=False, cwd=HERE / name, capture_output=True)
+    if done.returncode:
+        raise SystemExit(done.stderr.decode())
+    print(f"{module}: compiled", flush=True)
+    return folder
+
+
+def compile_language(name, product):
+    """Compile the main module of a definition, and keep its KORE."""
+    folder = compile_module(name, LANGUAGES[name][1], product)
     (HERE / name / "definition.kore").write_bytes((folder / "definition.kore").read_bytes())
     return folder
 
@@ -149,13 +165,52 @@ def record_program(name, folder, program):
 
 
 def record_language(name):
-    folder = compile_language(name)
+    folder = compile_language(name, "search")
     suffix = LANGUAGES[name][2]
     programs = sorted((HERE / name / "programs").glob(f"*{suffix}"))
     with ThreadPoolExecutor(3) as pool:
         facts = list(pool.map(lambda program: record_program(name, folder, program), programs))
     head = "# program, steps, whether it ended after them, limit of the search, ends that it found"
     (HERE / name / "results.txt").write_text("\n".join([head, *facts, ""]))
+
+
+def evaluate(interpreter, start, item):
+    """The value of a term in KORE, or nothing if K needs too long for it."""
+    counter = "Lbl'-LT-'generatedCounter'-GT-'{}(\\dv{SortInt{}}(\"0\"))"
+    k = f"Lbl'-LT-'k'-GT-'{{}}(kseq{{}}({item},dotk{{}}()))"
+    start.write_text(f"Lbl'-LT-'generatedTop'-GT-'{{}}({k},{counter})")
+    began = time.monotonic()
+    end = interpret(interpreter, start, 0, TERM_SECONDS)
+    if end is None and time.monotonic() - began > TERM_SECONDS:
+        return None  # such as 3 to the power of 2^63, which says nothing about K
+    pattern = r".*?'k'-GT-'\{\}\(kseq\{\}\((.*),dotk\{\}\(\)\)\),Lbl.*"
+    found = re.fullmatch(pattern, end or "", re.DOTALL)
+    return found[1] if found else "undefined"
+
+
+def record_operation(pool, interpreter, call, items):
+    """What K gives for each application of an operation, one on each line."""
+    starts = [BUILD / "builtins" / f"{index}.kore" for index in range(len(items))]
+    values = list(pool.map(partial(evaluate, interpreter), starts, items))
+    if set(values) <= {None, "undefined"}:
+        return [f"# K can't compute {call}\n"]
+    pairs = zip(items, values, strict=True)
+    return [f"{item}\t{value}\n" for item, value in pairs if value is not None]
+
+
+def record_operations():
+    """Evaluate each term in a process of its own, because K stops on an undefined one."""
+    definition = (compile_language("builtins", "definition.kore") / "definition.kore").read_text()
+    tools = [compile_module("builtins", f"WIDTH-{width}", "interpreter") for width in WIDTHS]
+    (BUILD / "builtins").mkdir(exist_ok=True)
+    lines = []
+    with ThreadPoolExecutor(4) as pool:
+        for call, items in terms(definition):
+            width = re.search(r"\{Sort(\d+)\{", call)
+            folder = tools[WIDTHS.index(int(width[1])) if width else 0]
+            lines += record_operation(pool, folder / "interpreter", call, items)
+    (HERE / "builtins" / "results.txt").write_text("".join(lines))
+    print(f"builtins: {len(lines)} terms, {sum('undefined' in line for line in lines)} undefined")
 
 
 def start_container(names, build):
@@ -180,7 +235,10 @@ def main():
         raise SystemExit(start_container(options.names, options.build))
     BUILD.mkdir(exist_ok=True)
     for name in options.names:
-        record_language(name)
+        if name == "builtins":
+            record_operations()
+        else:
+            record_language(name)
 
 
 if __name__ == "__main__":

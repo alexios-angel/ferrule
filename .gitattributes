@@ -1,3 +1,4 @@
 * text=auto eol=lf
 # Written by K, or by this project from what K has said. Nobody reads the difference.
 *.kore linguist-generated -diff
+/tests/k/builtins/results.txt linguist-generated -diff
