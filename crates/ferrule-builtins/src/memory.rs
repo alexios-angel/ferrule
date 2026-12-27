@@ -13,6 +13,7 @@ pub(crate) const TABLE: &[Builtin] = &[
     Builtin { hook: "MEMORY.load", args: 4, run: load },
     Builtin { hook: "MEMORY.store", args: 4, run: store },
     Builtin { hook: "MEMORY.put", args: 3, run: put },
+    Builtin { hook: "MEMORY.exchange", args: 3, run: exchange },
 ];
 
 /// One layer of a memory: its symbol, what is below, and what was written.
@@ -92,6 +93,14 @@ fn store(call: &mut Call) -> Outcome {
 fn put(call: &mut Call) -> Outcome {
     let bytes = call.bytes(2)?.to_vec();
     write(call, &bytes)
+}
+
+/// `exchange(OLD, NEW, ARGUMENTS)`: what the memory is after a call with these arguments, if `NEW`
+/// is everything that the called function can leave there.
+fn exchange(call: &mut Call) -> Outcome {
+    // Only whoever knows what `NEW` stands for can say what it leaves alone.
+    layer(call, call.args[1]).ok_or(Problem::Unknown)?;
+    Ok(call.args[1])
 }
 
 fn write(call: &mut Call, bytes: &[u8]) -> Outcome {

@@ -11,11 +11,13 @@ use proptest::prelude::*;
 const SORT: SortId = SortId(0);
 
 /// The symbols that tell an operation how to read bytes. Each stands at the place of its number.
-const NAMES: [&str; 4] = ["littleEndianBytes", "bigEndianBytes", "signedBytes", "unsignedBytes"];
+const NAMES: [&str; 5] =
+    ["littleEndianBytes", "bigEndianBytes", "signedBytes", "unsignedBytes", "memory"];
 const LITTLE: SymbolId = SymbolId(0);
 const BIG: SymbolId = SymbolId(1);
 const SIGNED: SymbolId = SymbolId(2);
 const UNSIGNED: SymbolId = SymbolId(3);
+const MEMORY: SymbolId = SymbolId(4);
 
 /// Applies an operation. If it gives a machine integer, that has `width` bits.
 fn apply_wide(store: &mut Store, width: u32, hook: &str, args: &[TermId]) -> Outcome {
@@ -447,6 +449,18 @@ fn parts_of_a_term_are_exchanged_once() {
     assert_eq!(apply(store, "TERM.exchange", &[before, map]), Ok(after));
     // Two keys of a map could become the same.
     assert_eq!(apply(store, "TERM.exchange", &[map, map]), Err(Problem::Unknown));
+}
+
+#[test]
+fn a_call_leaves_the_memory_that_it_gives() {
+    let store = &mut Store::new();
+    let (address, byte) = (bits(store, 64, 5), bits(store, 8, 7));
+    let written = single(store, address, byte);
+    let start = store.unknown(SORT, "m", 0);
+    let after = store.app(MEMORY, &[start, written]);
+    let nothing = store.list(SORT, &[]);
+    assert_eq!(apply(store, "MEMORY.exchange", &[start, after, nothing]), Ok(after));
+    assert_eq!(apply(store, "MEMORY.exchange", &[after, start, nothing]), Err(Problem::Unknown));
 }
 
 #[test]
