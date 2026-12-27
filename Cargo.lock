@@ -381,6 +381,7 @@ dependencies = [
  "ferrule-engine",
  "ferrule-kore",
  "ferrule-term",
+ "hashbrown",
  "num-bigint",
  "proptest",
  "regex-automata",

@@ -3,7 +3,7 @@
 
 use crate::grammar::{FormId, Grammar, Slot, Step, Yields};
 use crate::scanner::Token;
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 /// An item: a form of which the parts before the dot have been read. If the dot is at the end, it
 /// is a node of the syntax tree.
