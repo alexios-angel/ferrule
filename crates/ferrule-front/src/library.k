@@ -15,16 +15,16 @@ endmodule
 
 module BOOL
   imports BOOL-SYNTAX
-  syntax Bool ::= "notBool" Bool        [function, total, symbol(notBool_), hook(BOOL.not), group(bool)]
-                > Bool "andBool" Bool     [function, total, symbol(_andBool_), left, hook(BOOL.and), group(bool)]
-                | Bool "andThenBool" Bool [function, total, symbol(_andThenBool_), left, hook(BOOL.andThen), group(bool)]
-                | Bool "xorBool" Bool     [function, total, symbol(_xorBool_), left, hook(BOOL.xor), group(bool)]
-                | Bool "orBool" Bool      [function, total, symbol(_orBool_), left, hook(BOOL.or), group(bool)]
-                | Bool "orElseBool" Bool  [function, total, symbol(_orElseBool_), left, hook(BOOL.orElse), group(bool)]
-                | Bool "impliesBool" Bool [function, total, symbol(_impliesBool_), left, hook(BOOL.implies), group(bool)]
+  syntax Bool ::= "notBool" Bool        [function, total, symbol(notBool_), hook(BOOL.not), group(boolOperation)]
+                > Bool "andBool" Bool     [function, total, symbol(_andBool_), left, hook(BOOL.and), group(boolOperation)]
+                | Bool "andThenBool" Bool [function, total, symbol(_andThenBool_), left, hook(BOOL.andThen), group(boolOperation)]
+                | Bool "xorBool" Bool     [function, total, symbol(_xorBool_), left, hook(BOOL.xor), group(boolOperation)]
+                | Bool "orBool" Bool      [function, total, symbol(_orBool_), left, hook(BOOL.or), group(boolOperation)]
+                | Bool "orElseBool" Bool  [function, total, symbol(_orElseBool_), left, hook(BOOL.orElse), group(boolOperation)]
+                | Bool "impliesBool" Bool [function, total, symbol(_impliesBool_), left, hook(BOOL.implies), group(boolOperation)]
                 > left:
-                  Bool "==Bool" Bool      [function, total, symbol(_==Bool_), left, hook(BOOL.eq), group(bool)]
-                | Bool "=/=Bool" Bool     [function, total, symbol(_=/=Bool_), left, hook(BOOL.ne), group(bool)]
+                  Bool "==Bool" Bool      [function, total, symbol(_==Bool_), left, hook(BOOL.eq), group(boolOperation)]
+                | Bool "=/=Bool" Bool     [function, total, symbol(_=/=Bool_), left, hook(BOOL.ne), group(boolOperation)]
 endmodule
 
 // For programs: `n+1` is a sum there, and the language says itself what `-1` is.
@@ -66,15 +66,15 @@ module INT-COMMON
                | "log2Int" "(" Int ")"        [function, hook(INT.log2)]
                | "bitRangeInt" "(" Int "," Int "," Int ")" [function, hook(INT.bitRange)]
                | "signExtendBitRangeInt" "(" Int "," Int "," Int ")" [function, hook(INT.signExtendBitRange)]
-  syntax Bool ::= Int "<=Int" Int   [function, total, symbol(_<=Int_), hook(INT.le), group(compare)]
-                | Int "<Int" Int    [function, total, symbol(_<Int_), hook(INT.lt), group(compare)]
-                | Int ">=Int" Int   [function, total, symbol(_>=Int_), hook(INT.ge), group(compare)]
-                | Int ">Int" Int    [function, total, symbol(_>Int_), hook(INT.gt), group(compare)]
-                | Int "==Int" Int   [function, total, symbol(_==Int_), comm, hook(INT.eq), group(compare)]
-                | Int "=/=Int" Int  [function, total, symbol(_=/=Int_), comm, hook(INT.ne), group(compare)]
-                | Int "dividesInt" Int [function, group(compare)]
+  syntax Bool ::= Int "<=Int" Int   [function, total, symbol(_<=Int_), hook(INT.le), group(comparisonOperation)]
+                | Int "<Int" Int    [function, total, symbol(_<Int_), hook(INT.lt), group(comparisonOperation)]
+                | Int ">=Int" Int   [function, total, symbol(_>=Int_), hook(INT.ge), group(comparisonOperation)]
+                | Int ">Int" Int    [function, total, symbol(_>Int_), hook(INT.gt), group(comparisonOperation)]
+                | Int "==Int" Int   [function, total, symbol(_==Int_), comm, hook(INT.eq), group(comparisonOperation)]
+                | Int "=/=Int" Int  [function, total, symbol(_=/=Int_), comm, hook(INT.ne), group(comparisonOperation)]
+                | Int "dividesInt" Int [function, group(comparisonOperation)]
   rule I1:Int dividesInt I2:Int => (I2 %Int I1) ==Int 0
-  syntax priority compare > bool
+  syntax priority comparisonOperation > boolOperation
 endmodule
 
 module INT
@@ -129,13 +129,13 @@ module STRING-COMMON
                   | "replace" "(" String "," String "," String "," Int ")" [function, hook(STRING.replace)]
                   | "replaceFirst" "(" String "," String "," String ")" [function, total, hook(STRING.replaceFirst)]
   syntax Int ::= "countAllOccurrences" "(" String "," String ")" [function, total, hook(STRING.countAllOccurrences)]
-  syntax Bool ::= String "==String" String [function, total, comm, hook(STRING.eq), group(compare)]
-                | String "=/=String" String [function, total, comm, hook(STRING.ne), group(compare)]
-                | String "<String" String [function, total, hook(STRING.lt), group(compare)]
-                | String "<=String" String [function, total, hook(STRING.le), group(compare)]
-                | String ">String" String [function, total, hook(STRING.gt), group(compare)]
-                | String ">=String" String [function, total, hook(STRING.ge), group(compare)]
-  syntax priority compare > bool
+  syntax Bool ::= String "==String" String [function, total, comm, hook(STRING.eq), group(comparisonOperation)]
+                | String "=/=String" String [function, total, comm, hook(STRING.ne), group(comparisonOperation)]
+                | String "<String" String [function, total, hook(STRING.lt), group(comparisonOperation)]
+                | String "<=String" String [function, total, hook(STRING.le), group(comparisonOperation)]
+                | String ">String" String [function, total, hook(STRING.gt), group(comparisonOperation)]
+                | String ">=String" String [function, total, hook(STRING.ge), group(comparisonOperation)]
+  syntax priority comparisonOperation > boolOperation
 endmodule
 
 module STRING
@@ -220,9 +220,9 @@ endmodule
 module K-EQUAL-SYNTAX
   imports BOOL
   syntax Bool ::= left:
-                  K "==K" K  [function, total, comm, symbol(_==K_), hook(KEQUAL.eq), group(compare)]
-                | K "=/=K" K [function, total, comm, symbol(_=/=K_), hook(KEQUAL.ne), group(compare)]
-  syntax priority compare > bool
+                  K "==K" K  [function, total, comm, symbol(_==K_), hook(KEQUAL.eq), group(comparisonOperation)]
+                | K "=/=K" K [function, total, comm, symbol(_=/=K_), hook(KEQUAL.ne), group(comparisonOperation)]
+  syntax priority comparisonOperation > boolOperation
   syntax {Sort} Sort ::= "#if" Bool "#then" Sort "#else" Sort "#fi" [function, total, symbol(ite), hook(KEQUAL.ite)]
 endmodule
 
@@ -250,11 +250,11 @@ module MAP
   syntax Set ::= "keys" "(" Map ")" [function, total, hook(MAP.keys)]
   syntax List ::= "keys_list" "(" Map ")" [function, hook(MAP.keys_list)]
                 | "values" "(" Map ")" [function, hook(MAP.values)]
-  syntax Bool ::= KItem "in_keys" "(" Map ")" [function, total, hook(MAP.in_keys), group(compare)]
-                | Map "<=Map" Map [function, total, hook(MAP.inclusion), group(compare)]
+  syntax Bool ::= KItem "in_keys" "(" Map ")" [function, total, hook(MAP.in_keys), group(comparisonOperation)]
+                | Map "<=Map" Map [function, total, hook(MAP.inclusion), group(comparisonOperation)]
   syntax Int ::= "size" "(" Map ")" [function, total, symbol(sizeMap), hook(MAP.size)]
   syntax KItem ::= "choice" "(" Map ")" [function, symbol(Map:choice), hook(MAP.choice)]
-  syntax priority compare > bool
+  syntax priority comparisonOperation > boolOperation
 endmodule
 
 module SET
@@ -267,11 +267,11 @@ module SET
                | Set "|Set" Set [left, function, total, comm, hook(SET.union)]
                | "intersectSet" "(" Set "," Set ")" [function, total, comm, hook(SET.intersection)]
                | Set "-Set" Set [function, total, symbol(Set:difference), hook(SET.difference)]
-  syntax Bool ::= KItem "in" Set [function, total, symbol(Set:in), hook(SET.in), group(compare)]
-                | Set "<=Set" Set [function, total, hook(SET.inclusion), group(compare)]
+  syntax Bool ::= KItem "in" Set [function, total, symbol(Set:in), hook(SET.in), group(comparisonOperation)]
+                | Set "<=Set" Set [function, total, hook(SET.inclusion), group(comparisonOperation)]
   syntax Int ::= "size" "(" Set ")" [function, total, hook(SET.size)]
   syntax KItem ::= "choice" "(" Set ")" [function, symbol(Set:choice), hook(SET.choice)]
-  syntax priority compare > bool
+  syntax priority comparisonOperation > boolOperation
 endmodule
 
 module LIST
@@ -289,9 +289,9 @@ module LIST
                 | "updateList" "(" List "," Int "," List ")" [function, hook(LIST.updateAll)]
                 | "fillList" "(" List "," Int "," Int "," KItem ")" [function, hook(LIST.fill)]
                 | "range" "(" List "," Int "," Int ")" [function, symbol(List:range), hook(LIST.range)]
-  syntax Bool ::= KItem "in" List [function, total, symbol(_inList_), hook(LIST.in), group(compare)]
+  syntax Bool ::= KItem "in" List [function, total, symbol(_inList_), hook(LIST.in), group(comparisonOperation)]
   syntax Int ::= "size" "(" List ")" [function, total, symbol(sizeList), hook(LIST.size)]
-  syntax priority compare > bool
+  syntax priority comparisonOperation > boolOperation
   syntax {Width} KItem ::= List "[" MInt{Width} "]" [function, symbol(List:getMInt), hook(LIST.getMInt)]
   syntax {Width} List ::= List "[" MInt{Width} "<-" KItem "]" [function, symbol(List:setMInt), hook(LIST.updateMInt)]
   syntax {Width} MInt{Width} ::= "size" "(" List ")" [function, symbol(sizeMInt), hook(LIST.sizeMInt)]
@@ -347,16 +347,16 @@ module MINT
     > left:
       MInt{Width} "|MInt" MInt{Width}   [function, total, hook(MINT.or)]
   syntax {Width} Bool ::=
-      MInt{Width} "<sMInt" MInt{Width}  [function, total, hook(MINT.slt), group(compare)]
-    | MInt{Width} "<uMInt" MInt{Width}  [function, total, hook(MINT.ult), group(compare)]
-    | MInt{Width} "<=sMInt" MInt{Width} [function, total, hook(MINT.sle), group(compare)]
-    | MInt{Width} "<=uMInt" MInt{Width} [function, total, hook(MINT.ule), group(compare)]
-    | MInt{Width} ">sMInt" MInt{Width}  [function, total, hook(MINT.sgt), group(compare)]
-    | MInt{Width} ">uMInt" MInt{Width}  [function, total, hook(MINT.ugt), group(compare)]
-    | MInt{Width} ">=sMInt" MInt{Width} [function, total, hook(MINT.sge), group(compare)]
-    | MInt{Width} ">=uMInt" MInt{Width} [function, total, hook(MINT.uge), group(compare)]
-    | MInt{Width} "==MInt" MInt{Width}  [function, total, hook(MINT.eq), group(compare)]
-    | MInt{Width} "=/=MInt" MInt{Width} [function, total, hook(MINT.ne), group(compare)]
+      MInt{Width} "<sMInt" MInt{Width}  [function, total, hook(MINT.slt), group(comparisonOperation)]
+    | MInt{Width} "<uMInt" MInt{Width}  [function, total, hook(MINT.ult), group(comparisonOperation)]
+    | MInt{Width} "<=sMInt" MInt{Width} [function, total, hook(MINT.sle), group(comparisonOperation)]
+    | MInt{Width} "<=uMInt" MInt{Width} [function, total, hook(MINT.ule), group(comparisonOperation)]
+    | MInt{Width} ">sMInt" MInt{Width}  [function, total, hook(MINT.sgt), group(comparisonOperation)]
+    | MInt{Width} ">uMInt" MInt{Width}  [function, total, hook(MINT.ugt), group(comparisonOperation)]
+    | MInt{Width} ">=sMInt" MInt{Width} [function, total, hook(MINT.sge), group(comparisonOperation)]
+    | MInt{Width} ">=uMInt" MInt{Width} [function, total, hook(MINT.uge), group(comparisonOperation)]
+    | MInt{Width} "==MInt" MInt{Width}  [function, total, hook(MINT.eq), group(comparisonOperation)]
+    | MInt{Width} "=/=MInt" MInt{Width} [function, total, hook(MINT.ne), group(comparisonOperation)]
   syntax {Width} MInt{Width} ::=
       "sMaxMInt" "(" MInt{Width} "," MInt{Width} ")" [function, total, hook(MINT.smax)]
     | "sMinMInt" "(" MInt{Width} "," MInt{Width} ")" [function, total, hook(MINT.smin)]
@@ -365,7 +365,7 @@ module MINT
   syntax {Width1, Width2} MInt{Width1} ::=
       "roundMInt" "(" MInt{Width2} ")"      [function, total, hook(MINT.round)]
     | "signExtendMInt" "(" MInt{Width2} ")" [function, total, hook(MINT.sext)]
-  syntax priority compare > bool
+  syntax priority comparisonOperation > boolOperation
 endmodule
 
 // Not in K: machine integers that carry their number of bits, and memory. Both arguments of an
@@ -409,12 +409,12 @@ module BITS
     > left:
       Bits "|Bits" Bits    [function, hook(BITS.or)]
   syntax Bool ::=
-      Bits "==Bits" Bits   [function, hook(BITS.eq), group(compare)]
-    | Bits "<uBits" Bits   [function, hook(BITS.ult), group(compare)]
-    | Bits "<=uBits" Bits  [function, hook(BITS.ule), group(compare)]
-    | Bits "<sBits" Bits   [function, hook(BITS.slt), group(compare)]
-    | Bits "<=sBits" Bits  [function, hook(BITS.sle), group(compare)]
-  syntax priority compare > bool
+      Bits "==Bits" Bits   [function, hook(BITS.eq), group(comparisonOperation)]
+    | Bits "<uBits" Bits   [function, hook(BITS.ult), group(comparisonOperation)]
+    | Bits "<=uBits" Bits  [function, hook(BITS.ule), group(comparisonOperation)]
+    | Bits "<sBits" Bits   [function, hook(BITS.slt), group(comparisonOperation)]
+    | Bits "<=sBits" Bits  [function, hook(BITS.sle), group(comparisonOperation)]
+  syntax priority comparisonOperation > boolOperation
 endmodule
 
 // Not in K: floating-point numbers as their bits.
