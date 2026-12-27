@@ -481,8 +481,8 @@ test = "test -p ferrule-front --test replay"
 
 [[break]]
 why = "terms that a cleanup has thrown away are used again"
-file = "crates/ferrule-engine/src/replay/code.rs"
-old = "        self.memos.fill(Memo::NOTHING);\n"
+file = "crates/ferrule-engine/src/replay.rs"
+old = "        self.program.fill_terms(&self.store);\n"
 new = ""
 test = "test -p ferrule-front --test replay"
 
@@ -555,3 +555,31 @@ file = "crates/ferrule-term/src/map.rs"
 old = "            if let Some(left) = left {"
 new = "            if let Some(left) = left.filter(|_| false) {"
 test = "test -p ferrule-term --lib"
+
+[[break]]
+why = "an older map shows what was changed later"
+file = "crates/ferrule-engine/src/replay/young.rs"
+old = "(self.maps[map].log.len() == changes as usize).then_some(map)"
+new = "(changes < u32::MAX).then_some(map)"
+test = "test -p ferrule-engine --lib"
+
+[[break]]
+why = "terms that were made apart are never the same"
+file = "crates/ferrule-engine/src/replay/young.rs"
+old = "self.symbol(store, a) == self.symbol(store, b) && self.grow(store, a) == self.grow(store, b)"
+new = "false"
+test = "test -p ferrule-engine --lib"
+
+[[break]]
+why = "an item at the end of a list is looked for in its middle"
+file = "crates/ferrule-engine/src/replay/young.rs"
+old = "if around[1] < own[1] {"
+new = "if false {"
+test = "test -p ferrule-engine --lib"
+
+[[break]]
+why = "a list forgets what was cut off before"
+file = "crates/ferrule-engine/src/replay/young.rs"
+old = "[inside[0] + deeper[0], inside[1] + deeper[1]]"
+new = "deeper"
+test = "test -p ferrule-engine --lib"

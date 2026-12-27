@@ -1,16 +1,14 @@
 //! Recordings as code that works on integers, and builds terms only where a stop needs them.
 
-use super::collections::{collection, item, join, range, size};
+use super::Stopover;
 use super::record::{Called, Check, Operand, Operation, Origin, Question};
+use super::young::{Word, Young, integer_word, to_integer, to_word};
 use ferrule_builtins::{Call, Outcome};
 use ferrule_term::{Int, SortId, Store, SymbolId, TermId, View};
 use std::collections::{HashMap, HashSet};
 
 type Register = u32;
 type Pc = u32;
-
-/// A register holds an integer, or the number of a term.
-type Word = i64;
 
 /// One way from a stop to the next one.
 pub(super) struct Path {
@@ -44,6 +42,12 @@ enum Instruction {
     },
     /// Goes on with the next instruction if the answer is yes.
     Equal {
+        a: Register,
+        b: Register,
+        otherwise: Pc,
+    },
+    /// The same for terms.
+    Same {
         a: Register,
         b: Register,
         otherwise: Pc,
@@ -83,14 +87,12 @@ enum Instruction {
     Term {
         integer: Register,
         to: Register,
-        memo: u32,
     },
     /// Builds a term. Its arguments are listed apart.
     Build {
         symbol: SymbolId,
         arguments: (u32, u32),
         to: Register,
-        memo: u32,
     },
     /// The same for a list. The part at `middle`, counted from one, is a list itself; 0 if none is.
     Join {
@@ -112,7 +114,6 @@ enum Instruction {
         key: Register,
         value: Register,
         to: Register,
-        memo: u32,
     },
     /// Takes a key out of a map.
     Remove {
@@ -147,49 +148,12 @@ enum Instruction {
         from: Register,
         to: Register,
     },
-    /// Goes on at another stop. `builds` says that there are new terms, which need room.
+    /// Goes on at another stop.
     Go {
         stop: u32,
-        builds: bool,
     },
     /// Nobody has come this way yet.
     New,
-}
-
-impl Instruction {
-    /// Whether it may add terms to the store.
-    fn builds(&self) -> bool {
-        matches!(
-            self,
-            Instruction::Term { .. }
-                | Instruction::Call { .. }
-                | Instruction::Build { .. }
-                | Instruction::Join { .. }
-                | Instruction::Put { .. }
-                | Instruction::Remove { .. }
-                | Instruction::Range { .. }
-        )
-    }
-}
-
-/// What an instruction has built the last time. Each term is there only once, so if the parts are the
-/// same again, the result is as well.
-#[derive(Clone, Copy)]
-struct Memo {
-    parts: [Word; 3],
-    result: Word,
-}
-
-impl Memo {
-    /// Nothing was built yet. No term has this number.
-    const NOTHING: Memo = Memo { parts: [0; 3], result: -1 };
-
-    fn get(&mut self, parts: [Word; 3], build: impl FnOnce() -> TermId) -> Word {
-        if self.result < 0 || self.parts != parts {
-            *self = Memo { parts, result: to_word(build()) };
-        }
-        self.result
-    }
 }
 
 /// Why the code has ended. The integers in the holes are those of the last stop.
@@ -221,15 +185,6 @@ impl Left {
     }
 }
 
-/// The word for a term.
-pub(super) fn to_word(term: TermId) -> Word {
-    term.0.into()
-}
-
-pub(super) fn to_term(word: Word) -> TermId {
-    TermId(u32::try_from(word).expect("only the word of a term is read as one"))
-}
-
 /// The place in the code that nobody has come to yet.
 const NEW: Pc = 0;
 
@@ -240,19 +195,18 @@ pub(super) struct Program {
     starts: Vec<Pc>,
     /// The register of each hole.
     holes: Vec<Vec<Register>>,
-    registers: Vec<i64>,
+    registers: Vec<Word>,
     integers: HashMap<i64, Register>,
     terms: HashMap<TermId, Register>,
-    /// The registers that `Build` takes its arguments from, and what was in them the last time.
+    /// The registers that `Build` and others take their arguments from.
     arguments: Vec<Register>,
-    last: Vec<Word>,
-    memos: Vec<Memo>,
-    /// The parts of the term that is built, kept to use the same memory again.
-    parts: Vec<TermId>,
+    young: Young,
     /// Registers for what is only needed until the next stop.
     spares: Vec<Register>,
     /// The code stops for a cleanup when the store has this many bytes.
     pub(super) most_bytes: usize,
+    /// The same for the young terms.
+    pub(super) most_young: usize,
 }
 
 /// So many stops are passed before somebody looks at the clock.
@@ -268,11 +222,10 @@ impl Default for Program {
             integers: HashMap::new(),
             terms: HashMap::new(),
             arguments: Vec::new(),
-            last: Vec::new(),
-            memos: Vec::new(),
-            parts: Vec::new(),
+            young: Young::default(),
             spares: Vec::new(),
             most_bytes: usize::MAX,
+            most_young: usize::MAX,
         }
     }
 }
@@ -316,6 +269,28 @@ impl Program {
         }
     }
 
+    /// Whether the terms have filled the room that there is for them.
+    pub(super) fn is_full(&self, store: &Store) -> bool {
+        self.young.bytes >= self.most_young || store.bytes_used() >= self.most_bytes
+    }
+
+    fn has_to_pause(&self, store: &Store, passes: u32) -> bool {
+        passes == PASSES || self.is_full(store)
+    }
+
+    /// Lets the terms in the holes of a stop grow up, and forgets all others. `integers` says which
+    /// words aren't terms.
+    pub(super) fn settle(&mut self, store: &mut Store, stop: usize, integers: &[bool]) {
+        for (&hole, &is_integer) in self.holes[stop].iter().zip(integers) {
+            if !is_integer {
+                let word = &mut self.registers[hole as usize];
+                let term = self.young.grow(store, *word);
+                *word = to_word(store, term);
+            }
+        }
+        self.young.clear();
+    }
+
     /// How many instructions there are, those that aren't used any more included.
     pub(super) fn len(&self) -> usize {
         self.code.len()
@@ -349,12 +324,14 @@ impl Program {
                 }
                 Instruction::Take { steps, applied } if left.take(steps, applied) => None,
                 Instruction::Take { .. } => return (stop, Exit::Limit),
-                Instruction::Go { stop: next, builds }
-                    if passes == PASSES || (builds && store.bytes_used() >= self.most_bytes) =>
-                {
-                    return (next as usize, Exit::Pause);
+                Instruction::Term { integer, to } => {
+                    registers[to as usize] = integer_word(store, registers[integer as usize]);
+                    None
                 }
-                Instruction::Go { stop: next, .. } => {
+                Instruction::Go { stop } if self.has_to_pause(store, passes) => {
+                    return (stop as usize, Exit::Pause);
+                }
+                Instruction::Go { stop: next } => {
                     stop = next as usize;
                     pc = self.starts[stop] as usize;
                     passes += 1;
@@ -369,85 +346,70 @@ impl Program {
         }
     }
 
-    fn term(&self, register: Register) -> TermId {
-        to_term(self.registers[register as usize])
-    }
-
     /// Runs an instruction that looks at terms. Gives the place to go on at if it is a question, and
     /// the answer is no.
     fn look(&mut self, store: &mut Store, instruction: Instruction) -> Option<Pc> {
+        let Program { registers, young, .. } = self;
+        let word = |register: Register| registers[register as usize];
         let (to, word) = match instruction {
+            Instruction::Same { a, b, otherwise } => {
+                return (!young.is_same(store, word(a), word(b))).then_some(otherwise);
+            }
             Instruction::Symbol { term, symbol, otherwise } => {
-                let term = store.view(self.term(term));
-                let is_same = matches!(term, View::App { symbol: own, .. } if own == symbol);
-                return (!is_same).then_some(otherwise);
+                return (young.symbol(store, word(term)) != Some(symbol)).then_some(otherwise);
             }
             Instruction::IsInteger { term, otherwise } => {
-                let is_small = matches!(store.view(self.term(term)), View::Int(Int::Small(_)));
-                return (!is_small).then_some(otherwise);
+                return to_integer(store, word(term)).is_none().then_some(otherwise);
             }
             Instruction::IsWide { term, otherwise } => {
-                let is_wide = matches!(store.view(self.term(term)), View::Int(Int::Big(_)));
+                let term = young.grow(store, word(term));
+                let is_wide = matches!(store.view(term), View::Int(Int::Big(_)));
                 return (!is_wide).then_some(otherwise);
             }
             Instruction::Has { map, key, to, otherwise } => {
-                match store.get(collection(store, self.term(map)), self.term(key)) {
-                    Some(value) => (to, to_word(value)),
+                match young.get(store, word(map), word(key)) {
+                    Some(value) => (to, value),
                     None => return Some(otherwise),
                 }
             }
-            Instruction::Argument { term, place, to } => match store.view(self.term(term)) {
-                View::App { args, .. } => (to, to_word(args[place as usize])),
-                _ => unreachable!("its symbol was checked"),
-            },
-            Instruction::Integer { term, to } => match store.view(self.term(term)) {
-                View::Int(Int::Small(value)) => (to, value),
-                _ => unreachable!("it was checked to be an integer"),
-            },
-            Instruction::Size { of, to } => (to, size(store, self.term(of))),
-            Instruction::Item { list, place, to } => {
-                (to, to_word(item(store, self.term(list), place)))
+            Instruction::Argument { term, place, to } => {
+                (to, young.argument(store, word(term), place))
             }
+            Instruction::Integer { term, to } => {
+                (to, to_integer(store, word(term)).expect("it was checked to be an integer"))
+            }
+            Instruction::Size { of, to } => (to, young.size(store, word(of))),
+            Instruction::Item { list, place, to } => (to, young.item(store, word(list), place)),
             _ => return self.build(store, instruction),
         };
         self.registers[to as usize] = word;
         None
     }
 
-    /// Runs an instruction that may make a new term. It gives the same as `look`.
+    /// Runs an instruction that makes a new term. It gives the same as `look`.
     fn build(&mut self, store: &mut Store, instruction: Instruction) -> Option<Pc> {
+        let Program { registers, young, arguments: all, .. } = self;
+        let word = |register: Register| registers[register as usize];
+        let words = |(start, end)| all[start as usize..end as usize].iter().map(|&from| word(from));
         let (to, word) = match instruction {
-            Instruction::Term { integer, to, memo } => {
-                let value = self.registers[integer as usize];
-                let memo = &mut self.memos[memo as usize];
-                (to, memo.get([value, 0, 0], || store.small_int(value)))
+            Instruction::Put { map, key, value, to } => {
+                (to, young.put(store, word(map), word(key), word(value)))
             }
-            Instruction::Put { map, key, value, to, memo } => {
-                let parts = [map, key, value].map(|it| self.registers[it as usize]);
-                let built = self.memos[memo as usize].get(parts, || {
-                    let [map, key, value] = parts.map(to_term);
-                    store.insert_entry(collection(store, map), key, value)
-                });
-                (to, built)
-            }
-            Instruction::Remove { map, key, to } => {
-                let map = collection(store, self.term(map));
-                (to, to_word(store.remove_entry(map, self.term(key))))
-            }
+            Instruction::Remove { map, key, to } => (to, young.remove(store, word(map), word(key))),
             Instruction::Range { list, front, back, to } => {
-                (to, to_word(range(store, self.term(list), front, back)))
+                (to, young.range(store, word(list), [front, back]))
             }
-            Instruction::Build { symbol, arguments, to, memo } => {
-                (to, self.apply(store, symbol, arguments, memo))
+            Instruction::Build { symbol, arguments, to } => {
+                (to, young.app(symbol, words(arguments)))
             }
             Instruction::Join { sort, arguments, middle, to } => {
-                self.collect(arguments);
-                (to, to_word(join(store, sort, &self.parts, middle as usize)))
+                (to, young.join(store, sort, words(arguments), middle))
             }
             Instruction::Call { run, arguments, sort, width, to, otherwise } => {
-                self.collect(arguments);
-                match run(&mut Call { store, args: &self.parts, sort, width, names: &[] }) {
-                    Ok(result) => (to, to_word(result)),
+                let args: Vec<TermId> =
+                    words(arguments).map(|word| young.grow(store, word)).collect();
+                match run(&mut Call { store, args: &args, sort, width, names: &[] }) {
+                    Ok(result) => (to, to_word(store, result)),
                     Err(_) => return Some(otherwise),
                 }
             }
@@ -455,38 +417,6 @@ impl Program {
         };
         self.registers[to as usize] = word;
         None
-    }
-
-    /// Puts the terms of some arguments into `parts`.
-    fn collect(&mut self, (start, end): (u32, u32)) {
-        let from = &self.arguments[start as usize..end as usize];
-        self.parts.clear();
-        self.parts.extend(from.iter().map(|&from| to_term(self.registers[from as usize])));
-    }
-
-    /// Applies a symbol, unless its arguments are those of the last time.
-    fn apply(
-        &mut self,
-        store: &mut Store,
-        symbol: SymbolId,
-        (start, end): (u32, u32),
-        memo: u32,
-    ) -> Word {
-        let from = &self.arguments[start as usize..end as usize];
-        let last = &mut self.last[start as usize..end as usize];
-        let memo = &mut self.memos[memo as usize];
-        let mut is_same = memo.result >= 0;
-        for (&from, last) in from.iter().zip(&mut *last) {
-            let word = self.registers[from as usize];
-            is_same &= *last == word;
-            *last = word;
-        }
-        if !is_same {
-            self.parts.clear();
-            self.parts.extend(last.iter().map(|&word| to_term(word)));
-            memo.result = to_word(store.app(symbol, &self.parts));
-        }
-        memo.result
     }
 }
 
@@ -500,10 +430,15 @@ impl Program {
         terms.sort_unstable();
         for (register, mut term) in terms {
             change(&mut term);
-            self.registers[register as usize] = to_word(term);
             self.terms.insert(term, register);
         }
-        self.memos.fill(Memo::NOTHING);
+    }
+
+    /// Puts all terms that the code uses into their registers.
+    pub(super) fn fill_terms(&mut self, store: &Store) {
+        for (&term, &register) in &self.terms {
+            self.registers[register as usize] = to_word(store, term);
+        }
     }
 }
 
@@ -531,11 +466,12 @@ pub(super) fn visit<'o>(
 impl Program {
     /// Writes the code of a stop again, for all the ways that go on from there. Runs that start
     /// there ask the same questions until one has another answer, so the ways make a tree.
-    pub(super) fn compile(&mut self, stop: usize, origins: &[Origin], paths: &[Path]) {
+    pub(super) fn compile(&mut self, store: &Store, stop: usize, own: &Stopover) {
         self.starts[stop] = self.end();
+        let origins = &own.origins[..];
         let mut open = vec![Branch {
             from: None,
-            paths: paths.iter().collect(),
+            paths: own.paths.iter().collect(),
             asked: 0,
             done: Done::default(),
         }];
@@ -547,6 +483,7 @@ impl Program {
             }
             self.finish(stop, origins, branch.paths[0], &mut branch.done);
         }
+        self.fill_terms(store);
     }
 
     /// Goes on with the ways that have the answer yes to the question that was just written. Gives
@@ -574,6 +511,7 @@ impl Program {
         match question.map(|question| &mut self.code[question]) {
             Some(
                 Instruction::Equal { otherwise, .. }
+                | Instruction::Same { otherwise, .. }
                 | Instruction::Less { otherwise, .. }
                 | Instruction::Symbol { otherwise, .. }
                 | Instruction::Has { otherwise, .. }
@@ -591,9 +529,10 @@ impl Program {
     fn question(&mut self, stop: usize, origins: &[Origin], question: Question, done: &mut Done) {
         let mut place = |operand| self.place(stop, origins, operand, done);
         let instruction = match question {
-            Question::Equal(a, b) | Question::Same(a, b) => {
+            Question::Equal(a, b) => {
                 Instruction::Equal { a: place(a), b: place(b), otherwise: NEW }
             }
+            Question::Same(a, b) => Instruction::Same { a: place(a), b: place(b), otherwise: NEW },
             Question::Less(a, b) => Instruction::Less { a: place(a), b: place(b), otherwise: NEW },
             Question::Symbol(term, symbol) => {
                 Instruction::Symbol { term: place(term), symbol, otherwise: NEW }
@@ -668,15 +607,13 @@ impl Program {
             }
             Origin::Argument(_, place) => Instruction::Argument { term: needs[0], place, to },
             Origin::Integer(_) => Instruction::Integer { term: needs[0], to },
-            Origin::Term(_) => Instruction::Term { integer: needs[0], to, memo: self.memo() },
+            Origin::Term(_) => Instruction::Term { integer: needs[0], to },
             Origin::Built(symbol, _) => {
-                let memo = self.memo();
-                Instruction::Build { symbol, arguments: self.arguments(needs), to, memo }
+                Instruction::Build { symbol, arguments: self.arguments(needs), to }
             }
             Origin::Got(_) => unreachable!("it is there since the key was found"),
             Origin::Put(_) => {
-                let memo = self.memo();
-                Instruction::Put { map: needs[0], key: needs[1], value: needs[2], to, memo }
+                Instruction::Put { map: needs[0], key: needs[1], value: needs[2], to }
             }
             Origin::Taken(_) => Instruction::Remove { map: needs[0], key: needs[1], to },
             Origin::Size(_) => Instruction::Size { of: needs[0], to },
@@ -698,21 +635,22 @@ impl Program {
         operand: Operand,
         done: &Done,
     ) -> Option<Register> {
-        let (found, word) = match operand {
+        let (found, value) = match operand {
             Operand::Value(value) if origins[value as usize] == Origin::Hole => {
                 return Some(self.holes[stop][value as usize]);
             }
             Operand::Value(value) => return done.places.get(&value).copied(),
             Operand::Known(value) => (self.integers.get(&value), value),
-            Operand::KnownTerm(term) => (self.terms.get(&term), to_word(term)),
+            // It gets into its register when all code is written.
+            Operand::KnownTerm(term) => (self.terms.get(&term), 0),
         };
         if let Some(&register) = found {
             return Some(register);
         }
-        let register = self.register(word);
+        let register = self.register(value);
         match operand {
             Operand::KnownTerm(term) => self.terms.insert(term, register),
-            _ => self.integers.insert(word, register),
+            _ => self.integers.insert(value, register),
         };
         Some(register)
     }
@@ -722,13 +660,7 @@ impl Program {
         let length = |list: &Vec<Register>| u32::try_from(list.len()).expect("the code is limited");
         let start = length(&self.arguments);
         self.arguments.extend(registers);
-        self.last.resize(self.arguments.len(), 0);
         (start, length(&self.arguments))
-    }
-
-    fn memo(&mut self) -> u32 {
-        self.memos.push(Memo::NOTHING);
-        u32::try_from(self.memos.len() - 1).expect("the code is limited")
     }
 
     fn spare(&mut self, done: &mut Done) -> Register {
@@ -742,7 +674,6 @@ impl Program {
 
     /// Fills the holes of the next stop, and goes there.
     fn finish(&mut self, stop: usize, origins: &[Origin], path: &Path, done: &mut Done) {
-        let start = self.starts[stop] as usize;
         let mut moves = Vec::new();
         for (at, &hole) in path.holes.iter().enumerate() {
             let (from, to) = (self.place(stop, origins, hole, done), self.holes[path.to][at]);
@@ -767,8 +698,7 @@ impl Program {
             }
         }
         let stop = u32::try_from(path.to).expect("the stops are limited");
-        let builds = self.code[start..].iter().any(Instruction::builds);
-        self.code.push(Instruction::Go { stop, builds });
+        self.code.push(Instruction::Go { stop });
     }
 }
 
@@ -791,6 +721,11 @@ struct Done {
 mod tests {
     use super::*;
 
+    fn stopover(origins: &[Origin], paths: Vec<Path>) -> Stopover {
+        // The code doesn't look at the shape and its holes.
+        Stopover { shape: TermId(0), holes: Vec::new(), origins: origins.to_vec(), paths }
+    }
+
     /// Ways that swap two integers and add to a third one, until it is 5.
     #[test]
     fn integers_change_places() {
@@ -806,17 +741,17 @@ mod tests {
             steps: 10,
             applied: 12,
         };
-        program.compile(stop, &origins, &[path(true, 3)]);
+        program.compile(store, stop, &stopover(&origins, vec![path(true, 3)]));
         program.fill(stop, &[7, 8, 0]);
         let mut left = Left { steps: 1000, applied: 1000 };
         assert_eq!(program.run(store, stop, &mut left), (stop, Exit::New));
         assert_eq!((program.holes(stop), left.steps, left.applied), (vec![8, 7, 5], 950, 940));
 
-        program.compile(stop, &origins, &[path(true, 3), path(false, 4)]);
+        program.compile(store, stop, &stopover(&origins, vec![path(true, 3), path(false, 4)]));
         assert_eq!(program.run(store, stop, &mut left), (stop, Exit::Limit));
         assert_eq!((program.holes(stop), left.applied), (vec![8, 7, 7805], 4));
 
-        program.compile(stop, &origins, &[path(false, 5)]);
+        program.compile(store, stop, &stopover(&origins, vec![path(false, 5)]));
         left = Left { steps: 1000, applied: 1000 };
         assert_eq!(program.run(store, stop, &mut left), (stop, Exit::New));
         assert_eq!(program.holes(stop), [8, 7, 7805]);
@@ -841,17 +776,17 @@ mod tests {
             steps: 1,
             applied: 1,
         };
-        program.compile(stop, &origins, &[path]);
+        program.compile(store, stop, &stopover(&origins, vec![path]));
         let mut left = Left { steps: 3, applied: 3 };
-        program.fill(stop, &[to_word(three)]);
+        program.fill(stop, &[to_word(store, three)]);
         assert_eq!(program.run(store, stop, &mut left), (stop, Exit::Limit));
         // 12 / 3 is 4, 12 / 4 is 3, and then it is 4 again.
         let four = store.small_int(4);
-        assert_eq!(program.holes(stop), [to_word(four)]);
+        assert_eq!(program.holes(stop), [to_word(store, four)]);
 
-        program.fill(stop, &[to_word(zero)]);
+        program.fill(stop, &[to_word(store, zero)]);
         left = Left { steps: 3, applied: 3 };
         assert_eq!(program.run(store, stop, &mut left), (stop, Exit::New));
-        assert_eq!((program.holes(stop), left.steps), (vec![to_word(zero)], 3));
+        assert_eq!((program.holes(stop), left.steps), (vec![to_word(store, zero)], 3));
     }
 }

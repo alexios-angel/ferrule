@@ -371,6 +371,12 @@ impl Store {
         self.term(View::Int(Int::Small(value)))
     }
 
+    /// The same, but only if it is there already.
+    pub fn find_small_int(&self, value: i64) -> Option<TermId> {
+        let content = Content::Term(View::Int(Int::Small(value)));
+        self.find(&content, self.mark_of(&content))
+    }
+
     /// A machine integer with the lowest `width` bits of `value`.
     pub fn bits(&mut self, width: u32, value: &BigUint) -> TermId {
         let cut;

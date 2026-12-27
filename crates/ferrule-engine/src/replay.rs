@@ -26,12 +26,13 @@ mod code;
 mod collections;
 mod record;
 mod shape;
+mod young;
 
 use crate::engine::{Engine, Limit, Limits, Stop};
 use crate::machine::Machine;
 use crate::unknowns::{Partial, Pause};
 pub(crate) use code::Left;
-use code::{Exit, Path, Program, to_term, to_word};
+use code::{Exit, Path, Program};
 use collections::collection;
 use ferrule_term::{Int, SortId, Store, TermId, View};
 use record::{Now, Operand, Origin, Recording};
@@ -39,6 +40,11 @@ use shape::{Shapes, in_holes, is_wide};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use young::{Word, to_term, to_word};
+
+/// In a debug build, some of these numbers are much smaller. So the tests, whose programs are short,
+/// also get to what needs a long run otherwise. What a run ends with never depends on them.
+const SMALL: bool = cfg!(debug_assertions);
 
 /// Recording a step takes about as long as this many steps of the machine. So only one step in so
 /// many is recorded.
@@ -58,8 +64,10 @@ const MOST_HOLES: usize = 4096;
 const MOST_WAYS: usize = 256;
 /// The code of all stops may have this many instructions.
 const MOST_CODE: usize = 1 << 20;
-/// The store isn't cleaned up before it has this many bytes.
-const LEAST_GARBAGE: usize = 1 << 20;
+/// The store isn't cleaned up before it has grown by this many bytes, and by so many times its size.
+const GARBAGE: (usize, usize) = if SMALL { (1 << 12, 0) } else { (1 << 20, 3) };
+/// The young terms have this many bytes before those that are still needed get into the store.
+const MOST_YOUNG: usize = if SMALL { 1 << 11 } else { 1 << 20 };
 /// The recordings start afresh when they need more than this part of the memory of a run.
 const SHARE_OF_MEMORY: usize = 8;
 
@@ -150,8 +158,8 @@ impl Stopover {
 }
 
 /// The integer or the term that is in a register.
-fn from_word(store: &mut Store, word: i64, is_integer: bool) -> TermId {
-    if is_integer { store.small_int(word) } else { to_term(word) }
+fn from_word(store: &mut Store, word: Word, is_integer: bool) -> TermId {
+    if is_integer { store.small_int(word) } else { to_term(store, word) }
 }
 
 impl Known {
@@ -232,9 +240,9 @@ impl Known {
         let words = holes.into_iter().zip(self.stops[stop].integers());
         let words = words.map(|(hole, integer)| match self.store.view(hole) {
             View::Int(Int::Small(value)) if integer => value,
-            _ => to_word(hole),
+            _ => to_word(&self.store, hole),
         });
-        let words: Vec<i64> = words.collect();
+        let words: Vec<Word> = words.collect();
         self.program.fill(stop, &words);
         Some(stop)
     }
@@ -269,13 +277,18 @@ impl Known {
     }
 
     /// What the holes of a stop have in them.
-    fn now(&self, stop: usize) -> Vec<Now> {
+    fn now(&mut self, stop: usize) -> Vec<Now> {
         let words = self.program.holes(stop).into_iter().zip(self.stops[stop].integers());
         let now = words.map(|(word, integer)| match integer {
             true => Now::Integer(word),
-            false => Now::Term(to_term(word)),
+            false => Now::Term(to_term(&mut self.store, word)),
         });
         now.collect()
+    }
+
+    /// Puts the terms that are still needed at a stop into the store.
+    fn settle(&mut self, stop: usize) {
+        self.program.settle(&mut self.store, stop, &self.stops[stop].integers());
     }
 
     /// Throws away the terms that nothing needs any more. `stop` is the last one, and what is in its
@@ -286,10 +299,11 @@ impl Known {
             self.passed.drain().chain(self.text.iter().copied()).collect();
         // These two sets are seen as one list, and `text` says where the second one starts.
         let words = self.program.holes(stop).into_iter().zip(self.stops[stop].integers());
-        let words: Vec<(i64, bool)> = words.collect();
-        let is_term = |&&(_, integer): &&(i64, bool)| !integer;
+        let words: Vec<(Word, bool)> = words.collect();
+        let is_term = |&&(_, integer): &&(Word, bool)| !integer;
+        let terms = words.iter().filter(is_term);
         let mut roots: Vec<TermId> =
-            words.iter().filter(is_term).map(|&(word, _)| to_term(word)).collect();
+            terms.map(|&(word, _)| to_term(&mut self.store, word)).collect();
         let held = roots.len();
         self.visit(&mut passed, &mut |term| roots.push(*term));
         self.store.collect(0, &mut roots, &mut self.spare);
@@ -298,10 +312,11 @@ impl Known {
         let mut new = roots[..held].iter();
         let words = words.iter().map(|&(word, integer)| match integer {
             true => word,
-            false => to_word(*new.next().expect("they are the same ones")),
+            false => to_word(&self.store, *new.next().expect("they are the same ones")),
         });
-        let words: Vec<i64> = words.collect();
+        let words: Vec<Word> = words.collect();
         self.program.fill(stop, &words);
+        self.program.fill_terms(&self.store);
         self.set_text(passed.split_off(text).into_iter().collect());
         self.passed.extend(passed);
         self.shapes.forget();
@@ -315,7 +330,8 @@ impl Known {
     /// Sets the size at which the store is cleaned up again. Says whether there is enough room.
     fn make_room(&mut self) -> bool {
         let used = self.store.bytes_used();
-        self.program.most_bytes = LEAST_GARBAGE.max(4 * used).min(self.full);
+        self.program.most_bytes = (used + GARBAGE.0.max(GARBAGE.1 * used)).min(self.full);
+        self.program.most_young = MOST_YOUNG.min(self.full);
         used <= self.full / 2 && self.program.len() <= MOST_CODE
     }
 
@@ -394,6 +410,9 @@ impl<'a> Replay<'a> {
             let exit;
             (stop, exit) = self.known.program.run(&mut self.known.store, stop, &mut left);
             machine.pass(before, left);
+            if exit != Exit::Pause || self.known.program.is_full(&self.known.store) {
+                self.known.settle(stop);
+            }
             match exit {
                 Exit::Pause => machine.check_limits()?,
                 Exit::New if self.record(machine, stop)? => {}
@@ -484,7 +503,7 @@ impl<'a> Replay<'a> {
         let Some(path) = path else { return Ok(false) };
         let own = &mut self.known.stops[stop];
         own.paths.push(path);
-        self.known.program.compile(stop, &own.origins, &own.paths);
+        self.known.program.compile(&self.known.store, stop, own);
         Ok(true)
     }
 }
