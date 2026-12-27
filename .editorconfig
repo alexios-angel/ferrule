@@ -1,0 +1,17 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,k,yaml,yml}]
+indent_size = 2
+
+# These come from K, programs and results alike, so an editor must not change anything in them.
+[tests/k/**.{imp,in,kool,kore,simple}]
+insert_final_newline = unset
+trim_trailing_whitespace = unset
