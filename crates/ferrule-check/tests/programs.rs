@@ -4,6 +4,7 @@ mod common;
 
 use common::Tree;
 use ferrule_check::Facts;
+use std::time::{Duration, Instant};
 
 fn tree(original: &str, proposed: &str) -> common::Answer {
     let answer = Tree::load("c").compare(original, proposed, Facts::default(), &[]);
@@ -31,6 +32,50 @@ fn arithmetic() {
         "uint32 f(uint32 a) { return a >> 2; }",
         "the result",
     );
+}
+
+/// Compares two programs, but stops once when Z3 has been busy for a while.
+fn cut_short(c: &Tree, programs: [&str; 2]) -> common::Answer {
+    // Only Z3 leaves so much time between two of these calls.
+    let (mut before, mut stopped) = (Instant::now(), false);
+    let mut stop_once = || {
+        let is_slow = before.elapsed() > Duration::from_millis(45);
+        before = Instant::now();
+        is_slow && !std::mem::replace(&mut stopped, true)
+    };
+    let answer = c.compare_until(programs, Facts::default(), &[], &mut stop_once);
+    println!("{answer:?}");
+    assert!(stopped, "{programs:?}");
+    answer
+}
+
+/// One part of these programs can't be settled, and Z3 needs long for another one. If it is stopped
+/// there, the answer has to say so. It would be remembered otherwise, although another try can find an
+/// input.
+#[test]
+fn an_answer_that_was_cut_short_says_so() {
+    // SLOW asks for the two prime numbers of a product.
+    let slow = "((uint64) a * (uint64) b == 1000000016000000063)";
+    let c = Tree::load("c");
+    for bodies in [
+        ["g(OPEN); return 0;", "g(1); return SLOW;"],
+        [
+            "if (a == 1) { g(1); return OPEN; } return 0;",
+            "if (a == 1) { g(1); return 1; } return SLOW;",
+        ],
+        ["*p = OPEN; *q = 0; return 0;", "*p = 1; *q = SLOW; return 0;"],
+        // The proposed program ends in two ways: with a result, and undefined.
+        ["return 1;", "return SLOW + 1 / OPEN;"],
+        ["return 1;", "return OPEN / (1 - SLOW);"],
+    ] {
+        let [original, proposed] = bodies.map(|body| {
+            let body = body.replace("OPEN", "(x * x + 1 != 0)").replace("SLOW", slow);
+            let head = "int32 f(uint32 a, uint32 b, float64 x, int32* p, int32* q)";
+            format!("extern 4096 void g(int32); {head} {{ {body} }}")
+        });
+        let answer = cut_short(&c, [&original, &proposed]);
+        assert!(matches!(&answer, Err(why) if why.timed_out), "{answer:?} {bodies:?}");
+    }
 }
 
 #[test]

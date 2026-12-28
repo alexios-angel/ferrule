@@ -375,6 +375,24 @@ new = "        let _ = unsure;\n        Ok(Settled::Same(part))"
 test = "test -p ferrule-check --test programs"
 
 [[break]]
+why = "an answer that the clock has cut short looks like a final one"
+file = "crates/ferrule-check/src/check.rs"
+old = """
+                Ok(difference) => return Ok(difference),
+                Err(why) if why.timed_out => return Err(why),
+                Err(why) => unsure = unsure.or(Some(why)),
+            }
+        }
+        if let Some(why) = unsure {"""
+new = """
+                Ok(difference) => return Ok(difference),
+                Err(why) => unsure = unsure.or(Some(why)),
+            }
+        }
+        if let Some(why) = unsure {"""
+test = "test -p ferrule-check --test programs"
+
+[[break]]
 why = "new code may use any address"
 file = "crates/ferrule-check/src/access.rs"
 old = "        conditions.push(values.and(when, is_new));"

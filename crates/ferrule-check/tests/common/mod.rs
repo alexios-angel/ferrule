@@ -1,7 +1,7 @@
 //! Asks about code in the tree of one language.
 
 use ferrule_check::{Did, Facts, Match, Pair, Program, Rule, Verdict, check_rule, equivalent};
-use ferrule_engine::Limits;
+use ferrule_engine::{Interrupted, Limits};
 use ferrule_language::{Language, Target};
 use ferrule_symbolic::{GaveUp, Options};
 use ferrule_term::{Store, TermId};
@@ -44,11 +44,23 @@ impl Tree {
         facts: Facts,
         loops: &[[i64; 2]],
     ) -> Answer {
+        self.compare_until([original, proposed], facts, loops, &mut || false)
+    }
+
+    /// The same, but somebody may want to stop.
+    #[allow(dead_code, reason = "some tests only look at rules")]
+    pub fn compare_until(
+        &self,
+        [original, proposed]: [&str; 2],
+        facts: Facts,
+        loops: &[[i64; 2]],
+        interrupted: Interrupted,
+    ) -> Answer {
         let mut pair = Pair::new(self.program(original), self.program(proposed), options());
         pair.facts = facts;
         let hint = |&places| Match { places, variables: Ok(vec![]) };
         pair.matching = loops.iter().map(hint).collect();
-        let answer = equivalent(&mut pair, &mut || false)?;
+        let answer = equivalent(&mut pair, interrupted)?;
         Ok(self.seen(answer, [&pair.original.store, &pair.proposed.store], None))
     }
 

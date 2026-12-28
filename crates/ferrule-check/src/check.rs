@@ -94,6 +94,7 @@ impl Check<'_, '_, '_> {
             match self.compare_joint(original.clone(), proposed, &mut part.met) {
                 Ok(None) => {}
                 Ok(Some(difference)) => return Ok(Some(difference)),
+                Err(why) if why.timed_out => return Err(why),
                 Err(why) => unsure = unsure.or(Some(why)),
             }
         }
@@ -167,20 +168,24 @@ impl Check<'_, '_, '_> {
         let mut open = vec![Joint { original, proposed }];
         let mut unsure = None;
         while let Some(joint) = open.pop() {
-            match self.suspects(&joint) {
-                Ok(suspects) => match self.settle(&joint, suspects) {
-                    Ok(None) if joint.original.met.is_some() => met.push(joint),
-                    Ok(None) => {}
-                    Ok(difference) => return Ok(difference),
-                    Err(why) => unsure = unsure.or(Some(why)),
-                },
+            let found = match self.suspects(&joint) {
+                Ok(suspects) => self.settle(&joint, suspects),
                 Err(Problem::Obstacle(Obstacle::Depends(condition))) => {
                     open.extend(self.split(&joint, condition)?);
+                    continue;
                 }
                 Err(Problem::Obstacle(_)) => {
                     unsure = Some(GaveUp::because("it isn't known which addresses are the same"));
+                    continue;
                 }
-                Err(Problem::GaveUp(why)) => unsure = unsure.or(Some(why)),
+                Err(Problem::GaveUp(why)) => Err(why),
+            };
+            match found {
+                Ok(None) if joint.original.met.is_some() => met.push(joint),
+                Ok(None) => {}
+                Ok(difference) => return Ok(difference),
+                Err(why) if why.timed_out => return Err(why),
+                Err(why) => unsure = unsure.or(Some(why)),
             }
         }
         unsure.map_or(Ok(None), Err)
@@ -246,6 +251,7 @@ impl Check<'_, '_, '_> {
             match self.settle_one(joint, suspect) {
                 Ok(None) => {}
                 Ok(difference) => return Ok(difference),
+                Err(why) if why.timed_out => return Err(why),
                 Err(why) => unsure = unsure.or(Some(why)),
             }
         }
