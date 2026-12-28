@@ -6,7 +6,6 @@
 
 mod content;
 mod id;
-mod map;
 mod store;
 
 pub use content::{Bits, Collection, Int, View};

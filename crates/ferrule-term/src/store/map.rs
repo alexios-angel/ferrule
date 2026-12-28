@@ -7,9 +7,9 @@
 //! A place holds one entry, or a tree if several keys go there. To keep the shape fixed, a tree
 //! below the top never holds just one entry. A set is a map from each item to itself.
 
+use super::{Store, number};
 use crate::content::{Collection, Content};
-use crate::store::number;
-use crate::{SortId, Store, TermId, View};
+use crate::{SortId, TermId, View};
 use std::borrow::Cow;
 
 /// The bits of a hash that one level uses.

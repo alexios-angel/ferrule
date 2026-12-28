@@ -1,8 +1,9 @@
-//! What a term can be, and the hash of its content.
+//! What a term can be, with the hash and the order of what it holds.
 
-use crate::{SortId, Store, SymbolId, TermId};
+use crate::{SortId, SymbolId, TermId};
 use num_bigint::{BigInt, BigUint, Sign};
 use std::borrow::Cow;
+use std::cmp::Ordering;
 
 /// What a term is, borrowed from its store.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -47,9 +48,9 @@ pub enum View<'a> {
         /// Its items, in order.
         items: &'a [TermId],
     },
-    /// A set. [`Store::items`] gives what is in it.
+    /// A set. [`Store::items`](crate::Store::items) gives what is in it.
     Set(Collection),
-    /// A map. [`Store::entries`] gives what is in it.
+    /// A map. [`Store::entries`](crate::Store::entries) gives what is in it.
     Map(Collection),
 }
 
@@ -129,7 +130,7 @@ pub(crate) enum Content<'a> {
         /// The key and value of each entry, and after them the trees.
         items: &'a [TermId],
     },
-    /// Entries whose keys have the same hash, sorted by [`Store::compare`].
+    /// Entries whose keys have the same hash, sorted by [`Store::compare`](crate::Store::compare).
     Bucket {
         items: &'a [TermId],
     },
@@ -142,7 +143,7 @@ pub(crate) const UNKNOWN_INSIDE: u64 = 1 << 63;
 ///
 /// This is written out here, and not taken from a library, because the order in which maps are
 /// walked depends on it. A new version of a library must not change any answer.
-fn mix(hash: u64, word: u64) -> u64 {
+pub(crate) fn mix(hash: u64, word: u64) -> u64 {
     let product = (hash ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     product ^ (product >> 32)
 }
@@ -158,7 +159,7 @@ fn mix_bytes(hash: u64, bytes: &[u8]) -> u64 {
 }
 
 /// A number for each kind of node. It keeps the integer 1 and the string "1" apart.
-pub(crate) fn kind(content: &Content) -> u64 {
+fn kind(content: &Content) -> u64 {
     match content {
         Content::Term(View::App { .. }) => 1,
         Content::Term(View::Bool(_)) => 2,
@@ -228,21 +229,65 @@ impl<'a> Content<'a> {
             _ => &[],
         }
     }
+
+    /// The same node with other parts.
+    pub(crate) fn with_children(self, children: &'a [TermId]) -> Content<'a> {
+        match self {
+            Content::Term(View::App { symbol, .. }) => {
+                Content::Term(View::App { symbol, args: children })
+            }
+            Content::Term(View::Token { sort, .. }) => {
+                Content::Term(View::Token { sort, text: children[0] })
+            }
+            Content::Term(View::Unknown { sort, width, .. }) => {
+                Content::Term(View::Unknown { sort, name: children[0], width })
+            }
+            Content::Term(View::List { sort, .. }) => {
+                Content::Term(View::List { sort, items: children })
+            }
+            Content::Term(View::Set(set)) if set.size > 0 => {
+                Content::Term(View::Set(Collection { root: children[0], ..set }))
+            }
+            Content::Term(View::Map(map)) if map.size > 0 => {
+                Content::Term(View::Map(Collection { root: children[0], ..map }))
+            }
+            Content::Branch { entries, branches, .. } => {
+                Content::Branch { entries, branches, items: children }
+            }
+            Content::Bucket { .. } => Content::Bucket { items: children },
+            without_children => without_children,
+        }
+    }
 }
 
-impl Store {
-    /// The hash of a node, and whether there is an unknown inside.
-    pub(crate) fn mark_of(&self, content: &Content) -> u64 {
-        let mut hash = hash_head(content);
-        let mut unknown = 0;
-        for &child in content.children() {
-            let mark = self.mark(child);
-            hash = mix(hash, mark & !UNKNOWN_INSIDE);
-            unknown |= mark & UNKNOWN_INSIDE;
+/// Compares two nodes without looking into their children.
+pub(crate) fn compare_heads(a: &Content, b: &Content) -> Ordering {
+    use Content::{Branch, Bucket, Term};
+    let children = a.children().len().cmp(&b.children().len());
+    match (a, b) {
+        (Term(View::App { symbol: a, .. }), Term(View::App { symbol: b, .. })) => a.cmp(b),
+        (Term(View::Bool(a)), Term(View::Bool(b))) => a.cmp(b),
+        (Term(View::Int(Int::Small(a))), Term(View::Int(Int::Small(b)))) => a.cmp(b),
+        (Term(View::Int(a)), Term(View::Int(b))) => a.to_big().cmp(&b.to_big()),
+        (Term(View::Bits(a)), Term(View::Bits(b))) => {
+            a.width.cmp(&b.width).then_with(|| a.unsigned().cmp(&b.unsigned()))
         }
-        if let Content::Term(View::Unknown { .. }) = content {
-            unknown = UNKNOWN_INSIDE;
+        (Term(View::String(a)), Term(View::String(b))) => a.cmp(b),
+        (Term(View::Bytes(a)), Term(View::Bytes(b))) => a.cmp(b),
+        (Term(View::Token { sort: a, .. }), Term(View::Token { sort: b, .. })) => a.cmp(b),
+        (
+            Term(View::Unknown { sort: a, width: v, .. }),
+            Term(View::Unknown { sort: b, width: w, .. }),
+        ) => (a, v).cmp(&(b, w)),
+        (Term(View::List { sort: a, .. }), Term(View::List { sort: b, .. })) => a.cmp(b),
+        (Term(View::Set(a)), Term(View::Set(b))) | (Term(View::Map(a)), Term(View::Map(b))) => {
+            (a.sort, a.size).cmp(&(b.sort, b.size))
         }
-        self.weaken(hash) & !UNKNOWN_INSIDE | unknown
+        (Branch { entries: a, branches: v, .. }, Branch { entries: b, branches: w, .. }) => {
+            (a, v).cmp(&(b, w))
+        }
+        (Bucket { .. }, Bucket { .. }) => Ordering::Equal,
+        _ => kind(a).cmp(&kind(b)),
     }
+    .then(children)
 }

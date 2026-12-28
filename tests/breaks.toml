@@ -10,7 +10,7 @@ test = "test -p ferrule-engine --test small"
 
 [[break]]
 why = "a cleanup gives older terms new numbers"
-file = "crates/ferrule-term/src/store.rs"
+file = "crates/ferrule-term/src/store/cleanup.rs"
 old = "let newer = number(kept).max(self.first);"
 new = "let newer = number(kept / 2).max(self.first);"
 test = "test -p ferrule-term --test store"
@@ -530,28 +530,28 @@ test = "test -p ferrule-builtins --test operations"
 
 [[break]]
 why = "a term that is copied isn't looked for first"
-file = "crates/ferrule-term/src/store.rs"
+file = "crates/ferrule-term/src/store/cleanup.rs"
 old = "store.find(&content, mark).unwrap_or_else(|| store.add_new(content, mark))"
 new = "store.add_new(content, mark)"
 test = "test -p ferrule-term --test store"
 
 [[break]]
 why = "a copied term gets the parts of its neighbour"
-file = "crates/ferrule-term/src/store.rs"
+file = "crates/ferrule-term/src/store/cleanup.rs"
 old = "(own & (bit - 1)).count_ones()) as usize)"
 new = "(own & bit).count_ones()) as usize)"
 test = "test -p ferrule-term --test store"
 
 [[break]]
 why = "a map counts a key twice when its value changes"
-file = "crates/ferrule-term/src/map.rs"
+file = "crates/ferrule-term/src/store/map.rs"
 old = "            *size -= u32::from(old != left);\n"
 new = ""
 test = "test -p ferrule-term --lib"
 
 [[break]]
 why = "a map loses an entry when another one needs its place"
-file = "crates/ferrule-term/src/map.rs"
+file = "crates/ferrule-term/src/store/map.rs"
 old = "            if let Some(left) = left {"
 new = "            if let Some(left) = left.filter(|_| false) {"
 test = "test -p ferrule-term --lib"
