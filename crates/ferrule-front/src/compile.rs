@@ -75,7 +75,9 @@ impl<'s> Compiler<'s> {
         let main = main.unwrap_or(&stem).to_owned();
         // The library is file 0, and this is the next one.
         let start = Place { file: 1, at: 0 };
-        let Some(index) = modules.find(&main) else {
+        // The library may have a module of this name, but that isn't the language that is asked for.
+        let own = modules.find(&main).filter(|&index| modules.list[index].place.file != 0);
+        let Some(index) = own else {
             return problem(
                 start,
                 format!("there is no module '{main}': say which is the main one"),

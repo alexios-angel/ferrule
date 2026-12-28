@@ -41,9 +41,16 @@ impl Modules {
         }
         let mut modules = Modules { list: Vec::new(), names: HashMap::new() };
         for module in all {
-            if modules.names.insert(module.name.clone(), modules.list.len()).is_some() {
-                let message = format!("the module '{}' is there twice", module.name);
-                return Err(sources.error(module.place, message));
+            if let Some(first) = modules.names.insert(module.name.clone(), modules.list.len()) {
+                let name = module.name;
+                // The library is read last, and nobody can change it. So the other place is shown.
+                return Err(match module.place.file {
+                    0 => sources.error(
+                        modules.list[first].place,
+                        format!("the library has a module '{name}' too: choose another name"),
+                    ),
+                    _ => sources.error(module.place, format!("the module '{name}' is there twice")),
+                });
             }
             modules.list.push(module);
         }

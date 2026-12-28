@@ -6,6 +6,16 @@ use ferrule_kore::Definition;
 use proptest::prelude::*;
 use proptest::sample::Index;
 
+/// The library has a `BITS` as well. It must not be taken for the one that the file is named after.
+#[test]
+fn the_main_module_is_not_one_of_the_library() {
+    let compile = |text| compile("bits.k", text, None).map(|_| ()).unwrap_err().to_string();
+    let missing = compile("module OTHER\nendmodule");
+    assert_eq!(missing, "bits.k:1:1: there is no module 'BITS': say which is the main one");
+    let taken = compile("\nmodule BITS\nendmodule");
+    assert_eq!(taken, "bits.k:2:1: the library has a module 'BITS' too: choose another name");
+}
+
 /// Compiles a module that starts with these lines, on line 3.
 fn test_module(lines: &str) -> Result<Compiled, String> {
     let text = format!("module TEST\n  imports DOMAINS\n{lines}\nendmodule\n");

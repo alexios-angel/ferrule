@@ -128,6 +128,13 @@ new = '''if nodes.iter().all(|node| !has(node, "avoid")) {'''
 test = "test -p ferrule-front"
 
 [[break]]
+why = "a module of the library can be taken for the user's main one"
+file = "crates/ferrule-front/src/compile.rs"
+old = ".filter(|&index| modules.list[index].place.file != 0)"
+new = ""
+test = "test -p ferrule-front --test definitions"
+
+[[break]]
 why = "an arithmetic shift forgets the sign"
 file = "definitions/pcode.k"
 old = "rule run(INT_SRIGHT(Out, A, B), S)      => Out <- value(A, S) >>aBits value(B, S)"
