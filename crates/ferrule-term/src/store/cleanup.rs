@@ -18,11 +18,12 @@ impl Store {
         needed
     }
 
-    /// Copies terms from another store on the same base.
-    pub fn import(&mut self, from: &Store, roots: &mut [TermId]) {
-        self.copy_needed(from, from.first, roots, |store, content, mark| {
+    /// Copies some terms from another store on the same base, and gives their numbers here.
+    pub fn import<T: AsMut<[TermId]>>(&mut self, from: &Store, mut terms: T) -> T {
+        self.copy_needed(from, from.first, terms.as_mut(), |store, content, mark| {
             store.find(&content, mark).unwrap_or_else(|| store.add_new(content, mark))
         });
+        terms
     }
 
     /// Copies the terms from number `first` on that the roots are made of, and gives the roots their

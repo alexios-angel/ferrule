@@ -73,12 +73,11 @@ fn check_case(
 ) -> Result<Checked, GaveUp> {
     let (engine, options) = (rule.engine, rule.options);
     let mut other = engine.definition().new_store();
-    let mut roots = [after];
-    other.import(&rule.store, &mut roots);
+    let [after] = other.import(&rule.store, [after]);
     let mut pair = Pair {
         matching: Vec::new(),
         original: Program { engine, store: std::mem::take(&mut rule.store), term: before },
-        proposed: Program { engine, store: other, term: roots[0] },
+        proposed: Program { engine, store: other, term: after },
         facts: Facts::default(),
         options,
         trusted: Vec::new(),
@@ -89,9 +88,7 @@ fn check_case(
     if let Ok(Verdict::Different(found)) = &mut answer
         && let Some(term) = &mut found.did[1].term
     {
-        let mut moved = [*term];
-        rule.store.import(&pair.proposed.store, &mut moved);
-        *term = moved[0];
+        [*term] = rule.store.import(&pair.proposed.store, [*term]);
     }
     rule.trusted.extend(pair.trusted);
     match pair.refused {

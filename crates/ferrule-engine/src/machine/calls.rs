@@ -96,9 +96,7 @@ impl<'a> Machine<'a> {
 
     /// Takes over a configuration from another store.
     pub(crate) fn take(&mut self, store: &Store, configuration: TermId) -> TermId {
-        let mut configuration = [configuration];
-        self.store.import(store, &mut configuration);
-        configuration[0]
+        self.store.import(store, [configuration])[0]
     }
 
     /// Counts steps that were taken elsewhere.

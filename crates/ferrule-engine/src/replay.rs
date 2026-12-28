@@ -135,18 +135,18 @@ impl<'a> Replay<'a> {
     /// Goes on from a configuration of the machine for as long as that works. Gives the
     /// configuration that it has reached.
     fn replay(&mut self, machine: &mut Machine, start: TermId) -> Result<TermId, Stop> {
-        let mut configuration = [start, self.first];
-        self.known.store.import(machine.store, &mut configuration);
+        let copies = self.known.store.import(machine.store, [start, self.first]);
+        let [mut configuration, first] = copies;
         if self.known.text.is_empty() {
-            self.known.read_text(configuration[1]);
+            self.known.read_text(first);
         }
         self.known.full = machine.limits().memory / SHARE_OF_MEMORY;
         if self.known.store.bytes_used() > self.known.full {
             self.known = Known::new(self.engine, self.int);
             return Ok(start);
         }
-        let Some(mut stop) = self.find_stop(machine, &mut configuration[0])? else {
-            return Ok(machine.take(&self.known.store, configuration[0]));
+        let Some(mut stop) = self.find_stop(machine, &mut configuration)? else {
+            return Ok(machine.take(&self.known.store, configuration));
         };
         self.known.make_room();
         let mut is_full = false;

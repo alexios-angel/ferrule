@@ -108,9 +108,7 @@ impl Term {
 
     /// Adds the term to another store of its definition.
     pub(crate) fn copy_to(&self, store: &mut Store) -> TermId {
-        let mut term = [self.id];
-        store.import(&self.terms.lock(), &mut term);
-        term[0]
+        store.import(&self.terms.lock(), [self.id])[0]
     }
 
     /// The number of the term in this store, to which it is copied if it is in another one.
@@ -120,9 +118,8 @@ impl Term {
         }
         // Only one store is locked at a time, so no two threads can wait for each other.
         let mut copy = self.terms.language.store();
-        let mut term = [self.copy_to(&mut copy)];
-        terms.lock().import(&copy, &mut term);
-        term[0]
+        let term = self.copy_to(&mut copy);
+        terms.lock().import(&copy, [term])[0]
     }
 
     fn content_hash(&self) -> u64 {

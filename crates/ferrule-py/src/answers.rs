@@ -62,9 +62,7 @@ impl Answer {
     /// The same answer with its terms in another store.
     fn moved(mut self, from: &Store, to: &mut Store) -> Answer {
         for term in self.terms() {
-            let mut one = [*term];
-            to.import(from, &mut one);
-            *term = one[0];
+            [*term] = to.import(from, [*term]);
         }
         self
     }
@@ -167,10 +165,9 @@ fn keep(language: &Language, content: Content, store: &Store, (answer, trusted):
     }
     let mut answers = language.answers.lock().unwrap_or_else(PoisonError::into_inner);
     let own = answers.store(language);
-    let mut program = [content.3];
-    own.import(store, &mut program);
+    let [program] = own.import(store, [content.3]);
     let answer = answer.clone().moved(store, own);
-    let content = (content.0, content.1, content.2, program[0]);
+    let content = (content.0, content.1, content.2, program);
     answers.known.insert(content, (answer, trusted.clone()));
 }
 

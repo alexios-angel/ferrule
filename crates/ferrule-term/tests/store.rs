@@ -208,8 +208,7 @@ proptest! {
         let mut other = Store::above(base);
         other.string("something else, so that the numbers differ");
         let there = build(&mut other, &b);
-        let mut copy = [term, in_base];
-        other.import(&store, &mut copy);
+        let copy = other.import(&store, [term, in_base]);
         prop_assert_eq!(copy[1], in_base);
         prop_assert_eq!(build(&mut other, &both), copy[0]);
         // What was there before isn't added once more.
