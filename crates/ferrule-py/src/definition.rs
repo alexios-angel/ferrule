@@ -99,6 +99,9 @@ impl Definition {
     /// one, as on x86. Without them, a program that comes to such a place has no answer.
     /// `"tree"` is a syntax tree for a `language`, such as `"c"`, `"c-wrapv"` or `"rust"`. An unknown
     /// one is refused with a list of all. `pointer_size` is in bytes.
+    ///
+    /// >>> java = Definition.builtin("tree", language="java")
+    /// >>> pcode = Definition.builtin("pcode", endian="big", pointer_size=4)
     #[staticmethod]
     #[pyo3(signature = (name, *, language = None, endian = "little", pointer_size = 8, division = None, conversion = None))]
     fn builtin(
@@ -117,6 +120,8 @@ impl Definition {
 
     /// Loads a definition that the K framework has compiled: the file `definition.kore` in the
     /// folder that `kompile` writes.
+    ///
+    /// >>> kool = Definition.from_kore("tests/k/kool/definition.kore")
     #[staticmethod]
     fn from_kore(py: Python<'_>, path: PathBuf) -> PyResult<Definition> {
         let text = std::fs::read_to_string(&path)?;
@@ -124,6 +129,14 @@ impl Definition {
     }
 
     /// Loads a definition from KORE text. `file` is what errors call it.
+    ///
+    /// >>> lamp = Definition.from_kore_text(r"""[]
+    /// ... module LAMP
+    /// ...   sort Lamp{} []
+    /// ...   symbol on{}() : Lamp{} [constructor{}()]
+    /// ... endmodule []""")
+    /// >>> lamp.on()
+    /// <Term on{}()>
     #[staticmethod]
     #[pyo3(signature = (text, file = "<kore>"))]
     fn from_kore_text(py: Python<'_>, text: &str, file: &str) -> PyResult<Definition> {
@@ -135,6 +148,10 @@ impl Definition {
     /// Loads a definition from a `.k` file. `main` is its main module. Without it, that is the one
     /// with the name of the file in capitals. Files that it requires are looked for beside it, and
     /// then among those that come with Ferrule, such as `observe.k`.
+    ///
+    /// >>> robot = Definition.from_k("examples/robot.k")
+    /// >>> robot.parse("go 3; turn; go 1")
+    /// <Term go 3; turn; go 1>
     #[staticmethod]
     #[pyo3(signature = (path, main = None))]
     fn from_k(py: Python<'_>, path: PathBuf, main: Option<String>) -> PyResult<Definition> {
@@ -147,6 +164,14 @@ impl Definition {
 
     /// Loads a definition from the text of a `.k` file. `file` is what errors call it, and `files`
     /// has the text of every file that it requires.
+    ///
+    /// >>> lamp = Definition.from_k_text("""
+    /// ... module LAMP
+    /// ...   syntax Lamp ::= "on" | "off"
+    /// ...   rule on => off
+    /// ... endmodule""", "lamp.k")
+    /// >>> lamp.run(lamp.parse("on")).term.findall("<k>")
+    /// [<Term <k> off </k>>]
     #[staticmethod]
     #[pyo3(signature = (text, file = "<k>", main = None, files = None))]
     fn from_k_text(
@@ -171,12 +196,20 @@ impl Definition {
     /// and a list, set or dict is a collection. A str is a word of the language, such as an
     /// identifier, where a string can't be. `default` turns objects of your own classes into such
     /// data, as in `json.dumps`.
+    ///
+    /// >>> pcode = Definition.builtin("pcode")
+    /// >>> pcode.term(("INT_ADD", ("register", 0, 4), ("register", 8, 4), ("const", 1, 4)))
+    /// <Term INT_ADD(register(0, 4), register(8, 4), const(1, 4))>
     #[pyo3(signature = (data, *, default = None))]
     fn term<'py>(&self, data: &Bound<'py, PyAny>, default: Option<Default<'py>>) -> PyResult<Term> {
         self.convert(data, None, default, "data")
     }
 
     /// Makes a word of the language, for a place where a str could be more than one thing.
+    ///
+    /// >>> c = Definition.builtin("tree", language="c")
+    /// >>> c.token("Id", "count")
+    /// <Term count>
     fn token(&self, sort: &str, text: &str) -> PyResult<Term> {
         let definition = self.0.definition();
         let mut sorts = (0..).map(SortId).take(definition.sorts.len());
@@ -192,6 +225,10 @@ impl Definition {
     }
 
     /// Reads a program that is written in the language, or a piece of one that has this sort.
+    ///
+    /// >>> c = Definition.builtin("tree", language="c")
+    /// >>> c.parse("a + b * 2", "Exp").args
+    /// (<Term a>, <Term b * 2>)
     #[pyo3(signature = (text, sort = None, *, file = "<program>"))]
     fn parse(&self, py: Python<'_>, text: &str, sort: Option<&str>, file: &str) -> PyResult<Term> {
         let parsed = py.detach(|| Some(self.0.syntax()?.parse(file, text, sort)));
@@ -204,6 +241,10 @@ impl Definition {
     }
 
     /// Reads a term from KORE text.
+    ///
+    /// >>> robot = Definition.from_k("examples/robot.k")
+    /// >>> robot.parse_kore(robot.parse("go 3; turn").to_kore())
+    /// <Term go 3; turn>
     fn parse_kore(&self, py: Python<'_>, text: &str) -> PyResult<Term> {
         let terms = Terms::current(&self.0);
         let term = self.0.definition().parse_term(&mut terms.lock(), "<kore>", text);
@@ -212,6 +253,10 @@ impl Definition {
     }
 
     /// Computes the functions in a term.
+    ///
+    /// >>> robot = Definition.from_k("examples/robot.k")
+    /// >>> robot.evaluate(("_+Int_", 2, 3))
+    /// <Term 5>
     #[pyo3(signature = (term, *, limits = None))]
     fn evaluate(&self, term: &Bound<'_, PyAny>, limits: Option<Limits>) -> PyResult<Term> {
         evaluate(term.py(), &self.convert(term, None, None, "term")?, limits)
@@ -223,6 +268,11 @@ impl Definition {
     /// `input` is what it can read from its standard input, or data for the `$INPUT` of the
     /// configuration. What it prints stays in the configuration, because a program can't touch the
     /// system.
+    ///
+    /// >>> robot = Definition.from_k("examples/robot.k")
+    /// >>> run = robot.run(robot.parse("go 3; turn; go 1"))
+    /// >>> run.steps, run.term.findall("<at>")
+    /// (3, [<Term <at> 2 </at>>])
     #[pyo3(signature = (program, input = None, *, depth = None, limits = None))]
     fn run(
         &self,
@@ -237,6 +287,15 @@ impl Definition {
 
     /// Follows every rule that fits, and gives every configuration in which the program can end,
     /// or that is `depth` steps away. It stops when it has found `endings` of them.
+    ///
+    /// >>> coin = Definition.from_k_text("""
+    /// ... module COIN
+    /// ...   syntax Coin ::= "throw" | "heads" | "tails"
+    /// ...   rule throw => heads
+    /// ...   rule throw => tails
+    /// ... endmodule""", "coin.k")
+    /// >>> [end.findall("<k>") for end in coin.search(coin.parse("throw"))]
+    /// [[<Term <k> heads </k>>], [<Term <k> tails </k>>]]
     #[pyo3(signature = (program, input = None, *, depth = None, endings = None, limits = None))]
     fn search(
         &self,
@@ -256,6 +315,10 @@ impl Definition {
     ///
     /// `condition` is a place such as a varnode to look at instead of the result, if the definition
     /// has a `watch` for that. `save_queries` is a folder that gets every question to Z3.
+    ///
+    /// >>> c = Definition.builtin("tree", language="c")
+    /// >>> c.always(c.parse("bool f(uint32 a) { return a * (a + 1) % 2 == 0; }"))
+    /// Always()
     #[pyo3(signature = (program, condition = None, *, limits = None, save_queries = None))]
     fn always<'py>(
         &self,
@@ -278,6 +341,11 @@ impl Definition {
 
     /// Every value that the result of a program can have, or that `target` can, such as the target
     /// of a jump. Gives up if there are more than `at_most`.
+    ///
+    /// >>> c = Definition.builtin("tree", language="c")
+    /// >>> answer = c.values(c.parse("uint32 f(uint32 a) { return a % 3 * 8; }"))
+    /// >>> list(answer.inputs)
+    /// [0, 8, 16]
     #[pyo3(signature = (program, target = None, *, at_most = 64, limits = None, save_queries = None))]
     fn values<'py>(
         &self,
@@ -301,6 +369,11 @@ impl Definition {
     }
 
     /// What a program works out from its arguments, registers and memory.
+    ///
+    /// >>> c = Definition.builtin("tree", language="c")
+    /// >>> hidden = c.parse("uint32 f(uint32 a, uint32 b) { return (a ^ b) + 2 * (a & b); }")
+    /// >>> [case.end for case in c.summarize(hidden).cases]
+    /// ['returned(a0 + a1)']
     #[pyo3(signature = (program, *, limits = None, save_queries = None))]
     fn summarize<'py>(
         &self,
@@ -324,6 +397,9 @@ impl Definition {
 
     /// Tries to prove every claim of the definition, and gives the answer for each by its file and
     /// line. A claim with `[trusted]` has no answer. The limits are for each claim.
+    ///
+    /// >>> Definition.from_k("examples/robot.k").prove()
+    /// {'examples/robot.k:21': Proved()}
     #[pyo3(signature = (*, limits = None))]
     fn prove<'py>(&self, py: Python<'py>, limits: Option<Limits>) -> PyResult<ProofAnswers<'py>> {
         prove_all(py, &self.0, options(py, limits, None)?)

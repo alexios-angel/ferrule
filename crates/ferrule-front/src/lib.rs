@@ -11,6 +11,23 @@
 //! 4. `emit` writes everything as KORE.
 //!
 //! Programs are read with the same parser, but another grammar.
+//!
+//! ```
+//! let lamp = r#"
+//!     module LAMP
+//!       syntax Lamp ::= "on" | "off"
+//!       rule on => off
+//!     endmodule
+//! "#;
+//! let lamp = ferrule_front::compile("lamp.k", lamp, None)?;
+//! assert!(lamp.kore().contains("sort SortLamp{}"));
+//!
+//! // It also knows how programs are written.
+//! assert!(lamp.parse("program", "on", Some("Lamp")).is_ok());
+//! let error = lamp.parse("program", "broken", Some("Lamp")).unwrap_err();
+//! assert!(error.to_string().starts_with("program:1:1"));
+//! # Ok::<(), ferrule_front::Error>(())
+//! ```
 
 mod attributes;
 mod cells;

@@ -63,6 +63,11 @@ def equivalent(
     `assume` names facts that you vouch for. With `"private_frame"`, no pointer from outside points
     into the function's own stack frame. With `"null_unmapped"`, nothing can be read or written at
     address 0. `save_queries` is a folder that gets every question to Z3.
+
+    >>> c = Definition.builtin("tree", language="c")
+    >>> original = c.parse("uint32 f(uint32 a) { return a % 8; }")
+    >>> equivalent(original, c.parse("uint32 f(uint32 a) { return a & 7; }"))
+    Same(assumed=())
     """
     if unknown := set(assume) - set(FACTS):
         raise ValueError(f"there is no fact {min(unknown)!r}, only {', '.join(FACTS)}")
@@ -90,6 +95,10 @@ def check_rule(
     A str is code in the language. In the tree, `A:Exp` and `S:Stmt` stand for any expression and
     any statement, and `A:int32` for an expression with this type. `requires` has the conditions,
     with commas between them.
+
+    >>> java = Definition.builtin("tree", language="java")
+    >>> check_rule(java, "A:int32 * 2", "A:int32 << 1")
+    Same(assumed=())
     """
     try:
         cases = definition.ruleCases

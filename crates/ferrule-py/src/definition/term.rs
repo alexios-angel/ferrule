@@ -207,6 +207,10 @@ impl Term {
 
     /// Every part with this constructor, such as a cell of a configuration. The outer ones come
     /// first, and equal ones only once.
+    ///
+    /// >>> c = Definition.builtin("tree", language="c")
+    /// >>> c.parse("(a + 1) * (b + 2)", "Exp").findall("add")
+    /// [<Term a + 1>, <Term b + 2>]
     fn findall(&self, name: &str) -> PyResult<Vec<Term>> {
         let symbol = self.terms.language.find(name).map_err(PyValueError::new_err)?;
         let store = self.terms.lock();
@@ -236,6 +240,9 @@ impl Term {
     }
 
     /// The term as KORE, the text format of the K framework.
+    ///
+    /// >>> print(Definition.builtin("pcode").const(1, 4).to_kore())
+    /// Lblconst{}(\dv{SortInt{}}("1"), \dv{SortInt{}}("4"))
     pub(crate) fn to_kore(&self) -> String {
         self.terms.language.definition().print(&self.terms.lock(), self.id).to_string()
     }

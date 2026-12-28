@@ -1,4 +1,9 @@
 //! The `ferrule` command. It is a library because the Python package has the same command.
+//!
+//! ```
+//! let command = ["ferrule", "prove", "../../examples/robot.k"];
+//! assert_eq!(ferrule_cli::run(command.map(Into::into)), 0);
+//! ```
 
 mod questions;
 

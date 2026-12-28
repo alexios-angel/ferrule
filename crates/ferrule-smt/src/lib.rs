@@ -3,6 +3,21 @@
 //! One process serves many questions. Each starts from nothing, so that an answer never depends on
 //! the questions before it. The limit on steps decides when Z3 gives up, because that gives the
 //! same answer every time. The clock only stops a process that doesn't react.
+//!
+//! ```
+//! use ferrule_smt::{Answer, Query, Solver, z3};
+//! use std::time::Duration;
+//!
+//! // Which byte gives 1 if it is multiplied by 3?
+//! let query = Query {
+//!     text: "(declare-const x (_ BitVec 8)) (assert (= (bvmul x #x03) #x01))".to_owned(),
+//!     wanted: vec!["x".to_owned()],
+//! };
+//! let mut solver = Solver::new(&z3(), 512);
+//! let answer = solver.ask(&query, 1_000_000, Duration::from_secs(10), &mut || false)?;
+//! assert_eq!(answer, Answer::Sometimes(vec![171_u8.into()]));
+//! # Ok::<(), std::io::Error>(())
+//! ```
 
 mod answer;
 
