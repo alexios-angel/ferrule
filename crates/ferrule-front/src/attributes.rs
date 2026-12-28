@@ -20,8 +20,10 @@ pub(crate) enum Sentences {
 use Sentences::{Cell, Claim, Context, Module, Production, Rule, Sort};
 
 /// Every attribute that Ferrule knows, and where it may stand. Any other is refused by name.
-/// To add one, add a line here and use it where [`Attributes::has`] or [`Attributes::text`] asks
-/// for it.
+///
+/// To add one, add a line here, and use it where such sentences get their meaning: rules, claims and
+/// contexts in `compile/rules.rs`, productions and sorts in `language/declare.rs`, and cells in
+/// `cells.rs`.
 const KNOWN: &[(&str, &[Sentences])] = &[
     // What a production means.
     ("alias", &[Production]),

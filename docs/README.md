@@ -414,6 +414,9 @@ returned(4*a0)
 folder. The comments in [that file](../definitions/observe.k) say what a language needs that has memory,
 calls or loops.
 
+If more than one rule fits, the one with the smallest `priority` is taken. Among rules with the same
+priority, Ferrule takes the first in the file, and the real K may take any.
+
 ## From Rust
 
 Every crate can be used on its own, and has an example on its front page: `cargo doc --open` shows them.

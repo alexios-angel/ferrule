@@ -479,10 +479,22 @@ unless `crates/ferrule-symbolic/src/hooks.rs` has a line for the operation as we
 ### Add a rule attribute
 
 `crates/ferrule-front/src/attributes.rs` has a table of every attribute that a `.k` file may use, and
-of the kinds of sentences where it may stand. Add a line there, and use it where the code asks for the
-others. `crates/ferrule-kore/src/attributes.rs` has the same for KORE: one that changes nothing goes
-into `WITHOUT_EFFECT`, and one that has a meaning into `USED`. All others are refused by name, with
-file and line.
+of the kinds of sentences where it may stand. Any other is refused by name, with file and line. Add a
+line there, and give the attribute its meaning beside the others of its kind:
+
+| It belongs to | File in `crates/ferrule-front/src` |
+|---|---|
+| a rule, a claim or a context | `compile/rules.rs` |
+| a production or a sort | `language/declare.rs` |
+| a cell | `cells.rs` |
+
+That is all for an attribute that is used up while a file is read, such as one that stands for more
+rules. If the engine or a proof has to know it, it also goes through KORE: `attributes` in `emit.rs`
+writes it, and `crates/ferrule-kore/src/attributes.rs` has to know it. There, one with a meaning belongs
+in `USED`, and one that changes nothing in `WITHOUT_EFFECT`.
+
+`crates/ferrule-front/tests/definitions.rs` is the place for its test, and for what is refused. If K doesn't
+have the attribute, say in [the guide](docs/README.md#bring-your-own-language) what it does.
 
 ### Add a question
 

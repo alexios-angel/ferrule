@@ -1,4 +1,5 @@
-//! What is wrong or not supported is refused by name, with its line and column.
+//! What the sentences of a `.k` file mean. What is wrong or not supported is refused by name, with its
+//! line and column.
 
 use ferrule_front::{Compiled, compile};
 use ferrule_kore::Definition;

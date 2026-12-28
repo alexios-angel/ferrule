@@ -80,6 +80,8 @@ impl Compiler<'_> {
         })
     }
 
+    /// The rules in the order of the file. If several with the same priority fit, the first one is
+    /// taken.
     fn rules(&mut self, parsed: Vec<Parsed>) -> Result<Vec<Rule>, Problem> {
         let mut rules = Vec::new();
         let mut contexts = Vec::new();
