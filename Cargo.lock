@@ -473,6 +473,7 @@ dependencies = [
 name = "ferrule-smt"
 version = "0.1.0"
 dependencies = [
+ "chumsky",
  "num-bigint",
 ]
 
