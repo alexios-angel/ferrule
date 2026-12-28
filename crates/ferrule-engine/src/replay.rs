@@ -58,6 +58,8 @@ const FAILED: u64 = 4;
 const SHORT: u64 = 64;
 /// Replaying this many steps saves more time than it takes to start with it.
 const WORTH_IT: u64 = 1000;
+/// A run that may not apply more rules than this is over before its recordings have paid off.
+const SHORT_RUN: u64 = if SMALL { 0 } else { 1 << 18 };
 /// A longer recording isn't worth it.
 const LONGEST: u64 = 10_000;
 /// More integers than this in one configuration take too long to put in and out.
@@ -368,8 +370,14 @@ impl Known {
 }
 
 impl<'a> Replay<'a> {
-    /// None if the definition has no integers.
-    pub(crate) fn new(engine: &'a Engine, first: TermId) -> Option<Replay<'a>> {
+    /// A run takes this many steps before it is worth it to record any.
+    pub(crate) const FIRST: u64 = SHORT * COST;
+
+    /// None if the definition has no integers, or if the run can't be long enough.
+    pub(crate) fn new(engine: &'a Engine, first: TermId, limits: Limits) -> Option<Replay<'a>> {
+        if limits.steps <= SHORT_RUN {
+            return None;
+        }
         let int = engine.definition().sort_with(SortKind::Int)?;
         let known = Known::new(engine, int);
         Some(Replay {
@@ -379,7 +387,7 @@ impl<'a> Replay<'a> {
             known,
             recorded: 0,
             needed: SHORT,
-            next: SHORT * COST,
+            next: Replay::FIRST,
             pause: SHORT,
         })
     }

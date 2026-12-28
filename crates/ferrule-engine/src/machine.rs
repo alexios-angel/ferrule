@@ -4,7 +4,7 @@
 //! of the function. Its other registers follow, and above them the terms that it is working on.
 
 use crate::code::{Code, Function, Instruction, Pc, Register, Shape, Table};
-use crate::engine::{Engine, Limit, Limits, Stop};
+use crate::engine::{Engine, Limit, Limits, Run, Stop};
 use crate::replay::Left;
 use crate::unknowns::Unknowns;
 use ferrule_builtins::{Builtin, Call, Outcome, Problem};
@@ -154,6 +154,15 @@ impl<'a> Machine<'a> {
         match self.execute(code, 0)? {
             End::Value(term) => Ok(term),
             _ => unreachable!("only the code for the rewrite rules ends in a configuration"),
+        }
+    }
+
+    /// Goes on until no rule fits, or until `depth` rewrite rules were applied in all.
+    pub(crate) fn go_to(&mut self, depth: u64, configuration: TermId) -> Result<Run, Stop> {
+        self.most_depth = depth;
+        match self.rewrite(configuration)? {
+            End::Configuration { term, finished } => Ok(Run { term, steps: self.depth, finished }),
+            _ => unreachable!("only a search ends in another way"),
         }
     }
 

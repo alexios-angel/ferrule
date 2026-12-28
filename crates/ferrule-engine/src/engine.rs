@@ -247,24 +247,24 @@ impl Engine {
         if depth == 0 {
             return Ok(Run { term, steps: 0, finished: false });
         }
-        let mut replay =
-            Replay::new(self, configuration).filter(|_| !machine.store.has_unknowns(term));
-        let mut term = term;
-        loop {
-            machine.most_depth = replay.as_ref().map_or(depth, |replay| depth.min(replay.next()));
-            let end = machine.rewrite(term)?;
-            let End::Configuration { term: last, finished } = end else {
-                unreachable!("only a search ends in another way")
-            };
-            term = last;
-            if let Some(replay) = replay.as_mut().filter(|_| !finished && machine.depth < depth) {
-                machine.most_depth = depth;
-                term = replay.go_on(&mut machine, term)?;
-            }
-            if finished || machine.depth == depth {
-                return Ok(Run { term, steps: machine.depth, finished });
+        let is_known = !machine.store.has_unknowns(term);
+        // Most runs end before that, and preparing a recording takes longer than they do.
+        let mut run = machine.go_to(depth.min(Replay::FIRST), term)?;
+        if run.finished || run.steps == depth {
+            return Ok(run);
+        }
+        let Some(mut replay) = Replay::new(self, configuration, limits).filter(|_| is_known) else {
+            return machine.go_to(depth, run.term);
+        };
+        while !run.finished && run.steps < depth {
+            machine.most_depth = depth;
+            run.term = replay.go_on(&mut machine, run.term)?;
+            run.steps = machine.depth;
+            if run.steps < depth {
+                run = machine.go_to(depth.min(replay.next()), run.term)?;
             }
         }
+        Ok(run)
     }
 
     /// Like [`Engine::evaluate`], but with unknown values.
