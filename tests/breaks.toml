@@ -277,6 +277,20 @@ new = "            let _ = is_nan;\n            is_odd"
 test = "test -p ferrule-symbolic --test questions"
 
 [[break]]
+why = "an operation that nobody has vouched for counts as one that always has a result"
+file = "crates/ferrule-symbolic/src/hooks/tables.rs"
+old = "if !ALWAYS_DEFINED.contains(&hook) {"
+new = "if hook.is_empty() {"
+test = "test -p ferrule-symbolic --lib"
+
+[[break]]
+why = "an operation without a result for some numbers is said to have one for all"
+file = "crates/ferrule-symbolic/src/hooks/tables.rs"
+old = "    \"BITS.popcount\",\n"
+new = "    \"BITS.popcount\",\n    \"BITS.urem\",\n"
+test = "test -p ferrule-symbolic --lib"
+
+[[break]]
 why = "a product that is off for the largest numbers counts as a division"
 file = "crates/ferrule-symbolic/src/value/division.rs"
 old = "(excess * ones(width) < whole).then_some(divisor)"

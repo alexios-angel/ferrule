@@ -7,7 +7,7 @@
 mod memory;
 mod operations;
 mod rules;
-mod tables;
+pub(crate) mod tables;
 
 pub use rules::Rules;
 pub(crate) use rules::{Bindings, Rule};

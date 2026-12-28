@@ -7,10 +7,40 @@ use ferrule_builtins::{Builtin, Call, Outcome, Problem};
 use ferrule_term::{SortId, Store, TermId, View};
 use num_bigint::BigUint;
 
+/// These have a result for every number of the right width. The one exception is `float2int`, which
+/// needs a finite float and asks for one below. An operation that isn't here stops at an unknown
+/// argument. Without that, a program that is undefined for some inputs could pass as defined.
+pub(crate) const ALWAYS_DEFINED: &[&str] = &[
+    "BITS.popcount",
+    "BITS.lzcount",
+    "BITS.fadd",
+    "BITS.fsub",
+    "BITS.fmul",
+    "BITS.fdiv",
+    "BITS.fneg",
+    "BITS.fabs",
+    "BITS.fsqrt",
+    "BITS.fceil",
+    "BITS.ffloor",
+    "BITS.ftrunc",
+    "BITS.fround",
+    "BITS.feq",
+    "BITS.flt",
+    "BITS.fle",
+    "BITS.fnan",
+    "BITS.ffinite",
+    "BITS.float2int",
+    "BITS.int2float",
+    "BITS.float2float",
+];
+
 impl Context {
     /// An operation that is only known by its results for numbers. The same arguments give the same
     /// result, and nothing else is said about it here.
-    pub(super) fn in_table(&mut self, hook: &str, call: &mut Call) -> Outcome {
+    pub(crate) fn in_table(&mut self, hook: &str, call: &mut Call) -> Outcome {
+        if !ALWAYS_DEFINED.contains(&hook) {
+            return Err(Problem::Unknown);
+        }
         let builtin = ferrule_builtins::find(hook).ok_or(Problem::Unknown)?;
         let (integer, number) = match hook {
             "BITS.int2float" => (true, Some(width(call, 1)?)),

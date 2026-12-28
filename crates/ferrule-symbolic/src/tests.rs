@@ -1,9 +1,12 @@
 //! Every simplification gives the same number as the operation itself, for every small input.
 
-use crate::hooks::Rules;
+use crate::hooks::tables::ALWAYS_DEFINED;
+use crate::hooks::{Context, Rules};
 use crate::op::{Op, compute, ones};
 use crate::question::{Possible, Question};
 use crate::value::{Input, ValueId, Values};
+use ferrule_builtins::{Call, Problem};
+use ferrule_term::{SortId, Store};
 use num_bigint::BigUint;
 use proptest::prelude::*;
 
@@ -200,6 +203,48 @@ fn check_z3(question: &mut Question, plain: &Plain, x: u32, y: u32) -> Result<()
     let different = question.possible(&[given[0], given[1], other], &[]);
     prop_assert!(matches!(different, Possible::No), "x = {}, y = {}", x, y);
     Ok(())
+}
+
+/// Whether an operation has a result for these bits.
+fn has_result(hook: &str, bits: [u64; 2]) -> bool {
+    let store = &mut Store::new();
+    let width = store.small_int(32);
+    let args = match hook {
+        "BITS.int2float" => [store.int(&bits[0].into()), width],
+        "BITS.float2float" => [store.bits(64, &bits[0].into()), width],
+        _ => bits.map(|number| store.bits(64, &number.into())),
+    };
+    let builtin = ferrule_builtins::find(hook).expect("it is in the table");
+    let args = &args[..builtin.args];
+    let mut call = Call { store, args, sort: SortId(0), width: 0, names: &[] };
+    (builtin.run)(&mut call).is_ok()
+}
+
+/// A proof takes it for granted that these have a result, so one without would be a wrong "same".
+#[test]
+fn what_is_called_always_defined_is() {
+    let exponent = 0x7ff0_0000_0000_0000;
+    let edges = [0, 1, 1 << 52, 1 << 63, exponent, exponent + 1, exponent | 1 << 63, u64::MAX];
+    for hook in ALWAYS_DEFINED {
+        for bits in edges.iter().flat_map(|&a| edges.map(|b| [a, b])) {
+            // A proof asks for a finite float here.
+            let is_excused = *hook == "BITS.float2int" && bits[0] & exponent == exponent;
+            assert!(is_excused || has_result(hook, bits), "{hook} {bits:x?}");
+        }
+    }
+}
+
+/// Nobody has said about other operations that they always have a result.
+#[test]
+fn other_operations_stop_at_an_unknown_argument() {
+    let mut context = Context::new(Rules::default());
+    let store = &mut Store::new();
+    let unknown = context.values.input("a", 64);
+    let unknown = context.bits_term(store, SortId(0), unknown);
+    let args = &[unknown, unknown];
+    let mut call = Call { store, args, sort: SortId(0), width: 0, names: &[] };
+    assert!(context.in_table("BITS.fadd", &mut call).is_ok());
+    assert!(matches!(context.in_table("BITS.udiv", &mut call), Err(Problem::Unknown)));
 }
 
 /// Equal formulas become the same value, without any solver.
