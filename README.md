@@ -242,6 +242,13 @@ Always()
 `summarize` says what code works out. `always` says whether a condition can ever be false. `values`
 lists where a computed jump can go. All of them hold for every input, and work on machine code too.
 
+The command asks the same questions, without any Python:
+
+```console
+$ uv run ferrule summarize definitions/tree.k examples/hidden.tree
+always: returned(a0 + a1)
+```
+
 ## ⚖️ One rewrite, six languages
 
 May `A * 2` become `A << 1`? `A` stands for any expression, so each line answers for every program at

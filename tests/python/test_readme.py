@@ -44,7 +44,7 @@ def test_the_commands_print_what_it_says() -> None:
         arguments = shlex.split(command.removeprefix("$ uv run ferrule "))
         done = subprocess.run([ferrule, *arguments], cwd=ROOT, capture_output=True, text=True)
         assert done.stdout == expected
-    assert len(shown) == 2
+    assert len(shown) == 3
 
 
 @pytest.mark.parametrize(
