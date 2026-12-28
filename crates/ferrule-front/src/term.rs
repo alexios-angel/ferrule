@@ -1,8 +1,11 @@
 //! Terms whose sorts are known: rules and programs on their way to KORE.
 
-use crate::cells::CellId;
 use crate::language::{Language, SortId, SymbolId};
 use std::sync::Arc;
+
+/// A cell of the configuration.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct CellId(pub(crate) u32);
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Term {

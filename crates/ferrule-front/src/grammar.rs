@@ -1,12 +1,12 @@
 //! The grammar that a module gives to its rules, and the one that it gives to programs.
 
-use crate::cells::CellId;
 use crate::language::{
     EVERYWHERE, Kind, Language, Order, Part, Production, ProductionId, SortId, sorts_in,
 };
 use crate::outer::Sentence;
 use crate::scanner::{Scanner, TokenId};
 use crate::source::{Problem, number, problem};
+use crate::term::CellId;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;

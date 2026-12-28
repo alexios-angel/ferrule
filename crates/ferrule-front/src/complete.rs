@@ -3,9 +3,9 @@
 //! A rule mentions only the cells that it needs. Here it gets the cells around them, and a variable
 //! for each cell that stays as it is.
 
-use crate::cells::{CellId, Cells, Collection, Count};
+use crate::cells::{Cells, Collection, Count};
 use crate::language::{Language, SortId};
-use crate::term::Term;
+use crate::term::{CellId, Term};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 

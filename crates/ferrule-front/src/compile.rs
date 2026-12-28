@@ -1,7 +1,7 @@
 //! Compiles a definition, one step after the other.
 
 use crate::attributes::Attributes;
-use crate::cells::{self, CellId, Cells, Collection, Count, Inside, Written};
+use crate::cells::{self, Cells, Collection, Count, Inside, Written};
 use crate::complete::{complete, complete_inside};
 use crate::emit::Emitter;
 use crate::grammar::{CellShape, Grammar, Slot};
@@ -15,7 +15,7 @@ use crate::rule::{Heating, Rule, RuleKind};
 use crate::show::Shapes;
 use crate::source::{Place, Problem, Sources, problem};
 use crate::streams;
-use crate::term::{Side, Term};
+use crate::term::{CellId, Side, Term};
 use crate::tree::Reader;
 use crate::typing::{Typed, Typer};
 use ferrule_kore::Error;

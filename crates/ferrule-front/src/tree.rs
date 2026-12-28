@@ -1,11 +1,11 @@
 //! Builds syntax trees out of what the parser found.
 
-use crate::cells::CellId;
 use crate::earley::{self, Chart, ItemId};
 use crate::grammar::{Act, FormId, Grammar, Slot};
 use crate::language::{Kind, Language, ProductionId, SortId};
 use crate::scanner::Token;
 use crate::source::{Place, Problem, problem};
+use crate::term::CellId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 

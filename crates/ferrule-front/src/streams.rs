@@ -3,10 +3,9 @@
 //!
 //! Ferrule never opens a file. The input is given as text, and the output is read from the cell.
 
-use crate::cells::CellId;
 use crate::language::{Language, SortId};
 use crate::rule::Rule;
-use crate::term::{Side, Term};
+use crate::term::{CellId, Side, Term};
 
 /// The rules that take values out of the input. `CELL` is the name of the cell.
 const STDIN: &str = r#"

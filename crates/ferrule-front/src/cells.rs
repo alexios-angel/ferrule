@@ -3,12 +3,9 @@
 use crate::attributes::{Attribute, Attributes, Sentences};
 use crate::language::{Kind, Language, Role, SortId, Symbol, SymbolId};
 use crate::source::{Place, Problem, number, problem};
-use crate::term::Term;
+use crate::term::{CellId, Term};
 use crate::words::{self, Part, checked, placed, sign, string, token};
 use chumsky::prelude::*;
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct CellId(pub(crate) u32);
 
 /// A cell as it is written: `<k color="green"> $PGM:Pgm </k>`.
 pub(crate) struct Written {
