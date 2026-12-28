@@ -23,6 +23,7 @@ ferrule-smt = { path = "crates/ferrule-smt" }
 ferrule-symbolic = { path = "crates/ferrule-symbolic" }
 ferrule-term = { path = "crates/ferrule-term" }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
+logos = "0.16.2"
 # PyO3 converts Python's integers to this version.
 num-bigint = "0.4"
 proptest = "1.12"

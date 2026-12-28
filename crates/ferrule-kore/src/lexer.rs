@@ -1,17 +1,33 @@
-//! Cuts KORE text into tokens.
+//! The tokens of KORE text.
 
-use crate::Error;
+use logos::Logos;
 use std::borrow::Cow;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// Where in a piece of text something is wrong, and what. There is none for a character that can't
+/// start a token.
+type Fault = Option<(usize, &'static str)>;
+
+#[derive(Logos, Clone, PartialEq, Eq, Debug)]
+#[logos(error = Fault)]
+#[logos(skip r"[ \t\r\n]+")]
+#[logos(skip(r"//[^\n]*", allow_greedy = true))]
+#[logos(skip r"/\*([^*]|\*+[^*/])*\*+/")]
 pub(crate) enum Token<'a> {
     /// A name or keyword. A connective keeps its backslash and a set variable its `@`.
+    #[regex(r"[\\@]?[a-zA-Z][a-zA-Z0-9'-]*")]
+    #[regex(r"[\\@]", |_| Err(Some((0, "a name has to start with a letter"))))]
     Name(&'a str),
+    #[regex(r#""([^"\\\n]|\\[^\n])*""#, |lexer| unquote(lexer.slice()).map_err(Some))]
+    #[token("\"", |_| Err(Some((0, "this string never ends"))))]
+    #[token("/*", |_| Err(Some((0, "this comment never ends"))))]
     String(Cow<'a, str>),
     /// One of `: { } ( ) [ ] ,`
+    #[regex(r"[:{}()\[\],]", |lexer| lexer.slice().as_bytes()[0])]
     Punctuation(u8),
     /// `:=`
+    #[token(":=")]
     Becomes,
+    /// Comes after the last token.
     End,
 }
 
@@ -28,129 +44,41 @@ impl Token<'_> {
     }
 }
 
-pub(crate) struct Lexer<'a> {
-    pub(crate) file: String,
-    pub(crate) text: &'a str,
-    at: usize,
-}
-
-impl<'a> Lexer<'a> {
-    pub(crate) fn new(file: &str, text: &'a str) -> Lexer<'a> {
-        Lexer { file: file.to_owned(), text, at: 0 }
-    }
-
-    pub(crate) fn error(&self, offset: usize, message: impl Into<String>) -> Error {
-        Error::at(&self.file, self.text, offset, message)
-    }
-
-    /// The next token and the byte where it starts.
-    pub(crate) fn next(&mut self) -> Result<(Token<'a>, usize), Error> {
-        self.skip_space()?;
-        let start = self.at;
-        let bytes = self.text.as_bytes();
-        let token = match bytes.get(start) {
-            None => Token::End,
-            Some(b'"') => return Ok((Token::String(self.string()?), start)),
-            Some(b':') if bytes.get(start + 1) == Some(&b'=') => {
-                self.at += 2;
-                Token::Becomes
-            }
-            Some(&byte @ (b':' | b'{' | b'}' | b'(' | b')' | b'[' | b']' | b',')) => {
-                self.at += 1;
-                Token::Punctuation(byte)
-            }
-            Some(b'\\' | b'@' | b'a'..=b'z' | b'A'..=b'Z') => Token::Name(self.name()?),
-            Some(_) => {
-                let found = self.text[start..].chars().next().unwrap_or_default();
-                return Err(self.error(start, format!("unexpected character {found:?}")));
-            }
+/// The text of a string without its quotes and with its escapes replaced. Most strings have none, and
+/// stay where they are. If an escape is wrong, this says where it is, and why.
+fn unquote(quoted: &str) -> Result<Cow<'_, str>, (usize, &'static str)> {
+    let mut rest = &quoted[1..quoted.len() - 1];
+    let mut result = Cow::Borrowed("");
+    while let Some(at) = rest.find('\\') {
+        let wrong = |message| (quoted.len() - 1 - rest.len() + at, message);
+        let digits = match rest.as_bytes()[at + 1] {
+            b'x' => 2,
+            b'u' => 4,
+            b'U' => 8,
+            _ => 0,
         };
-        Ok((token, start))
-    }
-
-    fn skip_space(&mut self) -> Result<(), Error> {
-        let bytes = self.text.as_bytes();
-        loop {
-            match (bytes.get(self.at), bytes.get(self.at + 1)) {
-                (Some(b' ' | b'\t' | b'\n' | b'\r'), _) => self.at += 1,
-                (Some(b'/'), Some(b'/')) => {
-                    let rest = &self.text[self.at..];
-                    self.at += rest.find('\n').unwrap_or(rest.len());
-                }
-                (Some(b'/'), Some(b'*')) => {
-                    let start = self.at;
-                    let end = self.text[start + 2..].find("*/");
-                    let end = end.ok_or_else(|| self.error(start, "this comment never ends"))?;
-                    self.at = start + 2 + end + 2;
-                }
-                _ => return Ok(()),
-            }
-        }
-    }
-
-    fn name(&mut self) -> Result<&'a str, Error> {
-        let start = self.at;
-        let rest = &self.text.as_bytes()[start..];
-        let prefix = usize::from(matches!(rest[0], b'\\' | b'@'));
-        if !rest.get(prefix).is_some_and(u8::is_ascii_alphabetic) {
-            return Err(self.error(start, "a name has to start with a letter"));
-        }
-        let in_name = |byte: &u8| byte.is_ascii_alphanumeric() || matches!(byte, b'\'' | b'-');
-        let length = rest[prefix..].iter().take_while(|byte| in_name(byte)).count();
-        self.at += prefix + length;
-        Ok(&self.text[start..self.at])
-    }
-
-    /// Reads a string. Most have no escapes, and are borrowed from the text.
-    fn string(&mut self) -> Result<Cow<'a, str>, Error> {
-        let start = self.at;
-        self.at += 1;
-        let mut result = Cow::Borrowed(self.piece(start)?);
-        while self.text.as_bytes()[self.at] == b'\\' {
-            let character = self.escape()?;
-            result.to_mut().push(character);
-            result.to_mut().push_str(self.piece(start)?);
-        }
-        self.at += 1;
-        Ok(result)
-    }
-
-    /// The part of a string up to its end or to the next escape.
-    fn piece(&mut self, start: usize) -> Result<&'a str, Error> {
-        let rest = &self.text[self.at..];
-        match rest.find(['"', '\\', '\n']) {
-            Some(end) if !rest[end..].starts_with('\n') => {
-                self.at += end;
-                Ok(&rest[..end])
-            }
-            _ => Err(self.error(start, "this string never ends")),
-        }
-    }
-
-    /// Reads an escape such as `\n` or `\u00e9`.
-    fn escape(&mut self) -> Result<char, Error> {
-        let start = self.at;
-        let digits = match self.text.as_bytes().get(start + 1) {
-            Some(b'x') => 2,
-            Some(b'u') => 4,
-            Some(b'U') => 8,
-            simple => {
-                self.at += 2;
-                return match simple {
-                    Some(b'n') => Ok('\n'),
-                    Some(b'r') => Ok('\r'),
-                    Some(b't') => Ok('\t'),
-                    Some(b'f') => Ok('\u{c}'),
-                    Some(&byte @ (b'"' | b'\\')) => Ok(byte as char),
-                    _ => Err(self.error(start, "this escape doesn't exist")),
-                };
-            }
+        let character = match rest.as_bytes()[at + 1] {
+            b'n' => '\n',
+            b'r' => '\r',
+            b't' => '\t',
+            b'f' => '\u{c}',
+            byte @ (b'"' | b'\\') => byte as char,
+            _ if digits == 0 => return Err(wrong("this escape doesn't exist")),
+            // `from_str_radix` alone would also accept a sign.
+            _ => rest
+                .get(at + 2..at + 2 + digits)
+                .filter(|code| !code.starts_with('+'))
+                .and_then(|code| u32::from_str_radix(code, 16).ok())
+                .and_then(char::from_u32)
+                .ok_or(wrong("this isn't the code of a character"))?,
         };
-        self.at += 2 + digits;
-        // `from_str_radix` alone would also accept a sign.
-        let code = self.text.get(start + 2..self.at).filter(|code| !code.starts_with('+'));
-        code.and_then(|code| u32::from_str_radix(code, 16).ok())
-            .and_then(char::from_u32)
-            .ok_or_else(|| self.error(start, "this isn't the code of a character"))
+        result.to_mut().push_str(&rest[..at]);
+        result.to_mut().push(character);
+        rest = &rest[at + 2 + digits..];
     }
+    if result.is_empty() {
+        return Ok(Cow::Borrowed(rest));
+    }
+    result.to_mut().push_str(rest);
+    Ok(result)
 }

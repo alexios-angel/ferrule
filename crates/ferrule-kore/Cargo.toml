@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+logos.workspace = true
 num-bigint.workspace = true
 ferrule-term.workspace = true
 

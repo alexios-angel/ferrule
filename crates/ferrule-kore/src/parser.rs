@@ -1,14 +1,17 @@
 //! Turns tokens into the tree in [`crate::syntax`].
 
 use crate::Error;
-use crate::lexer::{Lexer, Token};
+use crate::lexer::Token;
 use crate::syntax::{File, Module, Pattern, PatternId, Patterns, Sentence, SentenceKind, Sort};
+use logos::{Lexer, Logos};
 
 /// How deep sorts may be nested. Real ones need two levels.
 const MAX_SORT_DEPTH: u32 = 50;
 
 pub(crate) struct Parser<'a> {
-    lexer: Lexer<'a>,
+    /// The name of the file, for errors.
+    file: String,
+    lexer: Lexer<'a, Token<'a>>,
     token: Token<'a>,
     /// The byte where `token` starts.
     offset: usize,
@@ -25,8 +28,8 @@ struct Open<'a> {
 
 impl<'a> Parser<'a> {
     pub(crate) fn new(file: &str, text: &'a str) -> Parser<'a> {
-        let lexer = Lexer::new(file, text);
-        Parser { lexer, token: Token::End, offset: 0, patterns: Patterns::default() }
+        let (file, lexer) = (file.to_owned(), Token::lexer(text));
+        Parser { file, lexer, token: Token::End, offset: 0, patterns: Patterns::default() }
     }
 
     pub(crate) fn file(mut self) -> Result<File<'a>, Error> {
@@ -52,13 +55,24 @@ impl<'a> Parser<'a> {
     }
 
     fn advance(&mut self) -> Result<Token<'a>, Error> {
-        let (token, offset) = self.lexer.next()?;
-        self.offset = offset;
+        let token = self.lexer.next().unwrap_or(Ok(Token::End));
+        self.offset = self.lexer.span().start;
+        let token = token.map_err(|fault| match fault {
+            Some((at, message)) => self.error_at(self.offset + at, message),
+            None => {
+                let found = self.lexer.slice().chars().next().unwrap_or_default();
+                self.error(format!("unexpected character {found:?}"))
+            }
+        })?;
         Ok(std::mem::replace(&mut self.token, token))
     }
 
     fn error(&self, message: impl Into<String>) -> Error {
-        self.lexer.error(self.offset, message)
+        self.error_at(self.offset, message)
+    }
+
+    fn error_at(&self, offset: usize, message: impl Into<String>) -> Error {
+        Error::at(&self.file, self.lexer.source(), offset, message)
     }
 
     fn expected(&self, what: &str) -> Error {
@@ -240,7 +254,7 @@ impl<'a> Parser<'a> {
             }
             other => {
                 let message = format!("expected a pattern, found {}", other.describe());
-                return Err(self.lexer.error(offset, message));
+                return Err(self.error_at(offset, message));
             }
         };
         Ok(Some(done))
@@ -279,7 +293,7 @@ impl<'a> Parser<'a> {
 
     /// Writes `\left-assoc{}(f(a, b, c))` out as what it stands for: `f(f(a, b), c)`.
     fn nested(&mut self, open: Open<'a>, left: bool) -> Result<PatternId, Error> {
-        let error = |message: &str| self.lexer.error(open.offset, message);
+        let error = |message: &str| self.error_at(open.offset, message);
         let [inner] = open.args[..] else {
             return Err(error("this needs exactly one argument"));
         };
