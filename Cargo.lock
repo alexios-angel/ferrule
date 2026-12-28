@@ -345,7 +345,7 @@ name = "ferrule-builtins"
 version = "0.1.0"
 dependencies = [
  "ferrule-term",
- "num-bigint",
+ "num-bigint 0.5.1",
  "proptest",
  "rustc_apfloat",
  "stacker",
@@ -361,7 +361,7 @@ dependencies = [
  "ferrule-kore",
  "ferrule-symbolic",
  "ferrule-term",
- "num-bigint",
+ "num-bigint 0.5.1",
 ]
 
 [[package]]
@@ -385,7 +385,7 @@ dependencies = [
  "ferrule-kore",
  "ferrule-term",
  "hashbrown",
- "num-bigint",
+ "num-bigint 0.5.1",
  "proptest",
  "stacker",
 ]
@@ -399,7 +399,7 @@ dependencies = [
  "ferrule-kore",
  "ferrule-term",
  "hashbrown",
- "num-bigint",
+ "num-bigint 0.5.1",
  "proptest",
  "regex-automata",
  "stacker",
@@ -410,7 +410,7 @@ name = "ferrule-kore"
 version = "0.1.0"
 dependencies = [
  "ferrule-term",
- "num-bigint",
+ "num-bigint 0.5.1",
  "proptest",
 ]
 
@@ -425,7 +425,7 @@ dependencies = [
  "ferrule-kore",
  "ferrule-smt",
  "ferrule-term",
- "num-bigint",
+ "num-bigint 0.5.1",
  "proptest",
 ]
 
@@ -441,7 +441,7 @@ dependencies = [
  "ferrule-prove",
  "ferrule-symbolic",
  "ferrule-term",
- "num-bigint",
+ "num-bigint 0.5.1",
  "pyo3",
  "stacker",
 ]
@@ -450,7 +450,7 @@ dependencies = [
 name = "ferrule-smt"
 version = "0.1.0"
 dependencies = [
- "num-bigint",
+ "num-bigint 0.5.1",
 ]
 
 [[package]]
@@ -464,7 +464,7 @@ dependencies = [
  "ferrule-kore",
  "ferrule-smt",
  "ferrule-term",
- "num-bigint",
+ "num-bigint 0.5.1",
  "proptest",
  "stacker",
 ]
@@ -474,7 +474,7 @@ name = "ferrule-term"
 version = "0.1.0"
 dependencies = [
  "hashbrown",
- "num-bigint",
+ "num-bigint 0.5.1",
  "proptest",
 ]
 
@@ -588,6 +588,16 @@ name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
+dependencies = [
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
+name = "num-bigint"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93e7820bc0a80a0238e650327316f929ba18d5be054b647490a3a6a339f3e7c0"
 dependencies = [
  "num-integer",
  "num-traits",
@@ -709,7 +719,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "229ca13b8a15bb0d1487b81ab975bfcd97513416499a8312011b6036e42e0de4"
 dependencies = [
  "libc",
- "num-bigint",
+ "num-bigint 0.4.8",
  "num-traits",
  "once_cell",
  "portable-atomic",
