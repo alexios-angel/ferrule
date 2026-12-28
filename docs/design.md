@@ -1,6 +1,6 @@
 # Ferrule: design
 
-Proposal, 2026-12-26, second version. Nothing is built yet.
+How Ferrule is built, and why that way. [The guide](README.md) says how to use it.
 
 Ferrule takes a language's syntax and meaning, written once as K rewrite rules, and gives a parser,
 an interpreter, symbolic execution and a prover for it. It is built for decompilers: a decompiler
@@ -25,8 +25,8 @@ apart from it and are never trusted.
 
 ## 2. Python
 
-Decompilers will use Ferrule from Python, so the package is not a layer added at the end. It exists
-from stage 1, grows with every stage, and is what most tests call.
+Decompilers use Ferrule from Python, so the package is not a layer added at the end. It is what most
+tests call.
 
 ```python
 from ferrule import Definition, Different, GaveUp, Limits, Same, check_rule, equivalent
@@ -52,8 +52,8 @@ A program can come in as data, piece by piece, or as text, and the three can be 
 ```python
 pcode.term(function, default=as_data)    # tuples, lists, dicts, ints, strings and bytes;
                                          # default= converts your own classes, as in json.dumps
-pcode.INT_ADD(out, a, b, at=0x401000)    # one term, with the names from the definition
-tree.parse("A:Exp * 2")                  # the language's own syntax, where A is a hole
+pcode.INT_ADD(out, a, b)                 # one term, with the names from the definition
+tree.parse("A:Exp * 2", "Exp")           # the language's own syntax, where A is a hole
 
 pcode.run(function, answer.input)        # what does it give for these inputs?
 pcode.summarize(block)                   # what does this block work out?
@@ -63,10 +63,10 @@ pcode.values(block, target, at_most=64)  # which values can this jump target tak
 
 - **Terms** are handles that never change. They can be compared, hashed, pickled and taken apart
   with `match`. Printing one shows it in the language's own syntax.
-- **Answers** are three plain classes. Type checkers know that only `Different` has an `input`: mypy
-  and ty after either form above, pyright only after `match`. Using an answer as true or false
-  raises `TypeError`, so nobody can read "gave up" as "same" by accident. Printing an answer shows
-  the input and what each side did with it.
+- **Answers** are plain classes. Type checkers know that only `Different` has an `input`: mypy and ty
+  after either form above, pyright only after `match`. Using an answer as true or false raises
+  `TypeError`, so nobody can read "gave up" as "same" by accident. Printing an answer shows the input
+  and what each side did with it.
 - **Errors** in a `.k` file are a kind of `SyntaxError`, so Python itself prints the file, the line
   and a marker under the mistake. Errors in data name the place, such as `function[3][2]`.
 - **Threads.** Long calls release the GIL, so the standard `ThreadPoolExecutor` is enough to ask
@@ -74,24 +74,16 @@ pcode.values(block, target, at_most=64)  # which values can this jump target tak
   GIL is supported. Ctrl-C stops a long call.
 - **Editors** complete and check calls. Maturin writes the type stubs, documentation included, from
   the Rust code. PyO3 still calls that experimental, so the stubs are committed and compared in a
-  test. Ferrule writes the stubs for `pcode.INT_ADD` and the like from the definition, and does the
-  same for a definition of your own.
+  test. `dir(pcode)` lists the constructors of a definition, and printing one shows its sorts.
 - **Installing.** One `pip install` brings the library, the `ferrule` command and Z3, because Z3's
   own package contains the program for Linux, macOS and Windows. Three wheels for each platform
   cover Python 3.12 and later, with and without the GIL: `cp312-abi3`, `cp314-cp314t` and
   `cp315-abi3t`.
 
 Answers, limits and errors are written in Python. Terms, definitions and all the work are in Rust. A
-throwaway binding with PyO3 0.30 was built to test this. All three wheels work, and it measured:
-
-| | Python 3.12 | 3.14 without the GIL |
-|---|---|---|
-| a p-code operation with three operands, as part of one big tuple | 5.6 µs | 4.0 µs |
-| the same operation, built with one call for each term | 5.9 µs | 4.0 µs |
-| four threads doing four times the work of one | 1.11 times the time | 1.08 times |
-
-So a function of 1,000 operations takes about 6 ms, and both ways of building it cost the same. That
-is a first try, and stage 1 should do better.
+p-code operation with three operands takes about 1.2 µs to build from Python data, so a function of
+1,000 operations is there in little more than a millisecond. Without the GIL, four threads do four
+times the work of one in about 1.15 times its time.
 
 ## 3. How a question is answered
 
@@ -107,8 +99,9 @@ is a first try, and stage 1 should do better.
 5. **Z3** gets what is left. If it finds an input, both programs run on it before Ferrule says
    "different". If they agree on that input, the answer is "gave up".
 
-A solver alone is not enough. Three of them were given 36 questions that are typical for decompiled
-code: division as gcc writes it, bit tricks, obfuscated sums, writes through two pointers, floats.
+A solver alone is not enough. Before Ferrule was written, three of them were given 36 questions that are
+typical for decompiled code: division as gcc writes it, bit tricks, obfuscated sums, writes through two
+pointers, floats.
 
 | With 6 to 8 seconds for each question | Answered |
 |---|---|
@@ -138,22 +131,21 @@ check an answer with another solver.
 
 ## 4. Crates
 
-A crate may use only crates above it in this table. Each one is created in the stage that first
-needs it.
+A crate may use only crates above it in this table: those that it names, and those that they use.
 
-| Crate | Holds | Uses | Stage |
-|---|---|---|---|
-| `ferrule-term` | terms, values and the store | | 1 |
-| `ferrule-builtins` | one table of built-in operations: how to run it, its SMT-LIB form, when it is undefined | term | 1 |
-| `ferrule-kore` | a definition as data; parsing and printing KORE | term | 1 |
-| `ferrule-engine` | compiling and running rules | builtins, kore | 1 |
-| `ferrule-front` | `.k` files, turned into the same data | kore | 2 |
-| `ferrule-smt` | SMT-LIB text and the Z3 process | builtins | 3 |
-| `ferrule-symbolic` | unknown inputs, merging, normal forms, the deobfuscation questions | engine, smt | 3 |
-| `ferrule-check` | equivalence, rewrite rules, loops | symbolic | 4 |
-| `ferrule-prove` | all-path claims with loop invariants | engine, smt | 5 |
-| `ferrule-cli` | the `ferrule` command | all | 1 |
-| `ferrule-py` | the Python package, with the same command in it | all | 1 |
+| Crate | Holds | Uses |
+|---|---|---|
+| `ferrule-term` | terms, values and the store | |
+| `ferrule-builtins` | one table of built-in operations: how to run it, and when it is undefined | term |
+| `ferrule-kore` | a definition as data; parsing and printing KORE | term |
+| `ferrule-engine` | compiling and running rules | builtins, kore |
+| `ferrule-front` | `.k` files, turned into the same data | kore |
+| `ferrule-smt` | SMT-LIB text and the Z3 process | builtins |
+| `ferrule-symbolic` | unknown inputs, merging, normal forms, the deobfuscation questions | engine, smt |
+| `ferrule-check` | equivalence, rewrite rules, loops | symbolic |
+| `ferrule-prove` | all-path claims with loop invariants | engine, smt |
+| `ferrule-cli` | the `ferrule` command | all |
+| `ferrule-py` | the Python package, with the same command in it | all |
 
 p-code and the tree are `.k` files in `definitions/`, with the language table beside them. No crate
 contains anything about C or p-code. Both import one small module, `observe.k`, which names what the
@@ -191,6 +183,18 @@ Only Z3 is supported, so there is no general solver interface.
   trusted rules it used.
 - Attributes have a table as well. Each is supported, has no effect on meaning (such as colours), or
   is refused by name with file and line.
+
+**Loops are recorded.** A loop applies the same rules in every round, to configurations of the same
+shape. So the engine records one round with unknown integers and strings: what the rules want to know
+about them becomes a check, and what they compute becomes an operation. From then on, a round is a short
+list of instructions for registers, and nothing is matched or built that the next round throws away. If
+a check has another answer than before, the way from there on is recorded as well. Everything that a run
+depends on is a check, so it ends in the same configuration as without recordings, after the same
+number of steps. The tests compare the two on random programs.
+
+The 33 programs in `tests/k/long` run 3 to 460 times as fast with recordings as without them, and 37
+times on average. No machine code is written, and all of Ferrule is safe Rust: leaving out the bounds
+checks of the inner loop was tried, and gained nothing that could be measured.
 
 ## 7. Machine values and memory
 
@@ -267,16 +271,16 @@ work, and a wrong one costs at most a "gave up".
 
 ## 11. K's features
 
-| When | Features | Why |
+| Are they here? | Features | Why |
 |---|---|---|
-| Stages 1 and 2 | modules, syntax, priorities, associativity, tokens, lists, subsorts, casts, configuration cells, local rewrites, `requires`, rule priorities, `owise`, functions, `strict`, `seqstrict`, contexts | every definition needs them, ours included |
-| Stages 1 and 2 | macros, `anywhere`, overloads, `prefer` and `avoid`, optional and repeated cells, fresh `!X`, input and output cells over a buffer, search for every outcome | the larger test definitions use them (`prefer` is `avoid` turned round) |
-| Stages 3 to 5 | simplification rules, `concrete` and `symbolic`, the SMT attributes, all-path claims with `ensures` and `?X`, `trusted` | proofs |
-| Later | `#fun`, `[[ ]]`, record patterns, context aliases, recursive macros, binders, K's own `Float`, `RangeMap`, arrays, one-path claims | nothing in the five stages needs them |
+| Yes | modules, syntax, priorities, associativity, tokens, lists, subsorts, casts, configuration cells, local rewrites, `requires`, rule priorities, `owise`, functions, `strict`, `seqstrict`, contexts | every definition needs them, ours included |
+| Yes | macros, `anywhere`, overloads, `prefer` and `avoid`, optional and repeated cells, fresh `!X`, input and output cells over a buffer, search for every outcome | the larger test definitions use them (`prefer` is `avoid` turned round) |
+| Yes | simplification rules, `concrete` and `symbolic`, the SMT attributes, all-path claims with `ensures` and `?X`, `trusted` | proofs |
+| Not yet | `#fun`, `[[ ]]`, record patterns, context aliases, recursive macros, binders, K's own `Float`, `RangeMap`, arrays, one-path claims | nothing here has needed them |
 | Never | `#system`, files, sockets, FFI | Ferrule never runs native code |
 | Never | cryptography, reflection, Bison parsers, debugger support, LaTeX, legacy syntax | they serve other uses of K |
 
-"Later" and "never" are both refused by name.
+What isn't here is refused by name.
 
 ## 12. What is taken from earlier work
 
@@ -320,8 +324,17 @@ work, and a wrong one costs at most a "gave up".
   in the tests.
 - **Python.** The suite runs on Python 3.12 and 3.15, and on 3.14 without the GIL. The README's
   examples run as tests, and mypy and ty check them.
-- **Is it worth it?** At stage 4 the same wrong pairs, with the same time, go to Ferrule, plain
-  random testing, Z3 alone and Faultless. The report says which of them each one caught.
+- **Is it worth it?** 118 pairs without loops were given to Ferrule, to plain random testing and to
+  Ferrule without its own methods, where Z3 has to do everything. Each had 2 seconds for a pair:
+
+  | | Wrong pairs found, of 66 | Right pairs proved, of 52 |
+  |---|---|---|
+  | Ferrule | 65 | 52 |
+  | Random testing, about 5 million runs a second | 57 | 0 |
+  | Z3 alone | 62 | 47 |
+
+  Random testing finds ordinary mistakes at once, and the eight that only Ferrule found were written to
+  be rare. The gain is the proof of "same", which testing can't give.
 
 ## 14. Left out on purpose
 
@@ -338,9 +351,8 @@ work, and a wrong one costs at most a "gave up".
 
 - Many real functions will end in "gave up". Faultless proves 43 to 51% of decompiled functions that
   are known to be right, with looser rules than ours.
-- K compiles rules to native code and runs IMP at 33 million steps per second on this machine.
-  Ferrule interprets its trees and will be slower on long runs, perhaps ten times. Stage 1 measures
-  it.
+- A program without a loop that repeats itself is run rule by rule, and there K's native code is faster.
+  So is the first moment of every run, while its loops are recorded.
 - Products of several unknowns, hashes and ciphers will often end in "gave up".
 - For floats with unknown inputs, Ferrule knows only that the same operation on the same bits gives
   the same bits. Known inputs are exact.
@@ -351,9 +363,8 @@ work, and a wrong one costs at most a "gave up".
 ## 16. Names and licences
 
 `ferrule` is taken on PyPI (control-panel wiring) and on crates.io (a database tool, which also has
-`ferrule-core`). On GitHub, a user has the name. The suggested PyPI name is `ferrule-rewrite`, still
-imported as `ferrule`. It and every crate name in section 4 were free on 2026-12-26. Nothing has
-been registered.
+`ferrule-core`). So the Python package is called `ferrule-rewrite`, and is still imported as `ferrule`.
+Neither it nor the crates have been published there.
 
 Ferrule is Apache-2.0 WITH LLVM-exception. K and its backends are BSD 3-Clause. Ferrule is written
 from K's documentation and from what its tools do. K's built-in modules, such as `INT` and `MAP`,

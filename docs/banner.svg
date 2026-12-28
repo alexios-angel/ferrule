@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 440" role="img" aria-labelledby="title">
+  <title id="title">Ferrule: a pencil. Machine code is printed on its wood, C on its eraser, and a metal ring holds the two together.</title>
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1226"/>
+      <stop offset="1" stop-color="#1c2340"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8d99a8"/>
+      <stop offset="0.22" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#b6c0cc"/>
+      <stop offset="0.78" stop-color="#7a8696"/>
+      <stop offset="1" stop-color="#4f5a69"/>
+    </linearGradient>
+    <linearGradient id="rubber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb3bf"/>
+      <stop offset="0.5" stop-color="#f58a9b"/>
+      <stop offset="1" stop-color="#cf5f73"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#fff" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="ring"><rect x="772" y="196" width="168" height="108" rx="5"/></clipPath>
+  </defs>
+  <style>
+    .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-weight: 700; }
+    .words { font-family: ui-sans-serif, system-ui, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .glint { animation: glint 5s ease-in-out infinite; }
+    @keyframes glint { 0%, 55% { transform: translateX(-90px); } 85%, 100% { transform: translateX(190px); } }
+    @media (prefers-reduced-motion: reduce) { .glint { animation: none; opacity: 0; } }
+  </style>
+
+  <rect width="1280" height="440" rx="22" fill="url(#night)"/>
+
+  <!-- The name, in letters made of one line each, so that no font is needed. -->
+  <g transform="translate(337 58)" fill="none" stroke="#e8edf4" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 84V0H54M0 41H43"/>
+    <path d="M150 0H96V84H150M96 41H139"/>
+    <path d="M192 84V0H222a23 23 0 0 1 0 46H192M221 46L250 84"/>
+    <path d="M290 84V0H320a23 23 0 0 1 0 46H290M319 46L348 84"/>
+    <path d="M388 0V54a29 29 0 0 0 58 0V0"/>
+    <path d="M488 0V84H538"/>
+    <path d="M632 0H578V84H632M578 41H621"/>
+  </g>
+
+  <!-- The pencil: lead, wood, paint. -->
+  <path d="M58 250 200 200V300Z" fill="#f0d3aa"/>
+  <path d="M58 250 96 236.500Q90 250 96 263.500Z" fill="#2c2f38"/>
+  <path d="M200 200H780V234H200Q176 217 200 200Z" fill="#ffd95a"/>
+  <path d="M200 234H780V267H200Q170 250 200 234Z" fill="#ffc422"/>
+  <path d="M200 267H780V300H200Q176 283 200 267Z" fill="#dd9d0c"/>
+  <text x="250" y="262" class="code" font-size="35" fill="#4a3500" letter-spacing="1">8D 04 77 C3</text>
+  <text x="532" y="259" class="code" font-size="19" fill="#6b4e00">lea eax,[rdi+rsi*2]</text>
+
+  <!-- The eraser. -->
+  <path d="M930 203H1168a50 47 0 0 1 0 94H930Z" fill="url(#rubber)"/>
+  <text x="966" y="262" class="code" font-size="35" fill="#5b1422">a + b * 2</text>
+
+  <!-- The ferrule. -->
+  <rect x="772" y="196" width="168" height="108" rx="5" fill="url(#metal)"/>
+  <g stroke="#3d4755" stroke-opacity="0.55" stroke-width="3">
+    <path d="M786 197V303M797 197V303M808 197V303M904 197V303M915 197V303M926 197V303"/>
+  </g>
+  <text x="856" y="265" text-anchor="middle" class="code" font-size="44" fill="#242c38">=?</text>
+  <g clip-path="url(#ring)"><rect class="glint" x="772" y="190" width="70" height="120" fill="url(#shine)" transform="translate(-90 0)"/></g>
+
+  <text x="640" y="374" text-anchor="middle" class="words" font-size="27" fill="#c9d2e3">Does the new code mean what the old code meant?</text>
+  <text x="640" y="408" text-anchor="middle" class="words" font-size="19" fill="#8793ab">A proof for every input, or one input that shows the difference.</text>
+</svg>

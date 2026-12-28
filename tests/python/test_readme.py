@@ -1,6 +1,9 @@
-"""The examples in the README work as they are written."""
+"""What the READMEs show is what happens."""
 
 import re
+import shlex
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,32 +11,42 @@ import pytest
 ROOT = Path(__file__).parents[2]
 
 
-def test_the_examples_run(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def blocks(readme: str) -> list[tuple[str, str]]:
+    """The language and the text of everything between two lines with ```."""
+    text = (ROOT / readme).read_text()
+    return re.findall(r"^```(\w+)\n(.*?)^```$", text, re.DOTALL | re.MULTILINE)
+
+
+@pytest.mark.parametrize("readme", ["README.md", "docs/README.md"])
+def test_the_examples_print_what_it_says(
+    readme: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    examples = re.findall(r"```python\n(.*?)```", (ROOT / "README.md").read_text(), re.DOTALL)
     monkeypatch.chdir(ROOT)
-    exec("\n".join(examples), {})
-    printed = capsys.readouterr().out.splitlines()
-    assert len(examples) == 9
-    assert printed == [
-        "returned(11p32) returned(11p32)",
-        'returned(2147483649p32) undefined("a signed overflow")',
-        "the limit on steps was reached",
-        "Always()",
-        "['0x1000', '0x1010', '0x1020', '0x1030']",
-        "{'register[0, 4]': 'register[48, 4]', 'register[48, 4]': 'register[0, 4]'}",
-        "ListItem(77p32)",
-        "('0x1000(a0)',) returned((uint32)(uint8)r0)",
-        "ListItem(2480615912p32) ListItem(1832948318p32)",
-        "undefined behaviour: a signed overflow",
-        "  original: ends with returned(1851545252p32) (at 0x1003)",
-        '  proposed: ends with undefined("a signed overflow")',
-        "the same",
-        "True",
-        "True ListItem(8p32) ListItem(4294967285p32)",
-        "False {'A at call 1': '-624616135'}",
-        "True",
-        "True",
-        *[f"tests/proofs/imp-loops.k:{line} Proved" for line in (9, 17, 23, 29)],
-    ]
+    names: dict[str, object] = {}
+    printed = ""
+    for kind, text in blocks(readme):
+        if kind == "python":
+            assert printed == "", "the example before this one prints more than it says"
+            exec(text, names)
+            printed = capsys.readouterr().out
+        elif kind == "text":
+            assert printed == text
+            printed = ""
+    assert printed == ""
+    assert {"equivalent", "check_rule"} < names.keys()
+
+
+def test_the_commands_print_what_it_says() -> None:
+    ferrule = Path(sys.executable).with_name("ferrule")
+    shown = [text for kind, text in blocks("README.md") if kind == "console"]
+    for text in shown:
+        command, expected = text.split("\n", 1)
+        arguments = shlex.split(command.removeprefix("$ uv run ferrule "))
+        done = subprocess.run([ferrule, *arguments], cwd=ROOT, capture_output=True, text=True)
+        assert done.stdout == expected
+    assert len(shown) == 2
+
+
+def test_the_language_is_the_one_in_the_examples() -> None:
+    (shown,) = [text for kind, text in blocks("README.md") if kind == "k"]
+    assert shown == (ROOT / "examples/robot.k").read_text()

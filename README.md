@@ -1,25 +1,199 @@
-# Ferrule
+<p align="center">
+  <img src="docs/banner.svg" width="100%" alt="A pencil. Machine code is printed on its wood, C on its eraser, and a metal ring, a ferrule, holds the two together.">
+</p>
 
-Gives a language's meaning as rewrite rules, in the notation of the
-[K framework](https://kframework.org), and runs programs with them. It is built for decompilers, in
-Rust, with Python bindings.
+<p align="center">
+  <a href="https://github.com/alexios-angel/ferrule/actions/workflows/ci.yml"><img src="https://github.com/alexios-angel/ferrule/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Rust-1.88%2B-b7410e?logo=rust" alt="Rust 1.88 or newer">
+  <img src="https://img.shields.io/badge/Python-3.12%2B-3776ab?logo=python&logoColor=white" alt="Python 3.12 or newer">
+  <img src="https://img.shields.io/badge/unsafe-none-2ea043" alt="No unsafe code">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0%20WITH%20LLVM--exception-555" alt="Apache-2.0 WITH LLVM-exception"></a>
+</p>
 
-The name is *ferrum* (iron, for Rust) + *rule*.
+**Ferrule knows what code means.** 😎 Give it the rules of a language, and it runs programs, follows
+them for *every* input at once, and proves things about them. Give it two programs, and it says
+*same*, *different* with an input that shows it, or *gave up*. It never guesses.
 
-**What works today:** reading `.k` files, or what K has compiled, and running programs with them, from
-Python or from the command line, asking what a program without loops does for every input, saying
-whether two programs mean the same, and proving claims about programs. Loops need a hint or a claim.
-Two definitions come with Ferrule: Ghidra's p-code, and a syntax tree for C, C++, Rust, Java and
-JavaScript.
+It reads the notation of the [K framework](https://kframework.org), is written in Rust, is used from
+Python or the command line, and was built for decompilers: does the readable code mean what the machine
+code meant? The name is *ferrum* (iron, for Rust) + *rule*. It is also the ring that holds an eraser to
+its pencil.
 
-## Use it from a decompiler
+| You are | Start here |
+|---|---|
+| 🌱 new to all this | [Make a language in 20 lines](#-make-a-language-in-20-lines) |
+| 🕵️ reading code that somebody made hard to read | [Read code that hides](#%EF%B8%8F-read-code-that-hides) |
+| 🔧 writing a decompiler or an optimiser | [Use it from a decompiler](#-use-it-from-a-decompiler) |
+| 🧠 here for the insides | [How it works](#-how-it-works) |
 
-A program is ordinary Python data. A tuple is the name of a constructor and its arguments, a list is a
-list, and a dict is a map. This is what `lea eax, [rdi+rsi*2]; ret` does, in p-code:
+## 🐞 Spot the bug
+
+Both of these give the middle of two numbers. Java's own binary search did it the second way, and the
+bug [lay there for nine years](https://research.google/blog/extra-extra-read-all-about-it-nearly-all-binary-searches-and-mergesorts-are-broken/):
 
 ```python
-from ferrule import Definition, LimitError, Limits, Term
+from ferrule import Definition, equivalent
 
+c = Definition.builtin("tree", language="c")
+clever = c.parse("uint32 middle(uint32 a, uint32 b) { return (a & b) + ((a ^ b) >> 1); }")
+simple = c.parse("uint32 middle(uint32 a, uint32 b) { return (a + b) / 2; }")
+
+answer = equivalent(clever, simple)
+if answer.different:
+    print(answer.input.args[0])
+    print(answer.where)
+```
+
+```text
+ListItem(2480615912p32) ListItem(1832948318p32)
+the result
+  original: ends with returned(2156782115p32)
+  proposed: ends with returned(9298467p32)
+```
+
+Together these two numbers need 33 bits, and there are 32. (`p32` says so.) Ferrule ran both functions
+on them before it said anything. And is this repair right?
+
+```python
+repaired = c.parse("uint32 middle(uint32 a, uint32 b) { return a / 2 + b / 2 + (a & b & 1); }")
+print(equivalent(clever, repaired).same)
+```
+
+```text
+True
+```
+
+That is no test with a lot of numbers. It is a proof for all 18,446,744,073,709,551,616 pairs.
+
+## 🚀 Try it
+
+You need [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/). The first run compiles
+everything, which takes some minutes. Z3 comes along by itself.
+
+```sh
+git clone https://github.com/alexios-angel/ferrule
+cd ferrule
+uv run ferrule run examples/robot.k examples/walk.robot
+```
+
+For a project of your own: `uv add git+https://github.com/alexios-angel/ferrule`.
+
+## 🌱 Make a language in 20 lines
+
+This file, [`examples/robot.k`](examples/robot.k), is a whole programming language. It moves a robot
+along a line:
+
+```k
+// A robot on a line. Its programs are steps such as: go 3; turn; go 1
+
+module ROBOT-SYNTAX
+  imports INT-SYNTAX
+
+  syntax Step  ::= "go" Int | "turn"
+  syntax Steps ::= List{Step, ";"}
+endmodule
+
+module ROBOT
+  imports ROBOT-SYNTAX
+  imports INT
+
+  // The steps that are left, where the robot stands, and which way it looks: 1 is right, -1 is left.
+  configuration <k> $PGM:Steps </k> <at> 0 </at> <facing> 1 </facing>
+
+  rule <k> go N ; Rest => Rest </k> <at> X => X +Int N *Int D </at> <facing> D </facing>
+  rule <k> turn ; Rest => Rest </k> <facing> D => 0 -Int D </facing>
+
+  // There and back again: it ends where it began, for every distance and every place.
+  claim <k> go N ; turn ; go N ; turn ; .Steps => .Steps </k> <at> X </at> <facing> D </facing>
+    requires D ==Int 1 orBool D ==Int -1
+endmodule
+```
+
+Read `=>` as *becomes*. The first rule says: if the next step is `go N`, that step is done, and the
+robot's place `X` becomes `X + N * D`. The second turns the robot around. Nothing here says how to read
+or run a program, because the syntax and the rules are enough for that:
+
+```console
+$ uv run ferrule run examples/robot.k examples/walk.robot
+<generatedTop>
+  <k>  </k>
+  <at> 2 </at>
+  <facing> -1 </facing>
+  <generatedCounter> 0 </generatedCounter>
+</generatedTop>
+```
+
+It went 3 to the right, turned and took one step back, so it stands at 2 and looks left.
+
+Now for what an ordinary interpreter can't do. The `claim` says that a robot which goes somewhere, turns,
+goes just as far and turns again is back where it was. Nobody says how far or from where, so no number
+of runs can show it. The same rules can:
+
+```console
+$ uv run ferrule prove examples/robot.k
+examples/robot.k:21: proved
+```
+
+Take out the last `turn`, and Ferrule tells you what is wrong with your claim: `this can be wrong:
+D ==Int (0 -Int D)`. The robot looks the other way.
+
+K's [manual](https://kframework.org/docs/user_manual/) explains the rest of the notation. Larger
+examples are [IMP](tests/k/imp/imp.k), a small language with variables and loops, and
+[KOOL](tests/k/kool/kool-untyped.k), which has classes, exceptions and threads.
+
+## 🕵️ Read code that hides
+
+Whoever wants to waste your evening writes `a + b` like this, and puts junk behind a condition that is
+never false:
+
+```python
+hidden = c.parse("uint32 f(uint32 a, uint32 b) { return (a ^ b) + 2 * (a & b); }")
+print(c.summarize(hidden))
+
+junk = c.parse("uint32 f(uint32 a) { return a * (a + 1) % 2 == 0; }")
+print(c.always(junk))
+```
+
+```text
+Summary(cases=(Case(when='always', end='returned(a0 + a1)', calls=(), writes={}),))
+Always()
+```
+
+`summarize` says what code works out. `always` says whether a condition can ever be false. `values`
+lists where a computed jump can go. All of them hold for every input, and work on machine code too.
+
+## ⚖️ One rewrite, six languages
+
+May `A * 2` become `A << 1`? `A` stands for any expression, so each line answers for every program at
+once:
+
+```python
+from ferrule import check_rule
+
+for language in ("c", "c-wrapv", "cpp", "rust", "java", "javascript"):
+    tree = Definition.builtin("tree", language=language)
+    print(f"{language:10}", check_rule(tree, "A:int32 * 2", "A:int32 << 1").same)
+```
+
+```text
+c          False
+c-wrapv    True
+cpp        True
+rust       True
+java       True
+javascript False
+```
+
+C doesn't say what shifting a negative number gives, and C++ has since C++20. JavaScript has no
+integers, so twice a number can outgrow 32 bits where a shifted one can't. Each `False` comes with an
+expression and a number that show it.
+
+## 🔧 Use it from a decompiler
+
+A program is ordinary Python data, so nothing has to be printed and read again. This is the pencil from
+the top, `lea eax, [rdi+rsi*2]; ret`, in [Ghidra's p-code](https://ghidra.re/ghidra_docs/languages/html/pcoderef.html):
+
+```python
 pcode = Definition.builtin("pcode")
 
 EAX, EDI, ESI = (("register", offset, 4) for offset in (0x00, 0x38, 0x30))
@@ -49,302 +223,131 @@ interface = ("interface", [EDI, ESI], EAX, RSP, ("stack", 0, 8), 8, [("register"
 original = pcode.term(("function", 0x1000, code, interface, {}))
 ```
 
-What a decompiler proposes for it can be text or data:
+The C on the eraser is `a + b * 2`. It looks right, and it is wrong:
 
 ```python
-tree = Definition.builtin("tree", language="c")
-proposed = tree.parse("int32 f(int32 a, int32 b) { return a + b * 2; }")
+from ferrule import Limits
 
-a, b = "a", "b"
-int32 = ("int32",)
-same = (
-    "function",
-    [],
-    int32,
-    "f",
-    [("param", int32, a), ("param", int32, b)],
-    ("block", [("return", ("add", a, ("mul", b, 2)))]),
-)
-assert tree.term(same) == proposed
+proposed = "int32 f(int32 a, int32 b) { return a + b * 2; }"
+for language in ("c", "c-wrapv"):
+    tree = Definition.builtin("tree", language=language)
+    answer = equivalent(original, tree.parse(proposed), limits=Limits(seconds=2))
+    print(language, "is the same" if answer.same else answer.where)
 ```
-
-`run` applies rules until none fits. A function gets its arguments, the memory by address, what each
-function that it calls answers, and the registers:
-
-```python
-def result(definition: Definition, function: Term, *arguments: int) -> str:
-    registers = ("zeros", {0x20: (0x8000).to_bytes(8, "little")})
-    bits = [("bits", argument, 32) for argument in arguments]
-    end = definition.run(function, ("input", bits, ("zeros", {}), [], registers))
-    (cell,) = end.term.findall("<k>")
-    return str(cell.args[0])
-
-
-for arguments in ((3, 4), (2**31 - 1, 1)):
-    print(result(pcode, original, *arguments), result(tree, proposed, *arguments))
-```
-
-This prints `returned(11p32) returned(11p32)`, where `11p32` is the number 11 in 32 bits, and then
-`returned(2147483649p32) undefined("a signed overflow")`. The C that was proposed isn't the same.
-`language="c-wrapv"` is C in which signed numbers wrap.
-
-Every question can have limits. One that needs more raises an error, and is never half an answer:
-
-```python
-forever = tree.parse("void f() { while (true) ; }")
-try:
-    tree.run(
-        forever,
-        ("input", [], ("zeros", {}), [], ("zeros", {})),
-        limits=Limits(steps=1000, seconds=2, memory=100 << 20),
-    )
-except LimitError as error:
-    print(error)
-```
-
-`default=` turns objects of your own classes into data, as in `json.dumps`. Terms can be taken apart
-with `match`, compared, hashed and pickled. `search` follows every rule that fits, not only the first
-one. Long calls let other Python threads go on.
-
-### Ask about every input
-
-These questions help with code that was made hard to read. Nothing is known about the arguments,
-registers and memory, and each answer holds for all of them.
-
-```python
-from ferrule import Always, GaveUp, NotAlways, Summary, Values
-
-# Can this condition ever be false?
-opaque = tree.parse("uint32 f(uint32 a, uint32 b) { return (a * (a + 1) & 1) == 0 || b == 7; }")
-print(tree.always(opaque))
-
-RAX, INDEX, TARGET = ("register", 0, 8), ("unique", 0, 8), ("unique", 8, 8)
-jump = [
-    ("INT_AND", INDEX, RAX, ("const", 3, 8)),
-    ("INT_MULT", INDEX, INDEX, ("const", 16, 8)),
-    ("INT_ADD", TARGET, INDEX, ("const", 0x1000, 8)),
-    ("BRANCHIND", TARGET),
-]
-block = ("block", 0, {0: ("instruction", jump, 4)})
-# Which values can this jump target take?
-match pcode.values(block, TARGET, limits=Limits(seconds=2)):
-    case Values(inputs):
-        print([hex(value) for value in inputs])
-    case GaveUp(reason):
-        print(reason)
-
-# What does this block work out?
-swap = [("INT_XOR", to, EAX, ESI) for to in (EAX, ESI, EAX)]
-summary = pcode.summarize(("block", 0, {0: ("instruction", swap, 4)}))
-if isinstance(summary, Summary):
-    print(summary.cases[0].writes)
-
-# What does this function give for this input?
-answer = tree.always(tree.parse("uint32 f(uint32 a) { return a != 77; }"))
-if isinstance(answer, NotAlways):
-    print(answer.input.args[0])
-
-# What does it call, and with what?
-calls = tree.summarize(
-    tree.parse("extern 4096 int32 g(int32); int32 f(int32 a) { return g(a) & 255; }")
-)
-if isinstance(calls, Summary):
-    print(calls.cases[0].calls, calls.cases[0].end)
-```
-
-This prints:
 
 ```text
-Always()
-['0x1000', '0x1010', '0x1020', '0x1030']
-{'register[0, 4]': 'register[48, 4]', 'register[48, 4]': 'register[0, 4]'}
-ListItem(77p32)
-('0x1000(a0)',) returned((uint32)(uint8)r0)
-```
-
-- An answer is never true or false by itself: `if answer:` raises an error, so that nobody takes
-  "gave up" for a yes. A limit, or a "don't know" from Z3, always gives `GaveUp` with the reason.
-- An input that is reported was tried: the program was run on it.
-- An input for which the program is undefined doesn't count, such as one that overflows in C.
-- Where two addresses may or may not be the same, both are followed. Too many such cases give
-  `GaveUp`, and so does a loop whose end depends on an unknown value.
-- `save_queries="folder"` keeps every question to Z3 as a file, to check it with another solver.
-
-### Compare two programs
-
-`equivalent` says whether the proposed program does the same as the original: the same result, the same
-calls in the same order with the same arguments, and the same bytes in memory where a caller can see
-them. Wherever the original is defined, the proposed program has to be defined too.
-
-```python
-from ferrule import Different, Same, equivalent
-
-answer = equivalent(original, proposed, limits=Limits(seconds=2))
-if answer.different:
-    print(answer.input.args[0])
-    print(answer.where)
-
-wrapping = Definition.builtin("tree", language="c-wrapv")
-match equivalent(original, wrapping.parse("int32 f(int32 a, int32 b) { return a + b * 2; }")):
-    case Same():
-        print("the same")
-    case Different(input=numbers, where=where):
-        print(numbers, where)
-    case GaveUp(reason=reason):
-        print(reason)
-```
-
-The machine code wraps where C doesn't say what happens, so this prints:
-
-```text
-ListItem(2480615912p32) ListItem(1832948318p32)
-undefined behaviour: a signed overflow
+c undefined behaviour: a signed overflow
   original: ends with returned(1851545252p32) (at 0x1003)
   proposed: ends with undefined("a signed overflow")
-the same
+c-wrapv is the same
 ```
 
-- `Same` is a proof for every input. `Different` comes with an input on which both programs were run.
-  Everything else is `GaveUp`.
-- The interface of a p-code function says which registers count. Other registers, and what is left on
-  the unused part of the stack, don't.
-- A function that is called can do anything to the memory that its caller has. It does the same on both
-  sides if the arguments and the memory are the same.
-- `assume=["private_frame"]` says that no pointer from outside points into the function's own stack
-  frame. Most functions that keep something on the stack and write through a pointer need this.
-  `"null_unmapped"` says that nothing is at address 0. Nothing is assumed by itself, and
-  `answer.assumed` has what you said.
-- `Definition.builtin("pcode", division="traps", conversion="smallest")` says what the processor does
-  where p-code leaves it open. Without that, such a case is `GaveUp`.
-- An address or line that the program has for a place is in `answer.where`.
+The machine code wraps around where C says that anything may happen. So a decompiler has to write
+unsigned arithmetic, or say that its C is for `gcc -fwrapv`.
 
-### Compare loops
+[The guide](docs/README.md) has the rest: calls, memory and pointers, loops and hints for them,
+conditions of rewrite rules, limits, claims, and what each answer promises.
 
-A loop that ends after a few rounds is followed to its end. Any other one needs a hint that says where
-both programs are in the same round. In the tree, that is the line of the loop, given with `@`. In
-p-code, it is any address in the loop. Here a compiler has turned a loop that counts up into one that
-counts down:
+## 🧠 How it works
 
-```python
-from ferrule import Match
-
-EBX, ZERO, ONE = ("register", 0x18, 4), ("const", 0, 4), ("const", 1, 4)
-IS_ZERO = ("register", 0x206, 1)
-down = {
-    0x2000: ("instruction", [("COPY", EAX, ZERO), ("COPY", EBX, EDI)], 0x2004),
-    0x2004: ("instruction", [("INT_EQUAL", IS_ZERO, EBX, ZERO)], 0x2006),
-    0x2006: ("instruction", [("CBRANCH", ("ram", 0x2010, 8), IS_ZERO)], 0x2008),
-    0x2008: ("instruction", [("INT_ADD", EAX, EAX, ESI)], 0x200A),
-    0x200A: ("instruction", [("INT_SUB", EBX, EBX, ONE)], 0x200C),
-    0x200C: ("instruction", [("BRANCH", ("ram", 0x2004, 8))], 0x2010),
-    0x2010: code[0x1003],
-}
-times = pcode.term(("function", 0x2000, down, interface, {}))
-up = """uint32 f(uint32 n, uint32 k) {
-  uint32 sum = 0;
-  @ 3 for (uint32 i = 0; i < n; i++) sum += k;
-  return sum;
-}"""
-hints = [Match(original=0x2004, proposed=3, variables={"sum": EAX})]
-print(equivalent(times, tree.parse(up), matching=hints).same)
-wrong = equivalent(times, tree.parse(up.replace("i = 0", "i = 1")), matching=hints)
-print(wrong.different, wrong.input.args[0])
+```mermaid
+flowchart LR
+    k["rules in a .k file"] --> front["read and<br>type-checked"]
+    kore["KORE from<br>the real K"] --> trees
+    front --> trees["decision trees"]
+    trees --> run["run<br>one input"]
+    trees --> every["follow<br>every input"]
+    every --> normal["normal forms"]
+    normal --> z3["Z3,<br>if still open"]
+    normal --> answer(["same · different · gave up"])
+    z3 --> answer
+    run -- "tries each input<br>before it is reported" --> answer
 ```
 
-```text
-True
-True ListItem(8p32) ListItem(4294967285p32)
-```
+- **Terms are stored once.** Comparing two of them is comparing two numbers, and a map is changed by
+  adding a few nodes.
+- **Rules become decision trees** that look at each symbol once, however many rules there are. The same
+  trees serve known and unknown inputs.
+- **Loops are recorded.** The first rounds run rule by rule. After that, Ferrule replays what a round
+  worked out as a short list of register instructions. It writes no machine code and has no `unsafe`.
+- **Branches join again,** so ten `if`s in a row are ten joins and not 1,024 paths.
+- **Z3 comes last.** Sums mixed with bit operations become polynomials, a multiplication that stands
+  for a division is checked by its constants alone, and pointers are settled case by case. Much of what
+  is typical for compiled code never gets to a solver, and for some of it no solver had an answer.
+- **"Same" has a direction.** Where the original is defined, the new code has to be too, with the same
+  result, the same calls and the same bytes in memory. Undefined behaviour in the original excuses
+  everything.
 
-`variables` says which variable is which register or stack slot, and can be left out: Ferrule finds out
-by itself what the values have to do with each other, and then proves it. So a wrong hint can only lead
-to `GaveUp`. That is also the answer if
+[The design](docs/design.md) gives the reasons, and says what comes from [KEQ][keq], [Alive2][alive2]
+and others.
 
-- the programs aren't in the same round at these places, such as a `while` against a `do` whose first
-  test is outside of the loop,
-- it takes a bound on a sum or a product to know that nothing overflows, or
-- an inner loop has no hint and goes on for thousands of rounds.
+[keq]: https://publish.illinois.edu/allvm-project/files/2022/01/KASAMPALIS-DISSERTATION-2021.pdf
+[alive2]: https://www-old.cs.utah.edu/~regehr/alive2-pldi21.pdf
 
-Two programs that never end are the same if every round makes the same calls. If the original has no
-way to end at all, the answer is `GaveUp`.
+### Why believe it?
 
-### Check a rewrite rule
+A wrong "same" would be the worst bug here, so most tests look for one:
 
-A rule is checked once, for all code that fits it. `A:Exp` stands for any expression, `A:int32` for one
-of this type, `S:Stmt` for any statement, and `x` for a variable.
+- Thousands of random pairs of programs over 3- and 4-bit numbers run on *every* input, so the truth is
+  known. No wrong "same" was found.
+- cvc5 gets the questions that Z3 settled, and has never disagreed.
+- All 67 programs of three languages end like in the real K, at the same step.
+- 55 small functions, compiled by gcc, are compared with their own C.
+- `tests/break.py` breaks Ferrule's code in 90 places, one at a time. A test notices each one.
 
-```python
-from ferrule import check_rule
+## ⚡ How fast is it?
 
-java = Definition.builtin("tree", language="java")
-for language in (tree, java):
-    rule = check_rule(language, "A:int32 * 2", "A:int32 << 1")
-    print(rule.same, *([dict(rule.values)] if rule.different else []))
-print(check_rule(tree, "A:int32 % 8", "A:int32 & 7", requires="A >= 0, pure(A)").same)
-```
+Against the real K, with its rules compiled to machine code by its LLVM backend at `-O2`, on the same
+computer, from the same first configuration to the same last one:
 
-```text
-False {'A at call 1': '-624616135'}
-True
-True
-```
+| Program | Steps | K 7.1.337 | Ferrule | |
+|---|---:|---:|---:|---:|
+| `counter.kool`: a loop that calls an object | 188,144 | 4.81 s | 0.015 s | **320×** |
+| `sum.imp`: adds up numbers | 35,000,019 | 1.80 s | 0.020 s | **89×** |
+| `matrix-long.simple`: multiplies matrices | 19,035,128 | 19.26 s | 0.46 s | **42×** |
+| `digits.imp`: divides without a division | 265,578,479 | 10.15 s | 0.30 s | **34×** |
+| `queens-long.simple`: puts queens on a chessboard | 6,058,352 | 8.01 s | 0.24 s | **33×** |
+| `hanoi.simple`: moves a tower | 1,060,893 | 0.92 s | 0.15 s | **5.9×** |
+| `words.simple`: puts texts together | 232,176 | 0.11 s | 0.020 s | **5.6×** |
+| `throw-long.simple`: 200,000 exceptions | 17,600,067 | no end after 100 s | 1.09 s | |
 
-C doesn't say what shifting a negative number to the left gives, and Java does.
+These are the best and the worst, and some between them. [All of them](tests/k/long) together were 24
+times as fast (the geometric mean of 31, without the two that K didn't finish).
 
-An expression can call something, change a variable or have no value, so a rule that moves, repeats or
-drops one needs conditions:
+That is what recorded loops are good for. Something that never repeats runs rule by rule, at 1 to 7
+million steps a second, and there K's machine code can be up to seven times as fast.
 
-| Condition | It holds if |
+A question takes milliseconds, so a decompiler can ask thousands:
+
+| Question | Time |
 |---|---|
-| `pure(A)` | `A` changes nothing and calls nothing |
-| `total(A)` | `A` is defined |
-| `ignores(A, x)`, `keeps(A, x)` | `A` doesn't read `x`, or doesn't change it |
-| `goesOn(S)` | after `S` comes the next statement, so it doesn't return or leave a loop |
-| `dead(x)` | nobody reads `x` afterwards |
-| `x:int32` | the variable has this type |
-| `A >= 0` | this is true, with the values that the parts have before |
+| Different for most inputs | 0.9 ms |
+| Same, by arithmetic alone | 1.5 ms |
+| Is this rewrite rule right? | 5 ms |
+| Different for a single input | 5 ms |
+| Same, with the help of Z3 | 32 ms |
+| Same, with a loop | 80 ms |
 
-### About every answer
+## 🧱 What it can't do
 
-Z3 comes with the package. `FERRULE_Z3` names another one. If your definition has rules with
-`[simplification]`, Ferrule proves each one that an answer used. With `[simplification, trusted]` it
-takes your word, and `answer.trusted` lists the rule by file and line. K's attributes `smtlib` and
-`smt-hook` are read but have no effect, because Ferrule translates its own operations.
+Many real functions will end in *gave up*. You will meet these reasons first:
 
-### Prove a claim
+- **Loops** need a hint that says where both programs are in the same round, and the rounds have to fit
+  together. A proof that needs a bound on a sum or a product isn't found.
+- **Floats** with unknown inputs are the same only if both sides do the same operations on them.
+- **Products** of several unknown numbers, hashes and ciphers are too hard for Z3 as well.
+- **Threads, signals, timing and code that changes itself** are outside of the comparison.
+- **p-code** was tested with what gcc makes, translated by a script of ours, and not yet with what
+  Ghidra writes.
+- **K's features** aren't all here. One that is missing is refused by name, with file and line, and
+  never ignored.
 
-A claim in a `.k` file says where a program gets, whatever the numbers in it are. A claim about a loop
-is its own invariant: after one round, the proof can use the claim itself.
+An answer is only as good as the rules of the two languages, Ferrule itself, Z3, and the decompiler's own
+translation into p-code.
 
-```python
-imp = Definition.from_k("tests/proofs/imp-loops.k")
-for place, proof in imp.prove(limits=Limits(seconds=10)).items():
-    print(place, type(proof).__name__)
-```
+## 🔩 Teach it something new
 
-```text
-tests/proofs/imp-loops.k:9 Proved
-tests/proofs/imp-loops.k:17 Proved
-tests/proofs/imp-loops.k:23 Proved
-tests/proofs/imp-loops.k:29 Proved
-```
-
-As in K, this is about every way that the rules allow, and about runs that end: a program that never
-ends never gets to a wrong place. `?X` stands for a value that only exists at the end. A `GaveUp` has the
-`configuration` where the proof got stuck. `[trusted]` takes your word for a claim, and each proof that
-relies on it says so. The unknown values can be integers and Booleans. An unknown map, a claim about a
-function and K's one-path claims are refused by name.
-
-## Use it on the command line
-
-```sh
-ferrule run --statistics tests/k/imp/imp.k tests/k/imp/programs/sum.imp
-ferrule prove tests/proofs/imp-loops.k
-```
-
-## The crates
-
-Each uses only those above it.
+The crates, each of which uses only those above it:
 
 | Crate | What it does |
 |---|---|
@@ -364,13 +367,13 @@ None of them knows anything about p-code or C. Those are in `definitions`:
 
 | File | What it holds |
 |---|---|
-| `pcode.k` | p-code, from [Ghidra's reference](https://ghidra.re/ghidra_docs/languages/html/pcoderef.html) |
-| `tree.k` | the syntax tree |
-| `languages.k` | one table of what differs between the languages of the tree |
-| `observe.k` | what both share: the input, the calls, and how a program can end |
+| `pcode.k` | p-code, from Ghidra's reference |
+| `tree.k` | the syntax tree for C, C++, Rust, Java and JavaScript |
+| `languages.k` | one table of what differs between them |
+| `observe.k` | what p-code and the tree share: the input, the calls, and how a program can end |
 | `target.k` | the byte order, the size of a pointer and the language, which `builtin` fills in |
 
-## Add a built-in operation
+### Add a built-in operation
 
 The files in `crates/ferrule-builtins/src` hold one table for each kind of value. Add a line with the
 name of the hook, how many arguments it takes and what it does, and a case to `crates/ferrule-builtins/tests/operations.rs`.
@@ -378,7 +381,7 @@ An operation without a value says `Problem::Undefined`. One that is only too lar
 `Problem::TooLarge`: these two must never be mixed up. For an unknown argument the program can't go on,
 unless `crates/ferrule-symbolic/src/hooks.rs` has a line for the operation as well.
 
-## Add a rule attribute
+### Add a rule attribute
 
 `crates/ferrule-front/src/attributes.rs` has a table of every attribute that a `.k` file may use, and
 of the kinds of sentences where it may stand. Add a line there, and use it where the code asks for the
@@ -386,7 +389,7 @@ others. `crates/ferrule-kore/src/attributes.rs` has the same for KORE: one that 
 into `WITHOUT_EFFECT`, and one that has a meaning into `USED`. All others are refused by name, with
 file and line.
 
-## Add a language
+### Add a language
 
 Write it as a `.k` file and load it with `Definition.from_k`, or give the file to the command. K's
 [manual](https://kframework.org/docs/user_manual/) explains the notation. Import
@@ -402,7 +405,7 @@ and add its name to `LANGUAGES` in `crates/ferrule-py/src/builtin.rs`. Then let
 To test a definition against the real K, add it to `LANGUAGES` in `tests/k/record.py`, as
 [tests/k](tests/k/README.md) explains.
 
-## Work on it
+## 🛠️ Work on it
 
 You need [Rust](https://rustup.rs), [uv](https://docs.astral.sh/uv/) and
 [pre-commit](https://pre-commit.com).
@@ -420,5 +423,8 @@ cargo bench -p ferrule-prove      # claims
 
 `tests/k/speed.py` compares Ferrule's speed with the real K's. It needs podman.
 
-[Apache-2.0 WITH LLVM-exception](LICENSE). The definitions in `tests/k` that come from K keep
-[its licence](tests/k/LICENSE).
+## 📜 Licence and thanks
+
+[Apache-2.0 WITH LLVM-exception](LICENSE). Ferrule stands on the ideas and the documentation of the
+[K framework](https://kframework.org), and is no part of it. It was written from what K's documents say
+and what K does. The definitions in `tests/k` that come from K keep [its licence](tests/k/LICENSE).
