@@ -1,9 +1,9 @@
 //! Turns Python data into terms.
 
+use super::term::Term;
 use crate::language::Terms;
 use crate::places::{Class, Fitting};
-use crate::term::Term;
-use ferrule_kore::{SortKind, readable};
+use ferrule_kore::SortKind;
 use ferrule_term::{SortId, SymbolId, TermId, View};
 use num_bigint::BigInt;
 use pyo3::exceptions::{PyRecursionError, PyTypeError, PyValueError};
@@ -102,7 +102,7 @@ impl<'py> Converter<'_, 'py> {
         let convert = || self.convert_any(data, place, depth);
         let (term, sort) = stacker::maybe_grow(STACK_LEFT, STACK_MORE, convert)?;
         match place {
-            Some(place) if !self.terms.language.engine.definition().is_subsort(sort, place) => {
+            Some(place) if !self.terms.language.definition().is_subsort(sort, place) => {
                 let [place, sort] = [place, sort].map(|sort| self.terms.language.sort_name(sort));
                 Err(wrong_type(format!("expected {place}, not {sort}")))
             }
@@ -166,7 +166,7 @@ impl<'py> Converter<'_, 'py> {
     }
 
     fn sort_of(&self, term: TermId) -> SortId {
-        self.terms.language.engine.definition().sort_of(&self.terms.lock(), term)
+        self.terms.language.definition().sort_of(&self.terms.lock(), term)
     }
 
     fn handle(&self, term: &Term) -> Result<Typed, Wrong> {
@@ -181,7 +181,7 @@ impl<'py> Converter<'_, 'py> {
     /// answer fits both languages.
     fn foreign(&self, term: &Term) -> Result<Typed, Wrong> {
         let text = term.to_kore();
-        let definition = self.terms.language.engine.definition();
+        let definition = self.terms.language.definition();
         let term = definition.parse_term(&mut self.terms.lock(), "<term>", &text);
         let term = term.map_err(|error| {
             wrong_type(format!("this term belongs to another definition: {}", error.message))
@@ -203,7 +203,7 @@ impl<'py> Converter<'_, 'py> {
             .map_err(|message| Wrong::new(Problem::Value(message)))?;
         let args = data.iter().skip(1);
         let term = self.apply(symbol, args, depth, |index| format!("[{}]", index + 1))?;
-        Ok((term, self.terms.language.engine.definition().symbol(symbol).result))
+        Ok((term, self.terms.language.definition().symbol(symbol).result))
     }
 
     /// A constructor with its arguments. `name` is what errors call the one with this number.
@@ -214,11 +214,11 @@ impl<'py> Converter<'_, 'py> {
         depth: u32,
         name: impl Fn(usize) -> String,
     ) -> Result<TermId, Wrong> {
-        let definition = self.terms.language.engine.definition();
+        let definition = self.terms.language.definition();
         let declared = definition.symbol(symbol);
         let (needed, given) = (declared.args.len(), args.len());
         if needed != given {
-            let constructor = readable(&declared.name);
+            let constructor = self.terms.language.engine().name(symbol);
             return Err(wrong_type(format!("{constructor} needs {needed} arguments, not {given}")));
         }
         let args = args.zip(&declared.args).enumerate().map(|(index, (arg, &sort))| {
@@ -236,7 +236,7 @@ impl<'py> Converter<'_, 'py> {
             Ok(small) => BigInt::from(small),
             Err(_) => data.extract::<BigInt>()?,
         };
-        let SortKind::Bits(width) = self.terms.language.engine.definition().sort(sort).kind else {
+        let SortKind::Bits(width) = self.terms.language.definition().sort(sort).kind else {
             return Ok((self.terms.lock().int(&value), sort));
         };
         // Both readings of the bits are fine, and anything else is surely a mistake.
@@ -251,7 +251,7 @@ impl<'py> Converter<'_, 'py> {
     fn text(&self, text: &str, place: Option<SortId>) -> Result<Typed, Wrong> {
         let sort = self.sort(place, Class::Str)?;
         let mut store = self.terms.lock();
-        Ok(match self.terms.language.engine.definition().sort(sort).kind {
+        Ok(match self.terms.language.definition().sort(sort).kind {
             SortKind::String => (store.string(text), sort),
             _ => (store.token(sort, text), sort),
         })
@@ -282,7 +282,7 @@ impl<'py> Converter<'_, 'py> {
         (cons, empty): (SymbolId, SymbolId),
         depth: u32,
     ) -> Result<TermId, Wrong> {
-        let inside = self.terms.language.engine.definition().symbol(cons).args[0];
+        let inside = self.terms.language.definition().symbol(cons).args[0];
         let items = data.iter().enumerate().map(|(index, item)| {
             let item = self.convert(&item, Some(inside), depth + 1);
             item.map_err(|wrong| wrong.at(format!("[{index}]")))
@@ -340,7 +340,7 @@ impl<'py> Converter<'_, 'py> {
         class: Class,
     ) -> Result<(SortId, &[SortId]), Wrong> {
         let sort = self.sort(place, class)?;
-        let definition = self.terms.language.engine.definition();
+        let definition = self.terms.language.definition();
         let symbols = definition.sort(sort).kind.collection();
         let symbols = symbols.expect("only a collection fits these classes");
         Ok((sort, &definition.symbol(symbols.element).args))

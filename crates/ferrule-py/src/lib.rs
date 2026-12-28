@@ -3,17 +3,12 @@
 //! All the work is done in the other crates. This one turns Python data into terms and reasons to
 //! give up into exceptions, and lets other Python threads run in the meantime.
 
-mod answers;
-mod builtin;
-mod check;
-mod convert;
 mod definition;
 mod errors;
+mod known;
 mod language;
+mod limits;
 mod places;
-mod prove;
-mod question;
-mod term;
 
 /// The part of Ferrule that is written in Rust.
 #[pyo3::pymodule]
@@ -22,15 +17,11 @@ mod _native {
     use std::ffi::OsString;
 
     #[pymodule_export]
-    use super::definition::{Constructor, Definition};
-    #[pymodule_export]
-    use super::question::Run;
-    #[pymodule_export]
-    use super::term::Term;
+    use super::definition::{Constructor, Definition, Run, Term};
 
-    use super::answers::Settings;
-    use super::check::{CheckAnswer, Hint};
-    use super::question::Limits;
+    use super::definition::answers::options;
+    use super::definition::check::{CheckAnswer, Hint};
+    use super::limits::Limits;
     use std::path::PathBuf;
 
     /// Whether two programs mean the same. `ferrule.equivalent` remembers its answers.
@@ -49,8 +40,8 @@ mod _native {
         save_queries: Option<PathBuf>,
     ) -> PyResult<CheckAnswer<'py>> {
         let facts = ferrule_check::Facts { private_frame, null_unmapped };
-        let settings = Settings { limits, save_queries };
-        super::check::compare(py, [original, proposed], &hints, facts, &settings).map(CheckAnswer)
+        let options = options(py, limits, save_queries)?;
+        super::definition::check::compare(py, [original, proposed], &hints, facts, options)
     }
 
     /// Whether a rewrite rule is right. `ferrule.check_rule` remembers its answers.
@@ -62,7 +53,7 @@ mod _native {
         limits: Option<Limits>,
         save_queries: Option<PathBuf>,
     ) -> PyResult<CheckAnswer<'py>> {
-        super::check::check(py, rule, &Settings { limits, save_queries }).map(CheckAnswer)
+        super::definition::check::check(py, rule, options(py, limits, save_queries)?)
     }
 
     /// Runs the `ferrule` command with the arguments of this process, and gives its exit code.

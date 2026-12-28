@@ -69,8 +69,8 @@ class Definition:
         or the smallest number by -1: `"traps"`, or `"zero"` if it gives 0 and the smallest number.
         `conversion="smallest"` says that a float which is too large for an integer gives the smallest
         one, as on x86. Without them, a program that comes to such a place has no answer.
-        `"tree"` is a syntax tree for a `language`: `"c"`, `"c-wrapv"`, `"cpp"`, `"rust"`, `"java"` or
-        `"javascript"`. `pointer_size` is in bytes.
+        `"tree"` is a syntax tree for a `language`, such as `"c"`, `"c-wrapv"` or `"rust"`. An unknown
+        one is refused with a list of all. `pointer_size` is in bytes.
         """
     def evaluate(self, /, term: Any, *, limits: Limits | None = None) -> Term:
         """

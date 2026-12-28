@@ -470,6 +470,7 @@ dependencies = [
  "ferrule-engine",
  "ferrule-front",
  "ferrule-kore",
+ "ferrule-language",
  "ferrule-prove",
  "ferrule-symbolic",
  "ferrule-term",

@@ -1,8 +1,7 @@
 //! The handle to a term.
 
-use crate::definition::Definition;
-use crate::language::Terms;
-use ferrule_kore::readable;
+use super::Definition;
+use crate::language::{Language, Terms};
 use ferrule_term::{Store, TermId, View};
 use num_bigint::BigInt;
 use pyo3::exceptions::PyValueError;
@@ -38,8 +37,8 @@ impl PartialEq for Term {
         }
         // Two stores number their terms differently, but the hash of a term is the same in both.
         self.content_hash() == other.content_hash() && {
-            let mut store = self.terms.language.store();
-            self.copy_to(&mut store) == other.copy_to(&mut store)
+            let (mut store, term) = self.copy();
+            term == other.copy_to(&mut store)
         }
     }
 }
@@ -106,6 +105,21 @@ impl Term {
         Term { terms: Arc::clone(terms), id }
     }
 
+    /// Handles to terms from the store of a question, which is thrown away with everything else.
+    pub(crate) fn keep(language: &Arc<Language>, store: &Store, ids: Vec<TermId>) -> Vec<Term> {
+        let mut own = language.definition().new_store();
+        let ids = own.import(store, ids);
+        let terms = Terms::new(language, own);
+        ids.into_iter().map(|id| Term::new(&terms, id)).collect()
+    }
+
+    /// The term in a new store, where a question about it can leave whatever it makes.
+    pub(crate) fn copy(&self) -> (Store, TermId) {
+        let mut store = self.terms.language.definition().new_store();
+        let term = self.copy_to(&mut store);
+        (store, term)
+    }
+
     /// Adds the term to another store of its definition.
     pub(crate) fn copy_to(&self, store: &mut Store) -> TermId {
         store.import(&self.terms.lock(), [self.id])[0]
@@ -117,9 +131,8 @@ impl Term {
             return self.id;
         }
         // Only one store is locked at a time, so no two threads can wait for each other.
-        let mut copy = self.terms.language.store();
-        let term = self.copy_to(&mut copy);
-        terms.lock().import(&copy, [term])[0]
+        let (store, term) = self.copy();
+        terms.lock().import(&store, [term])[0]
     }
 
     fn content_hash(&self) -> u64 {
@@ -146,7 +159,7 @@ impl Term {
     #[getter]
     fn name(&self) -> Option<String> {
         let View::App { symbol, .. } = self.terms.lock().view(self.id) else { return None };
-        Some(readable(&self.terms.language.engine.definition().symbol(symbol).name))
+        Some(self.terms.language.engine().name(symbol).to_owned())
     }
 
     /// The arguments. A plain value has none.
@@ -212,7 +225,7 @@ impl Term {
     /// The name of the smallest sort that the term belongs to.
     #[getter]
     fn sort(&self) -> String {
-        let sort = self.terms.language.engine.definition().sort_of(&self.terms.lock(), self.id);
+        let sort = self.terms.language.definition().sort_of(&self.terms.lock(), self.id);
         self.terms.language.sort_name(sort)
     }
 
@@ -224,7 +237,7 @@ impl Term {
 
     /// The term as KORE, the text format of the K framework.
     pub(crate) fn to_kore(&self) -> String {
-        self.terms.language.engine.definition().print(&self.terms.lock(), self.id).to_string()
+        self.terms.language.definition().print(&self.terms.lock(), self.id).to_string()
     }
 
     /// The term in the syntax of its language. If the definition was loaded from KORE, nobody knows

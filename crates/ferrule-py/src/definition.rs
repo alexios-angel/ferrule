@@ -1,22 +1,35 @@
-//! Definitions and their constructors.
+//! The class of definitions, with every question that can be asked about a program.
 
-use crate::answers::{AlwaysAnswer, Question, Settings, SummaryAnswer, ValuesAnswer, ask};
-use crate::builtin::{self, Target};
-use crate::convert::Converter;
-use crate::errors::{mistake, refusal};
+pub(crate) mod answers;
+pub(crate) mod check;
+mod constructor;
+mod convert;
+mod prove;
+mod run;
+mod term;
+
+pub(crate) use constructor::Constructor;
+pub(crate) use run::Run;
+pub(crate) use term::Term;
+
+use crate::errors::{mistake, unusable};
+use crate::known::Part;
 use crate::language::{Language, Source, Terms};
-use crate::prove::{ProofAnswers, prove_all};
-use crate::question::{Given, Limits, Run, evaluate, run, search};
-use crate::term::Term;
-use ferrule_engine::{Engine, Reach, Refusal};
-use ferrule_front::{Compiled, compile_with};
+use crate::limits::Limits;
+use answers::{answer_type, ask, options};
+use convert::Converter;
+use ferrule_engine::Reach;
+use ferrule_front::{Compiled, compile, compile_with};
 use ferrule_kore::SortKind;
-use ferrule_term::{SortId, SymbolId};
+use ferrule_language::{Error, Target};
+use ferrule_symbolic::{Always, Case};
+use ferrule_term::SortId;
+use prove::{ProofAnswers, prove_all};
 use pyo3::exceptions::{PyAttributeError, PyValueError};
 use pyo3::inspect::PyStaticExpr;
 use pyo3::prelude::*;
-use pyo3::types::PyTuple;
 use pyo3::{type_hint_identifier, type_hint_subscript};
+use run::{Given, evaluate, run, search};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::io;
@@ -42,40 +55,10 @@ impl Hash for Definition {
     }
 }
 
-/// Why a definition can't be loaded.
-enum Failure {
-    Mistake(ferrule_kore::Error),
-    Refusal(Refusal),
-}
-
-impl Failure {
-    fn raise(self, py: Python<'_>) -> PyErr {
-        match self {
-            Failure::Mistake(error) => mistake(py, error),
-            Failure::Refusal(error) => refusal(py, error),
-        }
-    }
-}
-
-fn load(source: Source, syntax: Option<Compiled>) -> Result<Definition, Failure> {
-    let language = Language::load(source, syntax, |source, syntax| {
-        let (file, text) = &source.files[0];
-        let kore = syntax.map_or(&text[..], Compiled::kore);
-        let definition = ferrule_kore::Definition::from_kore(file, kore);
-        Engine::new(definition.map_err(Failure::Mistake)?).map_err(Failure::Refusal)
-    })?;
-    Ok(Definition(language))
-}
-
-fn from_k(
-    file: &str,
-    text: &str,
-    main: Option<String>,
-    read: impl Fn(&str) -> io::Result<String>,
-) -> Result<Definition, Failure> {
-    let compiled = compile_with(file, text, main.as_deref(), read).map_err(Failure::Mistake)?;
-    let source = Source { files: compiled.files().to_vec(), main };
-    load(source, Some(compiled))
+/// The definition of a `.k` file that was read.
+fn load(syntax: Compiled, main: Option<String>) -> Result<Definition, Error> {
+    let source = Source { files: syntax.files().to_vec(), main };
+    Language::load(source, Some(syntax)).map(Definition)
 }
 
 /// What it takes to load a definition again.
@@ -84,6 +67,10 @@ enum Reload {
     Kore((String, String)),
     K((String, String, Option<String>, HashMap<String, String>)),
 }
+
+answer_type!(AlwaysAnswer, "Always", "NotAlways", "GaveUp");
+answer_type!(ValuesAnswer, "Values", "GaveUp");
+answer_type!(SummaryAnswer, "Summary", "GaveUp");
 
 /// The function that `default=` takes.
 struct Default<'py>(Bound<'py, PyAny>);
@@ -109,8 +96,8 @@ impl Definition {
     /// or the smallest number by -1: `"traps"`, or `"zero"` if it gives 0 and the smallest number.
     /// `conversion="smallest"` says that a float which is too large for an integer gives the smallest
     /// one, as on x86. Without them, a program that comes to such a place has no answer.
-    /// `"tree"` is a syntax tree for a `language`: `"c"`, `"c-wrapv"`, `"cpp"`, `"rust"`, `"java"` or
-    /// `"javascript"`. `pointer_size` is in bytes.
+    /// `"tree"` is a syntax tree for a `language`, such as `"c"`, `"c-wrapv"` or `"rust"`. An unknown
+    /// one is refused with a list of all. `pointer_size` is in bytes.
     #[staticmethod]
     #[pyo3(signature = (name, *, language = None, endian = "little", pointer_size = 8, division = None, conversion = None))]
     fn builtin(
@@ -123,9 +110,8 @@ impl Definition {
         conversion: Option<&str>,
     ) -> PyResult<Definition> {
         let target = Target { language, endian, pointer_size, division, conversion };
-        let mut files = builtin::files(name, &target).map_err(PyValueError::new_err)?;
-        let (file, text) = files.remove(0);
-        Definition::from_k_text(py, &text, &file, None, Some(files.into_iter().collect()))
+        let definition = py.detach(|| load(ferrule_language::builtin(name, &target)?, None));
+        definition.map_err(|error| unusable(py, error))
     }
 
     /// Loads a definition that the K framework has compiled: the file `definition.kore` in the
@@ -141,7 +127,8 @@ impl Definition {
     #[pyo3(signature = (text, file = "<kore>"))]
     fn from_kore_text(py: Python<'_>, text: &str, file: &str) -> PyResult<Definition> {
         let source = Source { files: vec![(file.to_owned(), text.to_owned())], main: None };
-        py.detach(|| load(source, None)).map_err(|failure| failure.raise(py))
+        let language = py.detach(|| Language::load(source, None));
+        language.map(Definition).map_err(|error| unusable(py, error))
     }
 
     /// Loads a definition from a `.k` file. `main` is its main module. Without it, that is the one
@@ -151,8 +138,8 @@ impl Definition {
     fn from_k(py: Python<'_>, path: PathBuf, main: Option<String>) -> PyResult<Definition> {
         let text = std::fs::read_to_string(&path)?;
         let file = path.to_string_lossy();
-        py.detach(|| from_k(&file, &text, main, |name| std::fs::read_to_string(name)))
-            .map_err(|failure| failure.raise(py))
+        let definition = py.detach(|| load(compile(&file, &text, main.as_deref())?, main));
+        definition.map_err(|error| unusable(py, error))
     }
 
     /// Loads a definition from the text of a `.k` file. `file` is what errors call it, and `files`
@@ -171,7 +158,8 @@ impl Definition {
             let missing = || io::Error::new(io::ErrorKind::NotFound, "it isn't among the files");
             files.get(name).cloned().ok_or_else(missing)
         };
-        py.detach(|| from_k(file, text, main, read)).map_err(|failure| failure.raise(py))
+        let definition = py.detach(|| load(compile_with(file, text, main.as_deref(), read)?, main));
+        definition.map_err(|error| unusable(py, error))
     }
 
     /// Turns Python data into a term.
@@ -187,7 +175,7 @@ impl Definition {
 
     /// Makes a word of the language, for a place where a str could be more than one thing.
     fn token(&self, sort: &str, text: &str) -> PyResult<Term> {
-        let definition = self.0.engine.definition();
+        let definition = self.0.definition();
         let mut sorts = (0..).map(SortId).take(definition.sorts.len());
         match sorts.find(|&id| self.0.sort_name(id) == sort) {
             Some(id) if definition.sort(id).kind == SortKind::Words => {
@@ -215,7 +203,7 @@ impl Definition {
     /// Reads a term from KORE text.
     fn parse_kore(&self, py: Python<'_>, text: &str) -> PyResult<Term> {
         let terms = Terms::current(&self.0);
-        let term = self.0.engine.definition().parse_term(&mut terms.lock(), "<kore>", text);
+        let term = self.0.definition().parse_term(&mut terms.lock(), "<kore>", text);
         let term = term.map_err(|error| mistake(py, error))?;
         Ok(Term::new(&terms, term))
     }
@@ -268,13 +256,21 @@ impl Definition {
     #[pyo3(signature = (program, condition = None, *, limits = None, save_queries = None))]
     fn always<'py>(
         &self,
+        py: Python<'py>,
         program: &Bound<'py, PyAny>,
         condition: Option<&Bound<'py, PyAny>>,
         limits: Option<Limits>,
         save_queries: Option<PathBuf>,
     ) -> PyResult<AlwaysAnswer<'py>> {
-        let settings = Settings { limits, save_queries };
-        self.ask(program, condition, Question::Always, &settings).map(AlwaysAnswer)
+        let program = self.at(program, condition)?;
+        let options = options(py, limits, save_queries)?;
+        let answer = ask(py, &program, "always", options, |asked, interrupted| {
+            Ok(match asked.always(interrupted)? {
+                Always::Yes => Part::object("Always", []),
+                Always::No(input) => Part::object("NotAlways", [Part::Term(input)]),
+            })
+        });
+        answer.map(AlwaysAnswer)
     }
 
     /// Every value that the result of a program can have, or that `target` can, such as the target
@@ -282,34 +278,52 @@ impl Definition {
     #[pyo3(signature = (program, target = None, *, at_most = 64, limits = None, save_queries = None))]
     fn values<'py>(
         &self,
+        py: Python<'py>,
         program: &Bound<'py, PyAny>,
         target: Option<&Bound<'py, PyAny>>,
         at_most: usize,
         limits: Option<Limits>,
         save_queries: Option<PathBuf>,
     ) -> PyResult<ValuesAnswer<'py>> {
-        let settings = Settings { limits, save_queries };
-        self.ask(program, target, Question::Values(at_most), &settings).map(ValuesAnswer)
+        let program = self.at(program, target)?;
+        let options = options(py, limits, save_queries)?;
+        let answer =
+            ask(py, &program, format!("values {at_most}"), options, |asked, interrupted| {
+                let inputs = asked.values(at_most, interrupted)?.into_iter();
+                let inputs =
+                    inputs.map(|(value, input)| (Part::Number(value.into()), Part::Term(input)));
+                Ok(Part::object("Values", [Part::Dict(inputs.collect())]))
+            });
+        answer.map(ValuesAnswer)
     }
 
     /// What a program works out from its arguments, registers and memory.
     #[pyo3(signature = (program, *, limits = None, save_queries = None))]
     fn summarize<'py>(
         &self,
+        py: Python<'py>,
         program: &Bound<'py, PyAny>,
         limits: Option<Limits>,
         save_queries: Option<PathBuf>,
     ) -> PyResult<SummaryAnswer<'py>> {
-        let settings = Settings { limits, save_queries };
-        self.ask(program, None, Question::Summarize, &settings).map(SummaryAnswer)
+        let program = self.at(program, None)?;
+        let options = options(py, limits, save_queries)?;
+        let answer = ask(py, &program, "summarize", options, |asked, interrupted| {
+            let cases = asked.summarize(interrupted)?.into_iter().map(|case| {
+                let Case { when, end, calls, writes } = case;
+                let (calls, writes) = (Part::texts(calls), Part::dict(writes));
+                Part::object("Case", [Part::Text(when), Part::Text(end), calls, writes])
+            });
+            Ok(Part::object("Summary", [Part::Tuple(cases.collect())]))
+        });
+        answer.map(SummaryAnswer)
     }
 
     /// Tries to prove every claim of the definition, and gives the answer for each by its file and
     /// line. A claim with `[trusted]` has no answer. The limits are for each claim.
     #[pyo3(signature = (*, limits = None))]
     fn prove<'py>(&self, py: Python<'py>, limits: Option<Limits>) -> PyResult<ProofAnswers<'py>> {
-        let settings = Settings { limits, save_queries: None };
-        prove_all(py, &self.0, &settings)
+        prove_all(py, &self.0, options(py, limits, None)?)
     }
 
     fn __getattr__(&self, name: &str) -> PyResult<Constructor> {
@@ -319,7 +333,7 @@ impl Definition {
 
     fn __dir__<'py>(slf: &Bound<'py, Self>) -> PyResult<Vec<String>> {
         let mut names: Vec<String> = slf.get_type().dir()?.extract()?;
-        names.extend(slf.get().0.names().map(str::to_owned));
+        names.extend_from_slice(slf.get().0.engine().names());
         Ok(names)
     }
 
@@ -341,22 +355,19 @@ impl Definition {
 }
 
 impl Definition {
-    /// Asks about a program, or about one place in it.
-    fn ask<'py>(
+    /// The term for a program, or for what is in one place when it ends.
+    fn at<'py>(
         &self,
         program: &Bound<'py, PyAny>,
         place: Option<&Bound<'py, PyAny>>,
-        question: Question,
-        settings: &Settings,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let py = program.py();
-        let term = match place {
-            None => self.convert(program, None, "program")?,
+    ) -> PyResult<Term> {
+        match place {
+            None => self.convert(program, None, "program"),
             Some(place) => {
-                self.convert(("watch", program, place).into_pyobject(py)?.as_any(), None, "data")?
+                let watched = ("watch", program, place).into_pyobject(program.py())?;
+                self.convert(&watched, None, "data")
             }
-        };
-        ask(py, &term, question, settings)
+        }
     }
 
     /// A str is what a program can read, and any other data is a term.
@@ -380,53 +391,5 @@ impl Definition {
         let term =
             converter.convert(data, None, 0).map_err(|wrong| wrong.raise(data.py(), root))?;
         Ok(Term::new(terms, term))
-    }
-}
-
-/// A constructor or a function of a definition. Calling it makes a term.
-#[pyclass(frozen, module = "ferrule")]
-pub(crate) struct Constructor {
-    language: Arc<Language>,
-    symbol: SymbolId,
-}
-
-#[pymethods]
-impl Constructor {
-    /// The name that the definition gives it.
-    #[getter]
-    fn name(&self) -> String {
-        ferrule_kore::readable(&self.declared().name)
-    }
-
-    /// The sorts of its arguments.
-    #[getter]
-    fn sorts(&self) -> Vec<String> {
-        self.declared().args.iter().map(|&sort| self.language.sort_name(sort)).collect()
-    }
-
-    /// The sort of the term that it makes.
-    #[getter]
-    fn sort(&self) -> String {
-        self.language.sort_name(self.declared().result)
-    }
-
-    #[pyo3(signature = (*args: "object"))]
-    fn __call__(&self, py: Python<'_>, args: &Bound<'_, PyTuple>) -> PyResult<Term> {
-        let terms = &Terms::current(&self.language);
-        let converter = Converter { terms, default: None };
-        let name = |index| format!("{} argument {}", self.name(), index + 1);
-        let term = converter.apply(self.symbol, args.iter(), 0, name);
-        let term = term.map_err(|wrong| wrong.raise(py, ""))?;
-        Ok(Term::new(terms, term))
-    }
-
-    fn __repr__(&self) -> String {
-        format!("<Constructor {}({}) -> {}>", self.name(), self.sorts().join(", "), self.sort())
-    }
-}
-
-impl Constructor {
-    fn declared(&self) -> &ferrule_kore::Symbol {
-        self.language.engine.definition().symbol(self.symbol)
     }
 }
