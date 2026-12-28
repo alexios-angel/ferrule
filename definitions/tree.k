@@ -498,7 +498,8 @@ module TREE-VALUES
   rule compare(lessEqual, Kind, A, B)    => A <=uBits B
     requires Kind =/=String "float" andBool Kind =/=String "signed"
 
-  // The number of bits can have any integer type. If it is negative, it is too large as well.
+  // The number of bits can have any integer type. Where a shift by too many isn't defined, one by a
+  // negative number is not either, because it is read as a large one.
   syntax Outcome ::= "shift" "(" Operator "," Type "," Bits "," Value ")" [function]
   rule shift(O, T, A, By) => shifted(O, T, A, masked(to(typeOf(By), By), width(A)))
     requires says(oversizedShift) ==String "masked"
