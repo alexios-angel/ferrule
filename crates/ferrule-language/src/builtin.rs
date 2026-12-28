@@ -2,17 +2,40 @@
 
 use crate::Error;
 use ferrule_front::{Compiled, compile_with};
+use std::ffi::OsStr;
 use std::io;
+use std::path::Path;
 
 const LANGUAGES: &str = include_str!("../../../definitions/languages.k");
+const TARGET: &str = include_str!("../../../definitions/target.k");
 
 /// Every file, by the name with which others require it.
-const FILES: [(&str, &str); 4] = [
+const FILES: [(&str, &str); 5] = [
     ("observe.k", include_str!("../../../definitions/observe.k")),
     ("pcode.k", include_str!("../../../definitions/pcode.k")),
     ("tree.k", include_str!("../../../definitions/tree.k")),
     ("languages.k", LANGUAGES),
+    ("target.k", TARGET),
 ];
+
+/// Compiles the text of a `.k` file. `read` gives the files that it requires. One that isn't there
+/// can be one of those that come with Ferrule, such as `observe.k`.
+pub fn compile(
+    file: &str,
+    text: &str,
+    main: Option<&str>,
+    read: impl Fn(&str) -> io::Result<String>,
+) -> Result<Compiled, Error> {
+    let read = |path: &str| {
+        let name = Path::new(path).file_name().and_then(OsStr::to_str).unwrap_or_default();
+        read(path).or_else(|error| find(name).map(str::to_owned).ok_or(error))
+    };
+    Ok(compile_with(file, text, main, read)?)
+}
+
+fn find(file: &str) -> Option<&'static str> {
+    FILES.iter().find(|(name, _)| *name == file).map(|(_, text)| *text)
+}
 
 /// What such a definition has to know about the programs.
 #[derive(Clone, Copy, Debug)]
@@ -47,13 +70,11 @@ pub fn builtin(name: &str, target: &Target) -> Result<Compiled, Error> {
     check(name, target).map_err(Error::Option)?;
     let target = module(target).map_err(Error::Option)?;
     let read = |file: &str| {
-        let own = FILES.iter().find(|(name, _)| *name == file).map(|(_, text)| *text);
-        let text = own.or((file == "target.k").then_some(&target));
-        text.map(str::to_owned).ok_or(io::Error::from(io::ErrorKind::NotFound))
+        let own = (file == "target.k").then(|| target.clone());
+        own.ok_or(io::Error::from(io::ErrorKind::NotFound))
     };
     let file = format!("{name}.k");
-    let text = read(&file).expect("this is one of the files");
-    Ok(compile_with(&file, &text, None, read)?)
+    compile(&file, find(&file).expect("this is one of the files"), None, read)
 }
 
 /// Whether there is such a definition, and whether these options are for it.
@@ -96,7 +117,7 @@ fn module(target: &Target) -> Result<String, String> {
         ("rule conversion => \"\"", format!("rule conversion => {conversion:?}")),
         ("rule language => \"c\"", format!("rule language => {language:?}")),
     ];
-    let mut text = include_str!("../../../definitions/target.k").to_owned();
+    let mut text = TARGET.to_owned();
     for (default, value) in values {
         assert!(text.contains(default), "target.k has the rule {default}");
         text = text.replace(default, &value);

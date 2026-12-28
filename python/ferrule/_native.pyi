@@ -80,7 +80,8 @@ class Definition:
     def from_k(path: str | PathLike[str], main: str | None = None) -> Definition:
         """
         Loads a definition from a `.k` file. `main` is its main module. Without it, that is the one
-        with the name of the file in capitals.
+        with the name of the file in capitals. Files that it requires are looked for beside it, and
+        then among those that come with Ferrule, such as `observe.k`.
         """
     @staticmethod
     def from_k_text(text: str, file: str = "<k>", main: str | None = None, files: dict[str, str] | None = None) -> Definition:

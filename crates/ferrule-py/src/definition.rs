@@ -19,9 +19,9 @@ use crate::limits::Limits;
 use answers::{answer_type, ask, options};
 use convert::Converter;
 use ferrule_engine::Reach;
-use ferrule_front::{Compiled, compile, compile_with};
+use ferrule_front::Compiled;
 use ferrule_kore::SortKind;
-use ferrule_language::{Error, Target};
+use ferrule_language::{Error, Target, compile};
 use ferrule_symbolic::{Always, Case};
 use ferrule_term::SortId;
 use prove::{ProofAnswers, prove_all};
@@ -132,13 +132,15 @@ impl Definition {
     }
 
     /// Loads a definition from a `.k` file. `main` is its main module. Without it, that is the one
-    /// with the name of the file in capitals.
+    /// with the name of the file in capitals. Files that it requires are looked for beside it, and
+    /// then among those that come with Ferrule, such as `observe.k`.
     #[staticmethod]
     #[pyo3(signature = (path, main = None))]
     fn from_k(py: Python<'_>, path: PathBuf, main: Option<String>) -> PyResult<Definition> {
         let text = std::fs::read_to_string(&path)?;
         let file = path.to_string_lossy();
-        let definition = py.detach(|| load(compile(&file, &text, main.as_deref())?, main));
+        let read = |path: &str| std::fs::read_to_string(path);
+        let definition = py.detach(|| load(compile(&file, &text, main.as_deref(), read)?, main));
         definition.map_err(|error| unusable(py, error))
     }
 
@@ -158,7 +160,7 @@ impl Definition {
             let missing = || io::Error::new(io::ErrorKind::NotFound, "it isn't among the files");
             files.get(name).cloned().ok_or_else(missing)
         };
-        let definition = py.detach(|| load(compile_with(file, text, main.as_deref(), read)?, main));
+        let definition = py.detach(|| load(compile(file, text, main.as_deref(), read)?, main));
         definition.map_err(|error| unusable(py, error))
     }
 

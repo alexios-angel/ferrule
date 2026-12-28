@@ -47,6 +47,21 @@ fn a_definition_can_have_its_own_numbers_or_none() {
     assert!(run(&count, "7").contains("<last> 7 </last>"));
 }
 
+#[test]
+fn a_definition_can_require_what_comes_with_ferrule() {
+    let text = "requires \"observe.k\"
+    module OWN
+        imports OBSERVE
+        configuration <k> $PGM:Int </k>
+        rule <k> N:Int => bigEndian ~> bits(N, 8) </k>
+    endmodule";
+    let own = Language::from_k("nowhere/own.k", text, None).unwrap();
+    assert!(run(&own, "7").contains("<k> false ~> 7p8 </k>"));
+    let missing = text.replace("observe.k", "missing.k");
+    let said = problem(Language::from_k("nowhere/own.k", &missing, None));
+    assert!(said.starts_with("nowhere/own.k:1:1: nowhere/missing.k: "), "{said}");
+}
+
 /// What is said about a language that can't be loaded.
 fn problem(language: Result<Language, Error>) -> String {
     language.err().expect("something is wrong here").to_string()

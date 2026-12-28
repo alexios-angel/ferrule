@@ -27,10 +27,10 @@
 
 mod builtin;
 
-pub use builtin::{Target, builtin};
+pub use builtin::{Target, builtin, compile};
 
 use ferrule_engine::{Engine, Refusal};
-use ferrule_front::{Compiled, compile};
+use ferrule_front::Compiled;
 use ferrule_kore::Definition;
 use ferrule_term::{Store, TermId};
 use std::fmt::{self, Display, Formatter};
@@ -76,9 +76,9 @@ impl Language {
     }
 
     /// Loads the text of a `.k` file. `file` is what errors call it, and the files that it requires
-    /// are looked for beside that.
+    /// are looked for beside that, and then among those that come with Ferrule.
     pub fn from_k(file: &str, text: &str, main: Option<&str>) -> Result<Language, Error> {
-        Language::new(compile(file, text, main)?)
+        Language::new(compile(file, text, main, |path| fs::read_to_string(path))?)
     }
 
     /// Loads KORE. `file` is what errors call it.
