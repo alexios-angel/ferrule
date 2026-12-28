@@ -32,7 +32,8 @@ def members(item: type) -> Iterator[tuple[str, object]]:
     """The public methods and properties of a class."""
     for name, value in vars(item).items():
         if not name.startswith("_") and (is_function(value) or inspect.isdatadescriptor(value)):
-            yield name, value
+            # Around a static method that is written in Rust, there is something with other documentation.
+            yield name, getattr(item, name)
 
 
 def example(name: str, item: object) -> doctest.DocTest | None:
