@@ -155,7 +155,7 @@ impl Attributes {
 }
 
 /// A list in square brackets, such as `[left, strict(1)]`.
-pub(crate) fn list<'a>() -> impl Part<'a, Attributes> {
+pub(crate) fn list<'a>() -> Part<'a, Attributes> {
     // Text in round brackets can hold more of them, and strings.
     let text = recursive(|text| {
         let plain = none_of("()\"").ignored();
@@ -172,5 +172,5 @@ pub(crate) fn list<'a>() -> impl Part<'a, Attributes> {
         value: value.unwrap_or_default(),
     });
     let list = attribute.padded().separated_by(just(',')).at_least(1).collect();
-    list.delimited_by(just('['), just(']')).labelled("attributes").padded()
+    list.delimited_by(just('['), just(']')).labelled("attributes").padded().boxed()
 }

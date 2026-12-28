@@ -55,129 +55,133 @@ fn without_comments(file: u32, text: &str) -> Result<String, Problem> {
 }
 
 /// `module NAME ... endmodule`.
-fn module<'a>() -> impl Part<'a, Module> {
+fn module<'a>() -> Part<'a, Module> {
     let start = word("module").ignore_then(name("the name of the module"));
     let start = placed(start.then_ignore(attributes(Sentences::Module)));
     let end = word("endmodule").labelled(SENTENCE);
     let whole = start.then(sentence().repeated().collect()).then_ignore(end);
-    whole.map(|((place, name), sentences)| Module { name, place, sentences })
+    whole.map(|((place, name), sentences)| Module { name, place, sentences }).boxed()
 }
 
-fn sentence<'a>() -> impl Part<'a, Sentence> {
+fn sentence<'a>() -> Part<'a, Sentence> {
     let syntax = choice((priority(), associative(), lexical(), declaration()));
-    choice((import(), syntax, text())).labelled(SENTENCE)
+    choice((import(), syntax, text())).labelled(SENTENCE).boxed()
 }
 
 /// `imports NAME`, or `imports private NAME`.
-fn import<'a>() -> impl Part<'a, Sentence> {
+fn import<'a>() -> Part<'a, Sentence> {
     let public = word("public").to(true).or(word("private").to(false)).or_not();
     let import = word("imports").or(word("import")).ignore_then(public);
-    placed(import.then(name("the name of a module"))).map(|(place, (public, name))| {
+    let import = placed(import.then(name("the name of a module")));
+    let import = import.map(|(place, (public, name))| {
         Sentence::Import(Import { name, place, public: public.unwrap_or(true) })
-    })
+    });
+    import.boxed()
 }
 
 /// The attributes of such a sentence, if it has any.
-fn attributes<'a>(on: Sentences) -> impl Part<'a, Attributes> {
+fn attributes<'a>(on: Sentences) -> Part<'a, Attributes> {
     checked(attributes::list().or_not().map(Option::unwrap_or_default), move |list| list.check(on))
 }
 
 /// Everything up to the next white space, if this test allows it.
-fn anything<'a>(allows: impl Fn(&str) -> bool + Copy) -> impl Part<'a, &'a str> {
+fn anything<'a>(allows: impl Fn(&str) -> bool + 'a) -> Part<'a, &'a str> {
     token(|character| !character.is_whitespace(), allows)
 }
 
 // Rules, and what else has a text in the syntax that the file defines.
 
-fn text<'a>() -> impl Part<'a, Sentence> {
+fn text<'a>() -> Part<'a, Sentence> {
     let kinds = [
         ("rule", TextKind::Rule, Sentences::Rule),
         ("context", TextKind::Context, Sentences::Context),
         ("configuration", TextKind::Configuration, Sentences::Configuration),
         ("claim", TextKind::Claim, Sentences::Claim),
     ];
-    choice(kinds.map(|(name, kind, on)| {
+    let texts = kinds.map(|(name, kind, on)| {
         let start = word(name).ignore_then(label().or_not());
         start.then(placed(rule())).then(attributes(on)).map(
             move |((label, (place, text)), attributes)| {
                 Sentence::Text(Text { kind, place, label, text: text.to_owned(), attributes })
             },
         )
-    }))
+    });
+    choice(texts).boxed()
 }
 
 /// `[name]:` in front of a rule.
-fn label<'a>() -> impl Part<'a, String> {
+fn label<'a>() -> Part<'a, String> {
     let name = token(|c| is_name(c) || c == '.', |_| true).map(str::to_owned);
-    name.delimited_by(just('['), just("]:")).padded()
+    name.delimited_by(just('['), just("]:")).padded().boxed()
 }
 
 /// The text of a rule. It ends where its attributes or the next sentence start.
-fn rule<'a>() -> impl Part<'a, &'a str> {
+fn rule<'a>() -> Part<'a, &'a str> {
     let next = anything(|word| KEYWORDS.contains(&word)).ignored().or(end()).rewind();
     let stop = attributes::list().ignored().then_ignore(next.clone()).or(next);
     // A string can hold a word that would end the text elsewhere.
     let plain = token(|c| !c.is_whitespace() && c != '"', |_| true);
     let part = choice((quoted().ignored(), plain.ignored(), just('"').ignored()));
     let word = stop.not().ignore_then(part.repeated().at_least(1));
-    word.separated_by(token(char::is_whitespace, |_| true)).to_slice().padded()
+    word.separated_by(token(char::is_whitespace, |_| true)).to_slice().padded().boxed()
 }
 
 // What starts with `syntax`.
 
 /// The rest of such a sentence, with the place of the whole.
-fn syntax<'a, T>(rest: impl Part<'a, T>) -> impl Part<'a, (Place, T)> {
+fn syntax<'a, T: 'a>(rest: Part<'a, T>) -> Part<'a, (Place, T)> {
     placed(word("syntax").ignore_then(rest))
 }
 
 /// `syntax priority a > b`.
-fn priority<'a>() -> impl Part<'a, Sentence> {
+fn priority<'a>() -> Part<'a, Sentence> {
     let groups = names().separated_by(sign(">")).at_least(1).collect();
     let priority = word("priority").or(word("priorities")).ignore_then(groups);
-    syntax(priority).map(|(place, groups)| Sentence::Priority(place, groups))
+    let priority = syntax(priority.boxed());
+    priority.map(|(place, groups)| Sentence::Priority(place, groups)).boxed()
 }
 
 /// `syntax left a b`.
-fn associative<'a>() -> impl Part<'a, Sentence> {
-    let associative = syntax(associativity().then(names()));
-    associative.map(|(place, (kind, names))| Sentence::Associativity(place, kind, names))
+fn associative<'a>() -> Part<'a, Sentence> {
+    let associative = syntax(associativity().then(names()).boxed());
+    associative.map(|(place, (kind, names))| Sentence::Associativity(place, kind, names)).boxed()
 }
 
-fn associativity<'a>() -> impl Part<'a, Associativity> {
+fn associativity<'a>() -> Part<'a, Associativity> {
     let kinds = [
         ("left", Associativity::Left),
         ("right", Associativity::Right),
         ("non-assoc", Associativity::Not),
     ];
-    choice(kinds.map(|(name, kind)| word(name).to(kind)))
+    choice(kinds.map(|(name, kind)| word(name).to(kind))).boxed()
 }
 
 /// The names of groups or symbols, up to `>` or the next sentence.
-fn names<'a>() -> impl Part<'a, Vec<String>> {
+fn names<'a>() -> Part<'a, Vec<String>> {
     let name = anything(|word| word != ">" && !KEYWORDS.contains(&word)).map(str::to_owned);
-    name.labelled("the name of a group").padded().repeated().at_least(1).collect()
+    name.labelled("the name of a group").padded().repeated().at_least(1).collect().boxed()
 }
 
 /// `syntax lexical NAME = r"..."`.
-fn lexical<'a>() -> impl Part<'a, Sentence> {
+fn lexical<'a>() -> Part<'a, Sentence> {
     let name = word("lexical").ignore_then(name("a name")).then_ignore(sign("="));
-    let lexical = syntax(name.then(regex()));
-    lexical.map(|(_, (name, regex))| Sentence::Lexical { name, regex })
+    let lexical = syntax(name.then(regex()).boxed());
+    lexical.map(|(_, (name, regex))| Sentence::Lexical { name, regex }).boxed()
 }
 
 /// `syntax Exp ::= Int | Exp "+" Exp`, or `syntax Exp` alone.
-fn declaration<'a>() -> impl Part<'a, Sentence> {
+fn declaration<'a>() -> Part<'a, Sentence> {
     let sort_only = parameters().or_not().then(sort()).then(attributes(Sentences::Sort));
     let mark = |mark| token(|c| c == ':' || c == '=', move |found| found == mark);
     let mark = |wanted| mark(wanted).labelled("'::='").padded();
     let blocks = mark("::=").ignore_then(block().separated_by(sign(">")).at_least(1).collect());
     let second_name = mark("=").ignore_then(sort());
-    let whole = syntax(sort_only.then(blocks.or_not()).then(second_name.or_not()));
+    let whole = syntax(sort_only.then(blocks.or_not()).then(second_name.or_not()).boxed());
     let whole = checked(whole, |(place, (_, second_name))| match second_name {
         Some(_) => problem(*place, "a second name for a sort isn't supported"),
         None => Ok(()),
     });
-    whole.map(|(place, ((((parameters, sort), attributes), blocks), _))| {
+    let syntax = whole.map(|(place, ((((parameters, sort), attributes), blocks), _))| {
         Sentence::Syntax(Syntax {
             place,
             parameters: parameters.unwrap_or_default(),
@@ -185,69 +189,74 @@ fn declaration<'a>() -> impl Part<'a, Sentence> {
             attributes,
             blocks: blocks.unwrap_or_default(),
         })
-    })
+    });
+    syntax.boxed()
 }
 
 /// `{A, B}`, names that stand for sorts or widths.
-fn parameters<'a>() -> impl Part<'a, Vec<String>> {
-    name("a name").separated_by(just(',')).at_least(1).collect().delimited_by(sign("{"), sign("}"))
+fn parameters<'a>() -> Part<'a, Vec<String>> {
+    let names = name("a name").separated_by(just(',')).at_least(1).collect();
+    names.delimited_by(sign("{"), sign("}")).boxed()
 }
 
 /// A sort such as `Exp` or `MInt{8}`.
-fn sort<'a>() -> impl Part<'a, String> {
+fn sort<'a>() -> Part<'a, String> {
     let name = token(is_name, |name| !KEYWORDS.contains(&name)).labelled("a sort").padded();
-    name.then(parameters().or_not()).map(|(name, parameters)| match parameters {
+    let sort = name.then(parameters().or_not()).map(|(name, parameters)| match parameters {
         Some(parameters) => format!("{name}{{{}}}", parameters.join(",")),
         None => name.to_owned(),
-    })
+    });
+    sort.boxed()
 }
 
 /// Productions that bind equally tight, such as `left: Exp "*" Exp | Exp "/" Exp`.
-fn block<'a>() -> impl Part<'a, Block> {
+fn block<'a>() -> Part<'a, Block> {
     // The word alone can be the start of a production.
     let associativity = associativity().then_ignore(sign(":")).or_not();
     let block = associativity.then(production().separated_by(sign("|")).at_least(1).collect());
     let block = block.labelled("a production");
-    block.map(|(associativity, productions)| Block { associativity, productions })
+    block.map(|(associativity, productions)| Block { associativity, productions }).boxed()
 }
 
-fn production<'a>() -> impl Part<'a, Written> {
+fn production<'a>() -> Part<'a, Written> {
     let terminal = string().map(Item::Terminal);
     let item = choice((terminal, regex().map(Item::Regex), nonterminal())).map(|item| vec![item]);
     let items = call().or(item).labelled("a string or a sort");
     let items = items.repeated().at_least(1).collect::<Vec<_>>();
     let production = placed(items.then(attributes(Sentences::Production)));
-    production.labelled("a production").map(|(place, (items, attributes))| Written {
+    let production = production.map(|(place, (items, attributes))| Written {
         place,
         items: items.concat(),
         attributes,
-    })
+    });
+    production.labelled("a production").boxed()
 }
 
 /// `r"[a-z]+"`.
-fn regex<'a>() -> impl Part<'a, String> {
-    just('r').ignore_then(string())
+fn regex<'a>() -> Part<'a, String> {
+    just('r').ignore_then(string()).boxed()
 }
 
 /// `name(Sort, Sort)`, which is short for `"name" "(" Sort "," Sort ")"`.
-fn call<'a>() -> impl Part<'a, Vec<Item>> {
+fn call<'a>() -> Part<'a, Vec<Item>> {
     let terminal = |text: &str| Item::Terminal(text.to_owned());
     let name = token(|c| is_name(c) || c == ':' || c == '.', |_| true).or_not();
     let args = nonterminal().separated_by(sign(",")).collect::<Vec<_>>().padded();
-    name.then(args.delimited_by(just('('), sign(")"))).map(move |(name, args)| {
+    let call = name.then(args.delimited_by(just('('), sign(")"))).map(move |(name, args)| {
         let start = name.into_iter().chain(["("]).map(terminal);
         let args = args.into_iter().flat_map(|arg| [terminal(","), arg]).skip(1);
         start.chain(args).chain([terminal(")")]).collect()
-    })
+    });
+    call.boxed()
 }
 
 /// `Exp`, `name: Exp` or `List{Exp, ","}`.
-fn nonterminal<'a>() -> impl Part<'a, Item> {
+fn nonterminal<'a>() -> Part<'a, Item> {
     let nonempty = word("List").to(false).or(word("NeList").to(true));
     let inside = sort().then_ignore(sign(",")).then(string());
     let list = nonempty.then(inside.delimited_by(sign("{"), sign("}")));
     let list =
         list.map(|(nonempty, (element, separator))| Item::List { element, separator, nonempty });
     let named = token(is_name, |_| true).then(just(':')).then(just(':').not());
-    list.or(named.or_not().ignore_then(sort()).map(Item::Sort)).labelled("a sort")
+    list.or(named.or_not().ignore_then(sort()).map(Item::Sort)).labelled("a sort").boxed()
 }

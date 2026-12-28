@@ -16,13 +16,13 @@ type Fault<'a> = Rich<'a, char, Span>;
 
 type Extra<'a> = extra::Err<Fault<'a>>;
 
-/// A part of a grammar that gives a `T`.
-pub(crate) trait Part<'a, T>: Parser<'a, Input<'a>, T, Extra<'a>> + Clone {}
-impl<'a, T, P: Parser<'a, Input<'a>, T, Extra<'a>> + Clone> Part<'a, T> for P {}
+/// A part of a grammar that gives a `T`. It is in a box, because the type of a part names everything
+/// that the part is made of. Without boxes, those names take more than 100 MB of debug information.
+pub(crate) type Part<'a, T> = Boxed<'a, 'a, Input<'a>, T, Extra<'a>>;
 
 /// Reads a whole text, which starts at this place.
 pub(crate) fn read<'a, T>(
-    grammar: impl Part<'a, T>,
+    grammar: impl Parser<'a, Input<'a>, T, Extra<'a>>,
     start: Place,
     text: &'a str,
 ) -> Result<T, Problem> {
@@ -59,40 +59,43 @@ fn fault<'a>((place, message): Problem) -> Fault<'a> {
 }
 
 /// Refuses what this part gives if it has such a problem.
-pub(crate) fn checked<'a, T>(
-    part: impl Part<'a, T>,
-    check: impl Fn(&T) -> Result<(), Problem> + Clone,
-) -> impl Part<'a, T> {
-    part.validate(move |found, _, faults| {
+pub(crate) fn checked<'a, T: 'a>(
+    part: impl Parser<'a, Input<'a>, T, Extra<'a>> + 'a,
+    check: impl Fn(&T) -> Result<(), Problem> + 'a,
+) -> Part<'a, T> {
+    let checked = part.validate(move |found, _, faults| {
         check(&found).unwrap_or_else(|problem| faults.emit(fault(problem)));
         found
-    })
+    });
+    checked.boxed()
 }
 
 /// What a part gives, and where it starts.
-pub(crate) fn placed<'a, T>(part: impl Part<'a, T>) -> impl Part<'a, (Place, T)> {
-    part.map_with(|found, extra| (place(extra.span()), found))
+pub(crate) fn placed<'a, T: 'a>(
+    part: impl Parser<'a, Input<'a>, T, Extra<'a>> + 'a,
+) -> Part<'a, (Place, T)> {
+    part.map_with(|found, extra| (place(extra.span()), found)).boxed()
 }
 
 /// All such characters that come next, if this test allows them together. There is at least one.
 pub(crate) fn token<'a>(
-    is_inside: impl Fn(char) -> bool + Copy,
-    allows: impl Fn(&str) -> bool + Copy,
-) -> impl Part<'a, &'a str> {
+    is_inside: impl Fn(char) -> bool + 'a,
+    allows: impl Fn(&str) -> bool + 'a,
+) -> Part<'a, &'a str> {
     let characters = select! { character if is_inside(character) => () }.repeated().at_least(1);
-    characters.to_slice().filter(move |&found| allows(found))
+    characters.to_slice().filter(move |&found| allows(found)).boxed()
 }
 
 /// This word. It doesn't count at the start of a longer one.
-pub(crate) fn word<'a>(wanted: &'static str) -> impl Part<'a, ()> {
+pub(crate) fn word<'a>(wanted: &'static str) -> Part<'a, ()> {
     let is_inside = |c: char| c.is_ascii_alphanumeric() || c == '-';
     let word = token(is_inside, move |found| found == wanted).ignored();
-    word.labelled(format!("'{wanted}'")).padded()
+    word.labelled(format!("'{wanted}'")).padded().boxed()
 }
 
 /// A name of a module, a sort or the like. An error says what it is a name for.
-pub(crate) fn name<'a>(what: &'static str) -> impl Part<'a, String> {
-    token(is_name, |_| true).map(str::to_owned).labelled(what).padded()
+pub(crate) fn name<'a>(what: &'static str) -> Part<'a, String> {
+    token(is_name, |_| true).map(str::to_owned).labelled(what).padded().boxed()
 }
 
 pub(crate) fn is_name(character: char) -> bool {
@@ -100,20 +103,20 @@ pub(crate) fn is_name(character: char) -> bool {
 }
 
 /// This sign.
-pub(crate) fn sign<'a>(sign: &'static str) -> impl Part<'a, ()> {
-    just(sign).ignored().padded()
+pub(crate) fn sign<'a>(sign: &'static str) -> Part<'a, ()> {
+    just(sign).ignored().padded().boxed()
 }
 
 /// A string with its quotes. It ends in its line.
-pub(crate) fn quoted<'a>() -> impl Part<'a, &'a str> {
+pub(crate) fn quoted<'a>() -> Part<'a, &'a str> {
     let sign = |sign| just(sign).labelled("the end of the string");
     let escape = sign('\\').then(none_of('\n')).ignored();
     let characters = none_of("\\\"\n").ignored().or(escape).repeated();
-    characters.delimited_by(just('"'), sign('"')).to_slice()
+    characters.delimited_by(just('"'), sign('"')).to_slice().boxed()
 }
 
 /// The text of a string.
-pub(crate) fn string<'a>() -> impl Part<'a, String> {
+pub(crate) fn string<'a>() -> Part<'a, String> {
     let text = placed(quoted()).validate(|(place, quoted), _, faults| match unquote(quoted) {
         Ok(text) => text.into_owned(),
         Err((at, message)) => {
@@ -121,5 +124,5 @@ pub(crate) fn string<'a>() -> impl Part<'a, String> {
             String::new()
         }
     });
-    text.labelled("a string").padded()
+    text.labelled("a string").padded().boxed()
 }

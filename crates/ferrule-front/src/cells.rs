@@ -321,7 +321,7 @@ pub(crate) fn read(start: Place, text: &str) -> Result<Vec<Written>, Problem> {
 }
 
 /// `<k color="green"> $PGM:Pgm </k>`, or a cell with other cells in it.
-fn cell<'a>() -> impl Part<'a, Written> {
+fn cell<'a>() -> Part<'a, Written> {
     // Text can start with `<` as well, if that is a sign of the language.
     let is_cell = just('<').then(cell_name()).then(one_of(" >\n\t"));
     let close = || just("</").ignore_then(cell_name()).then_ignore(just('>'));
@@ -329,7 +329,7 @@ fn cell<'a>() -> impl Part<'a, Written> {
     let text = text.map(|(place, text): (_, &str)| Inside::Text(place, text.trim_end().to_owned()));
     let start = just('<').ignore_then(cell_name()).labelled("a cell such as <k>").padded();
     let start = start.then(cell_attributes()).then_ignore(sign(">"));
-    recursive(move |cell| {
+    let cell = recursive(move |cell| {
         let cells = cell.repeated().at_least(1).collect().map(Inside::Cells);
         let inside = is_cell.not().ignore_then(text).or(cells);
         // Anything else that comes here is a mistake inside of the cell, and is reported as such.
@@ -346,15 +346,16 @@ fn cell<'a>() -> impl Part<'a, Written> {
             inside,
         });
         cell.padded()
-    })
+    });
+    cell.boxed()
 }
 
-fn cell_name<'a>() -> impl Part<'a, &'a str> {
+fn cell_name<'a>() -> Part<'a, &'a str> {
     token(|c| c.is_ascii_alphanumeric() || c == '-', |name| !name.starts_with('-'))
 }
 
 /// `color="green"` and the like.
-fn cell_attributes<'a>() -> impl Part<'a, Attributes> {
+fn cell_attributes<'a>() -> Part<'a, Attributes> {
     let name = token(|c| !c.is_whitespace() && !"=>".contains(c), |_| true);
     let name = placed(name.labelled("an attribute such as color=\"green\"").padded());
     let one = name.then_ignore(just('=')).then(string());
