@@ -389,7 +389,7 @@ def is_part_of_ferrule(name: str) -> bool:
 
 
 def try_task(task: dict[str, Any]) -> str:
-    """Applies what somebody has written for a task, and tests it. Gives what is wrong with it."""
+    """Applies what was written for a task, and tests it. Gives what is wrong with it."""
     patch = str(TREE / "tests/extend" / task["patch"])
     if not Path(patch).exists():
         return "nobody has done it"
@@ -409,7 +409,7 @@ def try_task(task: dict[str, Any]) -> str:
 
 
 def extending() -> Result:
-    """How many things can be added with few changes. Each was tried by somebody new to the code."""
+    """How many things can be added with few changes. AI agents new to the code have tried it."""
     build_package()
     tasks = tomllib.loads((TREE / "tests/extend/tasks.toml").read_text())["task"]
     problems = {task["name"]: try_task(task) for task in tasks}

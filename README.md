@@ -569,6 +569,7 @@ pre-commit install   # once
 ./check              # everything that CI checks
 tests/break.py       # breaks the code on purpose, and shows whether a test notices
 tests/wheel          # installs the wheel on its own and runs the examples above
+tests/score.py       # says how easy all this is to maintain, out of 100 points
 cargo bench -p ferrule-engine     # steps
 cargo bench -p ferrule-symbolic   # questions about every input
 cargo bench -p ferrule-check      # comparisons and rules

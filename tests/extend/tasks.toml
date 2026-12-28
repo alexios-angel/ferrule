@@ -1,43 +1,94 @@
-# Things that somebody may want to add to Ferrule. Each was given to somebody who had only the
-# repository and the text here, and the patch is what they have written. tests/score.py applies it to
-# a copy, runs its test and counts the files that it changes, without tests and documents.
+# Things that somebody may want to add to Ferrule. Each was given to an AI agent that was new to it and
+# had only the repository and the text here. The patch is what it has written, without its changes to
+# documents. tests/score.py applies it to a copy, runs its test and counts the files that it changes.
+# Tests don't count.
+#
+# A patch that doesn't fit the code any more stops the score. In a clone, `git apply --3way` finds most
+# places again, and `git diff HEAD` writes the patch anew.
 
 [[task]]
 name = "a built-in operation"
 files = 1
-patch = "built-in.patch"
-test = ""
+patch = "built_in.patch"
+test = "maturin develop --uv --quiet --locked && pytest --quiet tests/extend/test_built_in.py"
 text = """
+Add a built-in operation that rotates a machine value to the left, as `rol` does on x86. A `.k` file
+declares it like this:
+
+    syntax Bits ::= rotateLeft(Bits, Int) [function, hook(BITS.rotateLeft)]
+
+The second argument says by how many bits. It can be larger than the width: eight bits that are
+rotated by 9 are rotated by 1. For a negative number there is no result. The operation only has to
+work when both arguments are known.
 """
 
 [[task]]
 name = "a rule attribute"
 files = 2
 patch = "attribute.patch"
-test = ""
+test = "maturin develop --uv --quiet --locked && pytest --quiet tests/extend/test_attribute.py"
 text = """
+Add an attribute `commutative` for rules about functions. A rule with it also holds with the two
+arguments of its left side the other way round. So
+
+    rule join(0, X) => X [commutative]
+
+does the same as these two:
+
+    rule join(0, X) => X
+    rule join(X, 0) => X
+
+The conditions and the other attributes of the rule count for both. Simplification rules can have it
+as well. A rule whose left side isn't a call of a function with two arguments can't, and neither can
+any other sentence: that is refused, with the place of the attribute in the file.
 """
 
 [[task]]
 name = "a language for the tree"
 files = 1
 patch = "language.patch"
-test = ""
+test = "maturin develop --uv --quiet --locked && pytest --quiet tests/extend/test_language.py"
 text = """
+Add OpenCL C to the languages of the tree, as `Definition.builtin("tree", language="opencl")`. It is C
+except for its shifts: each of them has a result, and only the lowest bits of the distance count, as
+many as the width needs. So `a << 33` is `a << 1` for a number with 32 bits.
 """
 
 [[task]]
 name = "a question in Rust, Python and the command line"
 files = 4
 patch = "question.patch"
-test = ""
+test = """maturin develop --uv --quiet --locked \
+&& pytest --quiet tests/extend/test_question.py tests/python/test_stubs.py"""
 text = """
+Add a question about every input: is a program always defined?
+
+- In Python, `Definition.defined(program)` answers `Always()` if no input leads to something undefined,
+  and otherwise `NotAlways(input)` with an input that does. Ferrule has to run the program on that
+  input before it says so. If it can't tell, the answer is `GaveUp(reason)`. It takes `limits` and
+  `save_queries`, as `always` does.
+- In Rust, `Asked` has a method `defined` for it.
+- On the command line, `ferrule defined DEFINITION PROGRAM` prints `defined for every input`, or
+  `undefined for` with the input behind it.
 """
 
 [[task]]
 name = "programs in Rust and Python with a language of their own"
 files = 0
 patch = "programs.patch"
-test = ""
+test = "maturin develop --uv --quiet --locked && pytest --quiet tests/extend/test_programs.py"
 text = """
+Make a small language of your own, and two programs that use it. All of this goes into a new folder
+`bits` at the top of the repository, and nothing else changes.
+
+- `bits/bits.k` is the language. Its programs are expressions with two unsigned numbers `a` and `b` of
+  16 bits, whole numbers, brackets, and the operators `~ + - & ^ |`. These have the precedence that they
+  have in C, and everything wraps around at 16 bits.
+- `bits/bits.py` is a program in Python, and `bits/Cargo.toml` with `bits/src/main.rs` is one in Rust.
+  Both do the same with four arguments, BEFORE AFTER A B, such as `'a | b' 'a + b' 12 10`. They load
+  `bits.k` and run the expression BEFORE with A and B for `a` and `b`. The first line that they print is
+  the result, as an unsigned number. Then they check the rewrite rule that turns BEFORE into AFTER, for
+  every `a` and `b`. The second line says `same`, `different` or `gave up`.
+
+They are started in the folder `bits`, by `python bits.py …` and `cargo run -- …`.
 """
