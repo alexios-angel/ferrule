@@ -8,7 +8,7 @@ use crate::decide::equivalent;
 use crate::pair::{Facts, Pair, Program, Verdict};
 use ferrule_engine::{Engine, Interrupted};
 use ferrule_symbolic::{GaveUp, Options, stopped};
-use ferrule_term::{Store, SymbolId, TermId, View};
+use ferrule_term::{Store, TermId, View};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
@@ -109,9 +109,7 @@ fn values(
     interrupted: Interrupted,
 ) -> Option<TermId> {
     let Verdict::Different(found) = answer else { return None };
-    let names = rule.engine.names();
-    let symbol = names.iter().position(|name| name == "ruleInput")?;
-    let symbol = SymbolId(u32::try_from(symbol).ok()?);
+    let symbol = rule.engine.find("ruleInput")?;
     let term = rule.store.app(symbol, &[before, after, found.input, found.calls?]);
     rule.engine.evaluate(&mut rule.store, term, rule.options.limits, interrupted).ok()
 }

@@ -56,7 +56,7 @@ impl Side<'_> {
         let mut open = VecDeque::from([configuration]);
         while let Some(term) = open.pop_front() {
             let View::App { symbol, args } = self.store.view(term) else { continue };
-            let own = &self.engine.names()[symbol.0 as usize];
+            let own = self.engine.name(symbol);
             if own == name {
                 return args.first().copied();
             }
@@ -74,9 +74,7 @@ impl Side<'_> {
             return None;
         };
         match self.store.view(first) {
-            View::App { symbol, args: &[place] }
-                if self.engine.names()[symbol.0 as usize] == "enter" =>
-            {
+            View::App { symbol, args: &[place] } if self.engine.name(symbol) == "enter" => {
                 self.number(place)
             }
             _ => None,
@@ -106,13 +104,8 @@ impl Side<'_> {
 
 /// The terms of `observe.k`.
 impl Side<'_> {
-    pub(crate) fn symbol(&self, name: &str) -> Option<SymbolId> {
-        let at = self.engine.names().iter().position(|own| own == name)?;
-        Some(SymbolId(u32::try_from(at).expect("symbols have numbers")))
-    }
-
     fn required(&self, name: &str) -> Result<SymbolId, GaveUp> {
-        self.symbol(name).ok_or_else(|| {
+        self.engine.find(name).ok_or_else(|| {
             GaveUp::because(format!("the definition has no {name:?}; observe.k says what it needs"))
         })
     }
@@ -180,7 +173,7 @@ impl Side<'_> {
     /// A configuration with something else in a cell.
     pub(crate) fn with_cell(&mut self, term: TermId, name: &str, content: TermId) -> TermId {
         let View::App { symbol, args } = self.store.view(term) else { return term };
-        let own = &self.engine.names()[symbol.0 as usize];
+        let own = self.engine.name(symbol);
         if own == name {
             return self.store.app(symbol, &[content]);
         }
@@ -199,7 +192,7 @@ impl Side<'_> {
         if self.engine.definition().symbol(symbol).result == sort {
             return Some(term);
         }
-        let is_cell = self.engine.names()[symbol.0 as usize].starts_with('<');
+        let is_cell = self.engine.name(symbol).starts_with('<');
         args.iter().filter(|_| is_cell).find_map(|&arg| self.of_sort(arg, sort))
     }
 
@@ -218,7 +211,7 @@ impl Side<'_> {
         };
         match (self.store.view(first), self.store.view(rest)) {
             (View::App { symbol, args }, View::App { args: [], .. }) => {
-                Some((&self.engine.names()[symbol.0 as usize], args))
+                Some((self.engine.name(symbol), args))
             }
             _ => None,
         }

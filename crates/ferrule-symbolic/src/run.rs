@@ -157,7 +157,7 @@ impl Question<'_> {
 
     /// The stack frame that a program has for itself, if its language says so.
     pub fn frame(&mut self, side: &mut Side, program: TermId) -> Result<Option<Frame>, GaveUp> {
-        if side.symbol("stackFrame").is_none() {
+        if side.engine.find("stackFrame").is_none() {
             return Ok(None);
         }
         let [_, registers] = self.unknown_memories(side, "")?;

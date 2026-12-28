@@ -5,7 +5,7 @@ use ferrule_engine::{Engine, Limits};
 use ferrule_front::Compiled;
 use ferrule_kore::Definition;
 use ferrule_symbolic::{GaveUp, Options};
-use ferrule_term::{Store, SymbolId, TermId};
+use ferrule_term::{Store, TermId};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -91,8 +91,7 @@ impl Language {
         let mut store = self.store();
         let parts = [(before, "Code"), (after, "Code"), (requires, "Exps")];
         let parts = parts.map(|(text, sort)| self.parse(&mut store, text, Some(sort)));
-        let symbol = self.engine.names().iter().position(|name| name == "ruleCases").unwrap();
-        let term = store.app(SymbolId(u32::try_from(symbol).unwrap()), &parts);
+        let term = store.app(self.engine.find("ruleCases").unwrap(), &parts);
         let options = options(&solver);
         let mut rule = Rule {
             engine: &self.engine,

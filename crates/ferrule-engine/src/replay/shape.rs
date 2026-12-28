@@ -39,11 +39,8 @@ pub(super) struct Shapes {
 
 impl Shapes {
     pub(super) fn new(engine: &Engine, int: SortId) -> Shapes {
-        let sequence = engine.names().iter().position(|name| name == "kseq");
-        let sequence = sequence.map(|symbol| {
-            let symbol = SymbolId(u32::try_from(symbol).expect("symbols have numbers"));
-            (symbol, engine.definition().symbol(symbol).args[1])
-        });
+        let sequence = engine.find("kseq");
+        let sequence = sequence.map(|symbol| (symbol, engine.definition().symbol(symbol).args[1]));
         let sorts = [SortKind::String, SortKind::Bytes];
         let sorts = sorts.map(|kind| engine.definition().sort_with(kind));
         let (closed, open) = (HashMap::new(), HashMap::new());
