@@ -2,7 +2,7 @@
 //!
 //! The way of a definition through the modules here:
 //!
-//! 1. `outer` reads modules, `syntax` declarations and the bare text of rules. `modules` finds out
+//! 1. `parser` reads modules, `syntax` declarations and the bare text of rules. `modules` finds out
 //!    which module sees which, and `language` collects what they declare.
 //! 2. `grammar` makes the grammar for the rules of each module. `scanner`, `earley` and `tree` read
 //!    the text of a rule with it, and `typing` works out the sorts of its variables.
@@ -22,6 +22,7 @@ mod language;
 mod macros;
 mod modules;
 mod outer;
+mod parser;
 mod rule;
 mod scanner;
 mod show;
@@ -30,6 +31,7 @@ mod streams;
 mod term;
 mod tree;
 mod typing;
+mod words;
 
 mod compile;
 mod program;

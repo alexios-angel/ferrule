@@ -46,7 +46,7 @@ impl Token<'_> {
 
 /// The text of a string without its quotes and with its escapes replaced. Most strings have none, and
 /// stay where they are. If an escape is wrong, this says where it is, and why.
-fn unquote(quoted: &str) -> Result<Cow<'_, str>, (usize, &'static str)> {
+pub fn unquote(quoted: &str) -> Result<Cow<'_, str>, (usize, &'static str)> {
     let mut rest = &quoted[1..quoted.len() - 1];
     let mut result = Cow::Borrowed("");
     while let Some(at) = rest.find('\\') {

@@ -1,7 +1,8 @@
 //! The attributes in square brackets behind a sentence, such as `[left, strict(1)]`.
 
-use crate::outer::{TextKind, string_length, unquote};
 use crate::source::{Place, Problem, problem};
+use crate::words::{Part, placed, quoted, string, token};
+use chumsky::prelude::*;
 
 /// The kinds of sentences that have attributes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -14,17 +15,6 @@ pub(crate) enum Sentences {
     Context,
     Configuration,
     Cell,
-}
-
-impl Sentences {
-    pub(crate) fn of(kind: TextKind) -> Sentences {
-        match kind {
-            TextKind::Rule => Sentences::Rule,
-            TextKind::Claim => Sentences::Claim,
-            TextKind::Context => Sentences::Context,
-            TextKind::Configuration => Sentences::Configuration,
-        }
-    }
 }
 
 use Sentences::{Cell, Claim, Context, Module, Production, Rule, Sort};
@@ -104,46 +94,20 @@ pub(crate) struct Attributes {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-struct Attribute {
-    place: Place,
-    name: String,
-    value: String,
+pub(crate) struct Attribute {
+    pub(crate) place: Place,
+    pub(crate) name: String,
+    /// The text in brackets behind it, which is empty if there are none.
+    pub(crate) value: String,
+}
+
+impl FromIterator<Attribute> for Attributes {
+    fn from_iter<T: IntoIterator<Item = Attribute>>(list: T) -> Attributes {
+        Attributes { list: list.into_iter().collect() }
+    }
 }
 
 impl Attributes {
-    /// Reads a list in square brackets from the start of a text, and gives its length as well.
-    pub(crate) fn parse(place: Place, text: &str) -> Option<(usize, Attributes)> {
-        let mut list = Vec::new();
-        let mut at = 1;
-        loop {
-            at += text[at..].len() - text[at..].trim_start().len();
-            let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
-            let length = text[at..].find(|c| !allowed(c))?;
-            let name = text[at..at + length].to_owned();
-            if !name.starts_with(|c: char| c.is_ascii_lowercase()) {
-                return None;
-            }
-            let start = place.after(at);
-            at += length;
-            let mut value = String::new();
-            if text[at..].starts_with('(') {
-                let length = nested_length(&text[at..])?;
-                let inside = text[at + 1..at + length - 1].trim();
-                let is_string = string_length(inside) == Some(inside.len());
-                let is_string = is_string && inside.starts_with('"');
-                value = if is_string { unquote(inside).ok()? } else { inside.to_owned() };
-                at += length;
-            }
-            list.push(Attribute { place: start, name, value });
-            at += text[at..].len() - text[at..].trim_start().len();
-            match text[at..].chars().next()? {
-                ',' => at += 1,
-                ']' => return Some((at + 1, Attributes { list })),
-                _ => return None,
-            }
-        }
-    }
-
     /// Refuses the first attribute that isn't known on such a sentence.
     pub(crate) fn check(&self, on: Sentences) -> Result<(), Problem> {
         let known =
@@ -190,21 +154,23 @@ impl Attributes {
     }
 }
 
-/// The length of a text in round brackets, which can hold more of them, and strings.
-fn nested_length(text: &str) -> Option<usize> {
-    let mut depth = 0;
-    let mut at = 0;
-    while let Some(character) = text[at..].chars().next() {
-        match character {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            '"' => at += string_length(&text[at..])? - 1,
-            _ => {}
-        }
-        at += character.len_utf8();
-        if depth == 0 {
-            return Some(at);
-        }
-    }
-    None
+/// A list in square brackets, such as `[left, strict(1)]`.
+pub(crate) fn list<'a>() -> impl Part<'a, Attributes> {
+    // Text in round brackets can hold more of them, and strings.
+    let text = recursive(|text| {
+        let plain = none_of("()\"").ignored();
+        choice((quoted().ignored(), plain, text)).repeated().delimited_by(just('('), just(')'))
+    });
+    let text = text.to_slice().map(|text: &str| text[1..text.len() - 1].trim().to_owned());
+    let value = string().delimited_by(just('('), just(')')).or(text);
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
+    let name = token(is_name, |name| name.starts_with(|c: char| c.is_ascii_lowercase()));
+    let attribute = placed(name.labelled("the name of an attribute").then(value.or_not()));
+    let attribute = attribute.map(|(place, (name, value))| Attribute {
+        place,
+        name: name.to_owned(),
+        value: value.unwrap_or_default(),
+    });
+    let list = attribute.padded().separated_by(just(',')).at_least(1).collect();
+    list.delimited_by(just('['), just(']')).labelled("attributes").padded()
 }

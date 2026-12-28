@@ -75,6 +75,12 @@ const REFUSED: &[(&str, &str)] = &[
         "test.k:3:16: a list has to stand alone in its production",
     ),
     ("syntax Exp = Int", "test.k:3:1: a second name for a sort isn't supported"),
+    ("syntax Exp ::= \"\\q\"", "test.k:3:17: this escape doesn't exist"),
+    ("syntax Exp ::= \"q", "test.k:3:18: expected the end of the string here, found the end"),
+    ("syntax Exp ::= a(Int", "test.k:4:1: expected '{' or ',' or ')' here, found 'endmodule'"),
+    ("configuration <a color=1> 1 </a>", "test.k:3:24: expected a string here, found '1>'"),
+    ("configuration <-> 1 </->", "test.k:3:16: '->' doesn't fit here"),
+    ("configuration <a> <b color> 1 </b> </a>", "test.k:3:27: expected '=' here, found '>'"),
     (
         "syntax priority nothing > nothing",
         "test.k:3:1: no production has the name or group 'nothing'",

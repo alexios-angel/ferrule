@@ -2,11 +2,10 @@
 
 use crate::cells::Cells;
 use crate::language::{Kind, Language, Order, Role, SortId, SymbolId, Widths};
-use crate::outer::unquote;
 use crate::rule::{Rule, RuleKind};
 use crate::source::{Place, Sources};
 use crate::term::{Side, Term};
-use ferrule_kore::{encode, quote};
+use ferrule_kore::{encode, quote, unquote};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -120,6 +119,10 @@ impl Emitter<'_> {
     /// The value that a token stands for. It is written in the way of the language, with quotes
     /// around a string for example.
     fn value(&self, sort: SortId, text: &str) -> Result<String> {
+        let unquote = |text| match unquote(text) {
+            Ok(text) => Ok(text.into_owned()),
+            Err((_, message)) => Err(message.to_owned()),
+        };
         match self.language.hook(sort) {
             "STRING.String" => unquote(text),
             "BYTES.Bytes" => unquote(&text[1..]),

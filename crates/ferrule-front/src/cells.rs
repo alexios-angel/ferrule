@@ -1,10 +1,11 @@
 //! The cells of a configuration, and the symbols that belong to them.
 
-use crate::attributes::{Attributes, Sentences};
+use crate::attributes::{Attribute, Attributes, Sentences};
 use crate::language::{Kind, Language, Role, SortId, Symbol, SymbolId};
-use crate::outer::{string_length, unquote};
 use crate::source::{Place, Problem, number, problem};
 use crate::term::Term;
+use crate::words::{self, Part, checked, placed, sign, string, token};
+use chumsky::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct CellId(pub(crate) u32);
@@ -318,89 +319,48 @@ fn sort_name(cell: &str) -> String {
 }
 
 /// Reads the cells of a configuration.
-pub(crate) fn read(place: Place, text: &str) -> Result<Vec<Written>, Problem> {
-    let mut reader = Reader { start: place, text, at: 0 };
-    let mut cells = Vec::new();
-    while !reader.rest().is_empty() {
-        cells.push(reader.cell()?);
-    }
-    if cells.is_empty() { problem(place, "a configuration needs a cell") } else { Ok(cells) }
+pub(crate) fn read(start: Place, text: &str) -> Result<Vec<Written>, Problem> {
+    words::read(cell().repeated().at_least(1).collect(), start, text)
 }
 
-struct Reader<'t> {
-    start: Place,
-    text: &'t str,
-    at: usize,
+/// `<k color="green"> $PGM:Pgm </k>`, or a cell with other cells in it.
+fn cell<'a>() -> impl Part<'a, Written> {
+    // Text can start with `<` as well, if that is a sign of the language.
+    let is_cell = just('<').then(cell_name()).then(one_of(" >\n\t"));
+    let close = || just("</").ignore_then(cell_name()).then_ignore(just('>'));
+    let text = placed(any().and_is(close().not()).repeated().to_slice());
+    let text = text.map(|(place, text): (_, &str)| Inside::Text(place, text.trim_end().to_owned()));
+    let start = just('<').ignore_then(cell_name()).labelled("a cell such as <k>").padded();
+    let start = start.then(cell_attributes()).then_ignore(sign(">"));
+    recursive(move |cell| {
+        let cells = cell.repeated().at_least(1).collect().map(Inside::Cells);
+        let inside = is_cell.not().ignore_then(text).or(cells);
+        // Anything else that comes here is a mistake inside of the cell, and is reported as such.
+        let close = close().map(Some).or(end().to(None));
+        let whole = placed(start.then(inside).then(close));
+        let whole = checked(whole, |(place, (((name, _), _), close))| match close {
+            Some(close) if close == name => Ok(()),
+            _ => problem(*place, format!("the end of this cell, </{name}>, is missing")),
+        });
+        let cell = whole.map(|(place, (((name, attributes), inside), _))| Written {
+            place,
+            name: name.to_owned(),
+            attributes,
+            inside,
+        });
+        cell.padded()
+    })
 }
 
-impl<'t> Reader<'t> {
-    /// What comes next, after any space.
-    fn rest(&mut self) -> &'t str {
-        self.at = self.text.len() - self.text[self.at..].trim_start().len();
-        &self.text[self.at..]
-    }
-
-    fn place(&self) -> Place {
-        self.start.after(self.at)
-    }
-
-    fn cell(&mut self) -> Result<Written, Problem> {
-        let rest = self.rest();
-        let place = self.place();
-        let Some(name) = cell_name(rest) else {
-            return problem(place, "expected a cell such as <k> here");
-        };
-        self.at += name.len() + 1;
-        let attributes = self.attributes()?;
-        attributes.check(Sentences::Cell)?;
-        let close = format!("</{name}>");
-        // A cell can't stand in one with the same name.
-        let Some(length) = self.text[self.at..].find(&close) else {
-            return problem(place, format!("the end of this cell, {close}, is missing"));
-        };
-        let end = self.at + length;
-        let inside = if cell_name(self.rest()).is_some() {
-            let mut cells = Vec::new();
-            while !self.rest().starts_with("</") {
-                cells.push(self.cell()?);
-            }
-            if self.at != end {
-                return problem(self.place(), format!("expected {close} here"));
-            }
-            Inside::Cells(cells)
-        } else {
-            Inside::Text(self.place(), self.text[self.at.min(end)..end].trim_end().to_owned())
-        };
-        self.at = end + close.len();
-        Ok(Written { place, name: name.to_owned(), attributes, inside })
-    }
-
-    /// `color="green"` and the like, up to the `>`.
-    fn attributes(&mut self) -> Result<Attributes, Problem> {
-        let mut attributes = Attributes::default();
-        loop {
-            let rest = self.rest();
-            let place = self.place();
-            if rest.starts_with('>') {
-                self.at += 1;
-                return Ok(attributes);
-            }
-            let wrong = "expected '>' or an attribute such as color=\"green\" here";
-            let Some((name, value)) = rest.split_once('=') else { return problem(place, wrong) };
-            let quoted = value.trim_start();
-            let length = quoted.starts_with('"').then(|| string_length(quoted)).flatten();
-            let Some(length) = length else { return problem(place, wrong) };
-            let value = unquote(&quoted[..length]).map_err(|message| (place, message))?;
-            attributes.add(place, name.trim(), &value);
-            self.at = self.text.len() - quoted.len() + length;
-        }
-    }
+fn cell_name<'a>() -> impl Part<'a, &'a str> {
+    token(|c| c.is_ascii_alphanumeric() || c == '-', |name| !name.starts_with('-'))
 }
 
-/// The name of the cell that starts here, if one does.
-fn cell_name(text: &str) -> Option<&str> {
-    let rest = text.strip_prefix('<')?;
-    let length = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))?;
-    let is_end = rest[length..].starts_with([' ', '>', '\n', '\t']);
-    (length > 0 && is_end && !rest.starts_with('-')).then_some(&rest[..length])
+/// `color="green"` and the like.
+fn cell_attributes<'a>() -> impl Part<'a, Attributes> {
+    let name = token(|c| !c.is_whitespace() && !"=>".contains(c), |_| true);
+    let name = placed(name.labelled("an attribute such as color=\"green\"").padded());
+    let one = name.then_ignore(just('=')).then(string());
+    let one = one.map(|((place, name), value)| Attribute { place, name: name.to_owned(), value });
+    checked(one.repeated().collect(), |list: &Attributes| list.check(Sentences::Cell))
 }

@@ -1,6 +1,7 @@
 //! Finds the modules of a definition, and what each of them sees.
 
-use crate::outer::{self, Module};
+use crate::outer::{Import, Module};
+use crate::parser::parse;
 use crate::source::{Place, Problem, Sources, problem};
 use ferrule_kore::Error;
 use std::collections::{BTreeSet, HashMap};
@@ -31,7 +32,7 @@ impl Modules {
         // Errors name the first file after the library where they have no better place.
         let mut open = vec![sources.add("library.k", LIBRARY.to_owned()), sources.add(name, text)];
         while let Some(file) = open.pop() {
-            let parsed = outer::parse(file, sources.text(file));
+            let parsed = parse(file, sources.text(file));
             let parsed = parsed.map_err(|(place, message)| sources.error(place, message))?;
             all.extend(parsed.modules);
             for (place, path) in parsed.requires {
@@ -59,7 +60,7 @@ impl Modules {
         let mut open = roots.to_vec();
         while let Some(module) = open.pop() {
             if needed.insert(module) {
-                let imports = self.list[module].imports.iter();
+                let imports = self.list[module].imports();
                 open.extend(
                     imports.map(|import| self.imported(import)).collect::<Result<Vec<_>, _>>()?,
                 );
@@ -76,7 +77,7 @@ impl Modules {
         Ok(())
     }
 
-    fn imported(&self, import: &outer::Import) -> Result<usize, Problem> {
+    fn imported(&self, import: &Import) -> Result<usize, Problem> {
         match self.find(&import.name) {
             Some(found) => Ok(found),
             None => problem(import.place, format!("unknown module '{}'", import.name)),
@@ -97,7 +98,7 @@ impl Modules {
             if !found.insert(next) {
                 continue;
             }
-            let imports = self.list[next].imports.iter();
+            let imports = self.list[next].imports();
             let imports = imports.filter(|import| import.public || next == module);
             open.extend(imports.filter_map(|import| self.find(&import.name)));
             if in_program {

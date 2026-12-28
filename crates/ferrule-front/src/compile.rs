@@ -8,7 +8,8 @@ use crate::grammar::{CellShape, Grammar, Slot};
 use crate::language::{Kind, Language, Order, ProductionId, Role, SortId, SymbolId};
 use crate::macros::Macros;
 use crate::modules::Modules;
-use crate::outer::{self, Module, Sentence, Text, TextKind};
+use crate::outer::{Sentence, Text, TextKind};
+use crate::parser::parse;
 use crate::program::Compiled;
 use crate::rule::{Heating, Rule, RuleKind};
 use crate::show::Shapes;
@@ -346,16 +347,8 @@ impl<'s> Compiler<'s> {
         }
         let text = format!("module {ADDED}\n{rules}\nendmodule\n");
         let file = self.sources.add("streams.k", text);
-        let parsed = outer::parse(file, self.sources.text(file))?;
-        let sentences = parsed.modules.into_iter().flat_map(|module| module.sentences);
-        let imports = Vec::new();
-        let place = Place { file, at: 0 };
-        self.modules.list.push(Module {
-            name: ADDED.to_owned(),
-            place,
-            imports,
-            sentences: sentences.collect(),
-        });
+        let parsed = parse(file, self.sources.text(file))?;
+        self.modules.list.extend(parsed.modules);
         Ok(())
     }
 
