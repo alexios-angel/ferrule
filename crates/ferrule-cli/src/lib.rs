@@ -213,7 +213,7 @@ fn prove_claims(asked: &Claims) -> Result<String, String> {
     if claims.is_empty() {
         return Err(format!("{}: there is no claim to prove", asked.source.definition.display()));
     }
-    let options = ferrule_prove::Options { solver: &asked.z3, limits: asked.limits()? };
+    let options = ferrule_prove::Options { solver: asked.z3.clone(), limits: asked.limits()? };
     let (store, proofs) = prove(&language.engine, options, &mut || false);
     let show = |term| language.show(&store, term);
     let text: String = proofs.iter().map(|proof| describe(claims, proof, &show)).collect();

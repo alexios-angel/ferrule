@@ -303,7 +303,6 @@ mod tests {
     use super::*;
     use ferrule_smt::{Answer, Solver};
     use ferrule_term::SortId;
-    use std::path::PathBuf;
     use std::time::Duration;
 
     /// Z3 has to understand every operation as the engine computes it.
@@ -313,8 +312,7 @@ mod tests {
         let mut numbers = Numbers::new(Sorts { ints: SortId(0), booleans: SortId(1) });
         let facts = facts(&mut store, &mut numbers);
         assert!(facts.len() > 3000, "{} facts", facts.len());
-        let program = std::env::var_os("FERRULE_Z3").map_or_else(|| "z3".into(), PathBuf::from);
-        let mut solver = Solver::new(&program, 512);
+        let mut solver = Solver::new(&ferrule_smt::z3(), 512);
         let mut hold = |facts: &[TermId]| {
             let question = numbers.question(&store, &[], facts);
             let answer = solver.ask(&question, 10_000_000, Duration::from_secs(60), &mut || false);

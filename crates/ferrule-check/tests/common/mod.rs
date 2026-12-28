@@ -6,8 +6,7 @@ use ferrule_front::Compiled;
 use ferrule_kore::Definition;
 use ferrule_symbolic::{GaveUp, Options};
 use ferrule_term::{Store, TermId};
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -71,37 +70,21 @@ impl Language {
         facts: Facts,
         loops: &[[i64; 2]],
     ) -> Answer {
-        let solver = solver();
-        let mut pair = Pair {
-            original: self.program(original),
-            proposed: other.program(proposed),
-            facts,
-            matching: loops.iter().map(|&places| Match { places, variables: Ok(vec![]) }).collect(),
-            options: options(&solver),
-            trusted: Vec::new(),
-            refused: None,
-        };
+        let mut pair = Pair::new(self.program(original), other.program(proposed), options());
+        pair.facts = facts;
+        let hint = |&places| Match { places, variables: Ok(vec![]) };
+        pair.matching = loops.iter().map(hint).collect();
         let answer = equivalent(&mut pair, &mut || false)?;
         Ok(self.seen(answer, [&pair.original.store, &pair.proposed.store], other, None))
     }
 
     #[allow(dead_code, reason = "some tests only look at programs")]
     pub fn rule(&self, before: &str, after: &str, requires: &str) -> Answer {
-        let solver = solver();
         let mut store = self.store();
         let parts = [(before, "Code"), (after, "Code"), (requires, "Exps")];
         let parts = parts.map(|(text, sort)| self.parse(&mut store, text, Some(sort)));
         let term = store.app(self.engine.find("ruleCases").unwrap(), &parts);
-        let options = options(&solver);
-        let mut rule = Rule {
-            engine: &self.engine,
-            store,
-            term,
-            options,
-            types: None,
-            values: None,
-            trusted: BTreeSet::new(),
-        };
+        let mut rule = Rule::new(&self.engine, store, term, options());
         let answer = check_rule(&mut rule, &mut || false)?;
         Ok(self.seen(answer, [&rule.store; 2], self, rule.types.zip(rule.values)))
     }
@@ -135,11 +118,7 @@ impl Language {
     }
 }
 
-fn solver() -> PathBuf {
-    std::env::var_os("FERRULE_Z3").map_or_else(|| "z3".into(), PathBuf::from)
-}
-
-fn options(solver: &Path) -> Options<'_> {
+fn options() -> Options {
     let limits = Limits { time: Duration::from_secs(60), ..Limits::default() };
-    Options { solver, limits, save_queries: None }
+    Options { limits, ..Options::default() }
 }

@@ -4,7 +4,7 @@ use ferrule_engine::{Engine, Limits};
 use ferrule_front::Compiled;
 use ferrule_kore::Definition;
 use ferrule_symbolic::{Asked, Options};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -37,10 +37,8 @@ impl Language {
         let definition = self.engine.definition();
         let mut store = definition.new_store();
         let program = definition.parse_term(&mut store, "program", &program).unwrap();
-        let solver = std::env::var_os("FERRULE_Z3").map_or_else(|| "z3".into(), PathBuf::from);
         let limits = Limits { time: Duration::from_secs(30), ..Limits::default() };
-        let (engine, trusted) = (&self.engine, Vec::new());
-        let options = Options { solver: &solver, limits, save_queries: None };
-        question(&mut Asked { engine, store, program, options, trusted })
+        let options = Options { limits, ..Options::default() };
+        question(&mut Asked::new(&self.engine, store, program, options))
     }
 }

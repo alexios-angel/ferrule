@@ -37,8 +37,7 @@ pub(crate) fn prove_all<'py>(
     language: &Arc<Language>,
     settings: &Settings,
 ) -> PyResult<ProofAnswers<'py>> {
-    let solver = solver(py)?;
-    let options = settings.options(&solver);
+    let options = settings.options(solver(py)?);
     let options = ferrule_prove::Options { solver: options.solver, limits: options.limits };
     let engine = &language.engine;
     let (store, proofs) = detached(py, |interrupted| prove(engine, options, interrupted))?;

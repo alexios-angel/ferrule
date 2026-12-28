@@ -11,7 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::{IntoPyDict, PyDict, PyTuple};
 use pyo3::{type_hint_identifier, type_hint_union};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
 /// All answers are forgotten when they use this many bytes.
@@ -85,13 +85,13 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    pub(crate) fn options<'a>(&'a self, solver: &'a Path) -> Options<'a> {
+    pub(crate) fn options(&self, solver: PathBuf) -> Options {
         let limits = self.limits.as_ref().map_or_else(Default::default, |limits| limits.0);
-        Options { solver, limits, save_queries: self.save_queries.as_deref() }
+        Options { solver, limits, save_queries: self.save_queries.clone() }
     }
 
     fn content(&self, question: Question, program: TermId) -> Content {
-        let limits = self.options(Path::new("")).limits;
+        let limits = self.options(PathBuf::new()).limits;
         (question, limits.steps, limits.memory, program)
     }
 }
@@ -115,11 +115,10 @@ pub(crate) fn ask<'py>(
     if let Some((store, result)) = known {
         return to_python(py, language, store, result);
     }
-    let solver = solver(py)?;
-    let options = settings.options(&solver);
+    let options = settings.options(solver(py)?);
     let mut store = language.store();
     let program = program.copy_to(&mut store);
-    let asked = Asked { engine: &language.engine, store, program, options, trusted: Vec::new() };
+    let asked = Asked::new(&language.engine, store, program, options);
     let mut signals = Signals::new();
     let (store, result) = py.detach(|| answer(asked, question, &mut || signals.stop()));
     if let Some(raised) = signals.raised {

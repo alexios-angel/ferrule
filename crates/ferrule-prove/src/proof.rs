@@ -14,16 +14,22 @@ use ferrule_smt::Solver;
 use ferrule_term::{Store, TermId};
 use fit::Fit;
 use std::collections::{BTreeSet, HashSet};
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::Instant;
 
 /// How claims are proved. The limits are for each claim.
-#[derive(Clone, Copy, Debug)]
-pub struct Options<'a> {
+#[derive(Clone, Debug)]
+pub struct Options {
     /// The Z3 to run.
-    pub solver: &'a Path,
+    pub solver: PathBuf,
     /// `steps` is for the rules that are applied to one configuration.
     pub limits: Limits,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options { solver: ferrule_smt::z3(), limits: Limits::default() }
+    }
 }
 
 /// What came of one claim.
@@ -199,7 +205,7 @@ impl<'e, 'i> Prover<'e, 'i> {
             engine,
             store,
             numbers: Numbers::new(Sorts { ints, booleans }),
-            solver: Solver::new(options.solver, memory.max(1)),
+            solver: Solver::new(&options.solver, memory.max(1)),
             limits: options.limits,
             deadline: None,
             interrupted,

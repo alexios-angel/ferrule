@@ -20,8 +20,7 @@ fn answers(text: &str, main: &str) -> Vec<String> {
     let compiled = compile_with("test.k", text, Some(main), read).unwrap();
     let engine = Engine::new(Definition::from_kore("test.k", compiled.kore()).unwrap()).unwrap();
     let limits = Limits { steps: 100_000, time: Duration::from_secs(60), memory: 256 << 20 };
-    let solver = std::env::var_os("FERRULE_Z3").unwrap_or_else(|| "z3".into());
-    let options = Options { solver: Path::new(&solver), limits };
+    let options = Options { limits, ..Options::default() };
     let (_, proofs) = prove(&engine, options, &mut || false);
     proofs.into_iter().map(|proof| shown(proof.answer, engine.definition())).collect()
 }

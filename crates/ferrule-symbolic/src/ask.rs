@@ -23,7 +23,7 @@ pub struct Asked<'a> {
     /// The program.
     pub program: TermId,
     /// How its questions are answered.
-    pub options: Options<'a>,
+    pub options: Options,
     /// The simplification rules that the last answer relies on without a proof, by file and line.
     pub trusted: Vec<String>,
 }
@@ -51,7 +51,12 @@ pub struct Case {
     pub writes: BTreeMap<String, String>,
 }
 
-impl Asked<'_> {
+impl<'a> Asked<'a> {
+    /// Asks about a program in this store.
+    pub fn new(engine: &'a Engine, store: Store, program: TermId, options: Options) -> Asked<'a> {
+        Asked { engine, store, program, options, trusted: Vec::new() }
+    }
+
     fn with<T>(
         &mut self,
         interrupted: Interrupted,

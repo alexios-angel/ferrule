@@ -12,7 +12,7 @@ use pyo3::inspect::PyStaticExpr;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use pyo3::{type_hint_identifier, type_hint_union};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 answer_type!(CheckAnswer, "Same", "Different", "GaveUp");
@@ -29,7 +29,6 @@ pub(crate) fn compare<'py>(
     facts: Facts,
     settings: &Settings,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let solver = solver(py)?;
     let [mut original, mut proposed] = programs.map(|program| {
         let language = &program.terms.language;
         let mut store = language.store();
@@ -38,15 +37,8 @@ pub(crate) fn compare<'py>(
     });
     let hinted = |hint| read_hint(hint, [&mut original.store, &mut proposed.store]);
     let matching = hints.iter().map(hinted).collect();
-    let mut pair = Pair {
-        original,
-        proposed,
-        facts,
-        matching,
-        options: settings.options(&solver),
-        trusted: Vec::new(),
-        refused: None,
-    };
+    let mut pair = Pair::new(original, proposed, settings.options(solver(py)?));
+    (pair.facts, pair.matching) = (facts, matching);
     let answer = detached(py, |interrupted| ferrule_check::equivalent(&mut pair, interrupted))?;
     let original = Terms::new(&programs[0].terms.language, pair.original.store);
     let proposed = Terms::new(&programs[1].terms.language, pair.proposed.store);
@@ -79,19 +71,10 @@ pub(crate) fn check<'py>(
     rule: &Term,
     settings: &Settings,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let solver = solver(py)?;
     let language = &rule.terms.language;
     let mut store = language.store();
     let term = rule.copy_to(&mut store);
-    let mut rule = Rule {
-        engine: &language.engine,
-        store,
-        term,
-        options: settings.options(&solver),
-        types: None,
-        values: None,
-        trusted: BTreeSet::new(),
-    };
+    let mut rule = Rule::new(&language.engine, store, term, settings.options(solver(py)?));
     let answer = detached(py, |interrupted| ferrule_check::check_rule(&mut rule, interrupted))?;
     let extra = trusting(py, rule.trusted)?;
     if let Ok(Verdict::Different(_)) = answer {

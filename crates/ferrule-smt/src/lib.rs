@@ -45,6 +45,11 @@ pub struct Query {
     pub wanted: Vec<String>,
 }
 
+/// The Z3 to run: the program that `FERRULE_Z3` names in the environment, or else `z3`.
+pub fn z3() -> PathBuf {
+    std::env::var_os("FERRULE_Z3").map_or_else(|| "z3".into(), PathBuf::from)
+}
+
 /// A running Z3.
 pub struct Solver {
     program: PathBuf,

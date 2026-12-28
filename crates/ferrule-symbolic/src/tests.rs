@@ -4,7 +4,6 @@ use crate::hooks::Rules;
 use crate::op::{Op, compute, ones};
 use crate::question::{Possible, Question};
 use crate::value::{Input, ValueId, Values};
-use ferrule_engine::Limits;
 use num_bigint::BigUint;
 use proptest::prelude::*;
 
@@ -176,11 +175,7 @@ proptest! {
 /// Z3 has to understand every operation as we do. It gets an input and is asked for another result.
 #[test]
 fn z3_computes_the_same() {
-    let options = crate::Options {
-        solver: std::path::Path::new("z3"),
-        limits: Limits::default(),
-        save_queries: None,
-    };
+    let options = crate::Options::default();
     let mut runner = proptest::test_runner::TestRunner::default();
     let given = (plain(), 0..1u32 << WIDTH, 0..1u32 << WIDTH);
     let result = runner.run(&given, |(plain, x, y)| {

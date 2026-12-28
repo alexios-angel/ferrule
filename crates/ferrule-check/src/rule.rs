@@ -5,7 +5,7 @@
 //! counterexample says what the code in each hole does.
 
 use crate::decide::equivalent;
-use crate::pair::{Facts, Pair, Program, Verdict};
+use crate::pair::{Pair, Program, Verdict};
 use ferrule_engine::{Engine, Interrupted};
 use ferrule_symbolic::{GaveUp, Options, stopped};
 use ferrule_term::{Store, TermId, View};
@@ -21,13 +21,21 @@ pub struct Rule<'a> {
     /// A term that the definition can turn into a list of `ruleCase(…)`.
     pub term: TermId,
     /// How the question is answered.
-    pub options: Options<'a>,
+    pub options: Options,
     /// The types that a difference is about, as a map.
     pub types: Option<TermId>,
     /// What the holes and the variables have in a difference, as a map.
     pub values: Option<TermId>,
     /// The simplification rules that the answer relies on without a proof.
     pub trusted: BTreeSet<String>,
+}
+
+impl<'a> Rule<'a> {
+    /// Asks about the rule in this store.
+    pub fn new(engine: &'a Engine, store: Store, term: TermId, options: Options) -> Rule<'a> {
+        let trusted = BTreeSet::new();
+        Rule { engine, store, term, options, types: None, values: None, trusted }
+    }
 }
 
 /// Whether the new code can stand wherever the old code can.
@@ -71,18 +79,12 @@ fn check_case(
     [before, after]: [TermId; 2],
     interrupted: Interrupted,
 ) -> Result<Checked, GaveUp> {
-    let (engine, options) = (rule.engine, rule.options);
+    let engine = rule.engine;
     let mut other = engine.definition().new_store();
     let [after] = other.import(&rule.store, [after]);
-    let mut pair = Pair {
-        matching: Vec::new(),
-        original: Program { engine, store: std::mem::take(&mut rule.store), term: before },
-        proposed: Program { engine, store: other, term: after },
-        facts: Facts::default(),
-        options,
-        trusted: Vec::new(),
-        refused: None,
-    };
+    let original = Program { engine, store: std::mem::take(&mut rule.store), term: before };
+    let proposed = Program { engine, store: other, term: after };
+    let mut pair = Pair::new(original, proposed, rule.options.clone());
     let mut answer = equivalent(&mut pair, interrupted);
     rule.store = pair.original.store;
     if let Ok(Verdict::Different(found)) = &mut answer

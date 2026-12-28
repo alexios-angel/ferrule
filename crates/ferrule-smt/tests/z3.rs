@@ -1,15 +1,14 @@
 //! Questions to the real Z3. `FERRULE_Z3` names the program if it isn't in the `PATH`.
 
-use ferrule_smt::{Answer, Query, Reason, Solver};
-use std::path::{Path, PathBuf};
+use ferrule_smt::{Answer, Query, Reason, Solver, z3};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 const STEPS: u64 = 10_000_000;
 const TIME: Duration = Duration::from_secs(20);
 
 fn solver() -> Solver {
-    let program = std::env::var_os("FERRULE_Z3").map_or_else(|| "z3".into(), PathBuf::from);
-    Solver::new(&program, 512)
+    Solver::new(&z3(), 512)
 }
 
 fn query(text: &str, wanted: &[&str]) -> Query {

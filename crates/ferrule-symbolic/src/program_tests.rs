@@ -7,7 +7,7 @@ use crate::question::{Options, Question};
 use crate::side::{End, Side};
 use crate::state::State;
 use crate::value::{Input, Values};
-use ferrule_engine::{Engine, Limits};
+use ferrule_engine::Engine;
 use ferrule_front::Compiled;
 use ferrule_kore::Definition;
 use ferrule_term::TermId;
@@ -87,10 +87,8 @@ fn bytes(values: &mut Values, memory: &Memory, input: &mut Input) -> BTreeMap<Bi
 
 fn check(language: &Language, program: &str, inputs: Vec<Input>) -> Result<(), TestCaseError> {
     let (mut side, program) = language.program(program);
-    let options =
-        Options { solver: Path::new("z3"), limits: Limits::default(), save_queries: None };
     let mut interrupted = || false;
-    let mut question = Question::new(&options, Rules::default(), &mut interrupted);
+    let mut question = Question::new(&Options::default(), Rules::default(), &mut interrupted);
     let start = question.begin(&mut side, program).unwrap();
     let states = question.explore(&mut side, vec![start]);
     let states = states.map_err(|why| TestCaseError::reject(why.reason))?;
@@ -306,10 +304,8 @@ fn pcode_with_unknown_inputs_agrees_with_concrete_ones() {
 fn an_input_that_gives_something_else_is_refused() {
     let language = load("tree.k");
     let (mut side, program) = language.program("uint32 f(uint32 a) { return a & 0; }");
-    let options =
-        Options { solver: Path::new("z3"), limits: Limits::default(), save_queries: None };
     let mut interrupted = || false;
-    let mut question = Question::new(&options, Rules::default(), &mut interrupted);
+    let mut question = Question::new(&Options::default(), Rules::default(), &mut interrupted);
     question.begin(&mut side, program).unwrap();
     let zero = question.confirm(&mut side, program, (&BigUint::ZERO, 0));
     assert!(zero.is_ok());

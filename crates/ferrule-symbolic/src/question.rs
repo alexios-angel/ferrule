@@ -7,19 +7,25 @@ use crate::value::{Input, ValueId};
 use ferrule_engine::{Interrupted, Limits};
 use ferrule_smt::{Answer, Reason, Solver};
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// How questions are answered.
-#[derive(Clone, Copy)]
-pub struct Options<'a> {
+#[derive(Clone, Debug)]
+pub struct Options {
     /// The Z3 to ask.
-    pub solver: &'a Path,
+    pub solver: PathBuf,
     /// What a question may use.
     pub limits: Limits,
     /// A folder that gets a file for each question to Z3, for others to check.
-    pub save_queries: Option<&'a Path>,
+    pub save_queries: Option<PathBuf>,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options { solver: ferrule_smt::z3(), limits: Limits::default(), save_queries: None }
+    }
 }
 
 /// Whether there is an input for which some conditions hold.
@@ -80,10 +86,10 @@ impl<'i> Question<'i> {
             interrupted,
             deadline: Instant::now().checked_add(limits.time),
             steps_left: limits.steps,
-            program: options.solver.to_owned(),
+            program: options.solver.clone(),
             solver: None,
             asked: 0,
-            save_queries: options.save_queries.map(Path::to_owned),
+            save_queries: options.save_queries.clone(),
         }
     }
 
