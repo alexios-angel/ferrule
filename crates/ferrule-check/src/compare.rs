@@ -105,12 +105,11 @@ pub(crate) fn observe(
 ) -> Result<Seen, GaveUp> {
     let end = question.end(side, configuration);
     let mut calls = Vec::new();
-    for call in side.calls(configuration) {
+    for call in side.calls(configuration)? {
         calls.push(observe_call(question, side, &call)?);
     }
-    let memory = side.cell(configuration, "<memory>");
-    let memory = memory.ok_or_else(|| GaveUp::because("the configuration has no <memory>"))?;
-    Ok(Seen { end, calls, memory: read_memory(question, side, memory)? })
+    let memory = read_memory(question, side, side.needed_cell(configuration, "<memory>")?)?;
+    Ok(Seen { end, calls, memory })
 }
 
 fn observe_call(question: &mut Question, side: &Side, call: &Call) -> Result<SeenCall, GaveUp> {

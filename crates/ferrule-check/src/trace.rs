@@ -43,18 +43,23 @@ fn at(side: &Side, term: TermId) -> Option<i64> {
 fn progress(side: &mut Side, term: TermId, what: &What) -> Option<TermId> {
     match what {
         What::Target(call) | What::Argument(call, _) => {
-            (side.calls(term).len() > *call).then_some(TermId::TRUE)
+            (count(side, term) > *call).then_some(TermId::TRUE)
         }
         What::Memory(address) => {
             let memory = side.cell(term, "<memory>")?;
             byte(side, memory, address)
         }
-        What::MemoryAtCall(call, address) if side.calls(term).len() <= *call => {
+        What::MemoryAtCall(call, address) if count(side, term) <= *call => {
             let memory = side.cell(term, "<memory>")?;
             byte(side, memory, address)
         }
         _ => None,
     }
+}
+
+/// How many calls a program has made.
+fn count(side: &Side, term: TermId) -> usize {
+    side.calls(term).map_or(0, |calls| calls.len())
 }
 
 /// The byte that a memory without unknown values has at an address.
@@ -81,7 +86,7 @@ fn byte(side: &mut Side, mut memory: TermId, Address(width, address): &Address) 
 
 /// What a program did there.
 pub(crate) fn describe(side: &mut Side, end: TermId, what: &What) -> Did {
-    let calls = side.calls(end);
+    let calls = side.calls(end).unwrap_or_default();
     let about = |words: &str, term: Option<TermId>, missing: &str| match term {
         Some(_) => Did { words: words.to_owned(), term },
         None => Did { words: missing.to_owned(), term },

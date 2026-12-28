@@ -194,10 +194,11 @@ impl Question<'_> {
             }
             _ => {}
         }
-        let count = side.calls(term).len();
         match side.cell(term, "<k>") {
             // Nothing else is wrong with it.
-            _ if count == MOST_CALLS => End::Open(format!("there are more than {count} calls")),
+            _ if side.calls(term).is_ok_and(|calls| calls.len() == MOST_CALLS) => {
+                End::Open(format!("there are more than {MOST_CALLS} calls"))
+            }
             Some(cell) => End::Open(format!("no rule fits this: {}", shorten(&side.print(cell)))),
             None => End::Open("the configuration has no cell <k>".to_owned()),
         }

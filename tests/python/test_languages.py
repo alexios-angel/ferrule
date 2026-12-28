@@ -6,10 +6,11 @@ from pathlib import Path
 import pytest
 
 from conftest import RECORDED
-from ferrule import Definition, DefinitionError
+from ferrule import Definition, DefinitionError, GaveUp, equivalent
 from programs import PLUS
 
 IMP = RECORDED / "imp/imp.k"
+SUMS = (Path(__file__).parents[2] / "examples/sums.k").read_text()
 
 COUNTER = """
 requires "words.k"
@@ -89,6 +90,29 @@ def test_the_files_can_be_data() -> None:
         Definition.from_k_text(COUNTER, "counter.k")
     with pytest.raises(DefinitionError, match="there is no module 'OTHER'"):
         Definition.from_k_text(WORDS, main="OTHER")
+
+
+CALLS, MEMORY = "<calls> .List </calls>", "<memory> nowhere </memory>"
+
+
+@pytest.mark.parametrize(
+    ("cell", "instead", "reason"),
+    [
+        (CALLS, "", "the configuration has no <calls>"),
+        (CALLS, "<call> .List </call>", "the configuration has no <calls>"),
+        (CALLS, "<calls> ListItem(1) </calls>", "the cell <calls> has something that isn't a call"),
+        (CALLS, "<calls> 1 </calls>", "the cell <calls> has something that isn't a call"),
+        (MEMORY, "", "the configuration has no <memory>"),
+        (MEMORY, "<memory> 1 </memory>", "the memory at the end isn't known"),
+    ],
+)
+def test_calls_and_memory_are_never_ignored(cell: str, instead: str, reason: str) -> None:
+    """Otherwise a mistake in a definition could look like a language without calls."""
+    assert cell in SUMS
+    sums = Definition.from_k_text(SUMS.replace(cell, instead), "sums.k")
+    answer = equivalent(sums.parse("x + x"), sums.parse("x * 2"))
+    assert isinstance(answer, GaveUp)
+    assert reason in answer.reason
 
 
 def test_a_language_from_kore_has_no_syntax(imp: Definition) -> None:

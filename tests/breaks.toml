@@ -312,6 +312,20 @@ new = "if a.calls.len().min(count) != b.calls.len().min(count) && count == 0 {"
 test = "test -p ferrule-check --test programs"
 
 [[break]]
+why = "a configuration without the cell for calls counts as one without calls"
+file = "crates/ferrule-symbolic/src/side.rs"
+old = """let calls = self.needed_cell(configuration, "<calls>")?;"""
+new = """let Ok(calls) = self.needed_cell(configuration, "<calls>") else { return Ok(Vec::new()) };"""
+test = "pytest tests/python/test_languages.py"
+
+[[break]]
+why = "what isn't a call is left out of the list of calls"
+file = "crates/ferrule-symbolic/src/side.rs"
+old = "items.iter().map(call).collect()"
+new = "Ok(items.iter().map(call).filter_map(Result::ok).collect())"
+test = "pytest tests/python/test_languages.py"
+
+[[break]]
 why = "the memory at the end is not compared"
 file = "crates/ferrule-check/src/compare.rs"
 old = "            self.memories(&original.memory, &proposed.memory, true, &What::Memory)?;\n"

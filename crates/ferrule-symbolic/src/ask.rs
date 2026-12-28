@@ -198,7 +198,7 @@ impl Question<'_> {
             && self.context.values.as_number(value) == Some(wanted)
         {
             // Only what the calls give that there really are.
-            return self.input_term(side, index, side.calls(last).len());
+            return self.input_term(side, index, side.calls(last)?.len());
         }
         let reason = "Z3 has found an input, but running the program on it gives something else";
         Err(GaveUp::because(reason))
@@ -232,7 +232,7 @@ impl Question<'_> {
         let written = [("<registers>", "register"), ("<memory>", MEMORY)]
             .map(|(cell, name)| (name, self.written(side, state, cell)));
         let mut calls = Vec::new();
-        for call in side.calls(state.term) {
+        for call in side.calls(state.term)? {
             calls.push(self.call(side, &call));
         }
         let mut printer = Printer::new(&mut self.context.values);

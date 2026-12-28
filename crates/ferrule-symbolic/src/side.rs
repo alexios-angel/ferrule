@@ -150,17 +150,27 @@ impl Side<'_> {
         self.apply("answer", &[result, written, registers])
     }
 
-    /// Every call that a program has made: its target, its arguments, and the memory that it can see.
-    pub fn calls(&self, configuration: TermId) -> Vec<Call> {
-        let calls = self.cell(configuration, "<calls>").map(|calls| self.store.parts(calls));
-        let calls = calls.unwrap_or_default().into_iter();
-        let call = |call| match self.store.parts(call)[..] {
-            [target, arguments, memory] => {
-                Some(Call { target, arguments: self.store.parts(arguments), memory })
+    /// The content of a cell that a language has to have, even if it has no use for it. Otherwise a cell
+    /// with a wrong name would look like a language without calls or without memory.
+    pub fn needed_cell(&self, configuration: TermId, name: &str) -> Result<TermId, GaveUp> {
+        let missing = || GaveUp::because(format!("the configuration has no {name}"));
+        self.cell(configuration, name).ok_or_else(missing)
+    }
+
+    /// Every call that a program has made.
+    pub fn calls(&self, configuration: TermId) -> Result<Vec<Call>, GaveUp> {
+        let odd = || GaveUp::because("the cell <calls> has something that isn't a call");
+        let calls = self.needed_cell(configuration, "<calls>")?;
+        let View::List { items, .. } = self.store.view(calls) else { return Err(odd()) };
+        let call = |&call: &TermId| match self.store.view(call) {
+            View::App { symbol, args: &[target, arguments, memory] }
+                if self.engine.name(symbol) == "called" =>
+            {
+                Ok(Call { target, arguments: self.store.parts(arguments), memory })
             }
-            _ => None,
+            _ => Err(odd()),
         };
-        calls.filter_map(call).collect()
+        items.iter().map(call).collect()
     }
 
     /// A memory with these bytes, and zeros everywhere else.
