@@ -72,7 +72,3 @@ mypy_path = ["python", "tests", "tests/python", "tests/k", "tests/compilers"]
 
 [tool.ty.environment]
 root = ["python", "tests", "tests/python", "tests/k", "tests/compilers"]
-
-[tool.kernel-style-hooks.exempt]
-# A match over instructions or operations binds a few names in each case, and all of them count.
-many-locals = ["crates/ferrule-engine/src/replay.rs", "crates/ferrule-engine/src/replay/*"]
