@@ -33,6 +33,20 @@ fn threads_share_a_language() {
     });
 }
 
+#[test]
+fn a_definition_can_have_its_own_numbers_or_none() {
+    let lamp = "module LAMP\n syntax Lamp ::= \"on\" | \"off\"\n rule on => off\nendmodule";
+    let lamp = Language::from_k("lamp.k", lamp, None).unwrap();
+    assert!(run(&lamp, "on").contains("<k> off </k>"));
+    let count = "module COUNT
+        syntax Number ::= r\"[0-9]+\" [token]
+        configuration <k> $PGM:Number </k> <last> 0 </last>
+        rule <k> N:Number => .K </k> <last> _ => N </last>
+    endmodule";
+    let count = Language::from_k("count.k", count, None).unwrap();
+    assert!(run(&count, "7").contains("<last> 7 </last>"));
+}
+
 /// What is said about a language that can't be loaded.
 fn problem(language: Result<Language, Error>) -> String {
     language.err().expect("something is wrong here").to_string()

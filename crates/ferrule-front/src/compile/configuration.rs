@@ -15,19 +15,19 @@ use crate::term::{CellId, Term};
 impl Compiler<'_> {
     pub(super) fn add_configuration(&mut self) -> Result<(), Problem> {
         let (module, place, text) = self.written_configuration()?;
-        let mut written = cells::read(place, &text)?;
-        let more = |name: &str, inside| Written {
-            place,
-            name: name.to_owned(),
-            attributes: Attributes::default(),
-            inside,
-        };
-        written.push(more("generatedCounter", Inside::Text(place, "0".to_owned())));
-        let top = more("generatedTop", Inside::Cells(written));
-        let visible = self.modules.visible(module, false);
-        let grammar = Grammar::for_rules(&self.language, &self.sentences(&visible), &visible, &[])?;
         let mut rules = String::new();
-        self.add_cell(&grammar, &top, &mut rules)?;
+        let mut cells = self.add_cells(module, place, &text, &mut rules)?;
+        // That module may not know what a number is, or have its own.
+        let integers = self.modules.find("INT-SYNTAX").expect("the library is always there");
+        let counter = "<generatedCounter> 0 </generatedCounter>";
+        cells.extend(self.add_cells(integers, place, counter, &mut rules)?);
+        let top = Written {
+            place,
+            name: "generatedTop".to_owned(),
+            attributes: Attributes::default(),
+            inside: Inside::Cells(Vec::new()),
+        };
+        self.cells.add(&mut self.language, &top, cells, None)?;
         self.cells.finish();
         self.add_stream_rules(&rules)
     }
@@ -50,6 +50,19 @@ impl Compiler<'_> {
             Some((module, text)) => (module, text.place, text.text.clone()),
             None => (self.main, Place::default(), "<k> $PGM:K </k>".to_owned()),
         })
+    }
+
+    /// Adds the cells in a text, which is read with what a module knows.
+    fn add_cells(
+        &mut self,
+        module: usize,
+        place: Place,
+        text: &str,
+        rules: &mut String,
+    ) -> Result<Vec<CellId>, Problem> {
+        let visible = self.modules.visible(module, false);
+        let grammar = Grammar::for_rules(&self.language, &self.sentences(&visible), &visible, &[])?;
+        cells::read(place, text)?.iter().map(|cell| self.add_cell(&grammar, cell, rules)).collect()
     }
 
     fn add_cell(
