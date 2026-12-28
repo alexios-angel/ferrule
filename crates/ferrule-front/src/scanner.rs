@@ -1,5 +1,6 @@
 //! Cuts a text into tokens. The longest one wins, then the one with the highest precedence.
 
+use logos::Logos;
 use regex_automata::hybrid::dfa::{Cache, DFA};
 use regex_automata::nfa::thompson;
 use regex_automata::util::syntax;
@@ -101,17 +102,14 @@ impl Scanner {
     }
 }
 
-/// Goes past space and comments, which every language has in K if it doesn't say otherwise.
-fn skip(text: &str, mut at: usize) -> usize {
-    loop {
-        at = text.len() - text[at..].trim_start_matches([' ', '\t', '\n', '\r']).len();
-        let rest = &text[at..];
-        if rest.starts_with("//") {
-            at += rest.find('\n').unwrap_or(rest.len());
-        } else if let Some(end) = rest.strip_prefix("/*").and_then(|inside| inside.find("*/")) {
-            at += end + 4;
-        } else {
-            return at;
-        }
-    }
+/// Space and comments, which every language has in K if it doesn't say otherwise.
+#[derive(Logos)]
+#[logos(skip(r"[ \t\n\r]+|//[^\n]*|/\*([^*]|\*+[^*/])*\*+/", allow_greedy = true))]
+enum Space {}
+
+/// Goes past space and comments.
+fn skip(text: &str, at: usize) -> usize {
+    let mut lexer = Space::lexer(&text[at..]);
+    // The first piece that is something else starts where they end.
+    lexer.next().map_or(text.len(), |_| at + lexer.span().start)
 }
