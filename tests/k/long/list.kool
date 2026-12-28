@@ -1,0 +1,35 @@
+// Lists of objects that are built, turned around and summed.
+class Node {
+  var value, next;
+  method Node(v, n) { value = v; next = n; }
+  method getValue() { return value; }
+  method getNext() { return next; }
+  method link(n) { next = n; }
+}
+class List {
+  var head, size;
+  method List() { head = 0; size = 0; }
+  method add(v) { head = new Node(v, head); size = size + 1; }
+  method turn() {
+    var done = 0, node = head;
+    for (var i = 0; i < size; ++i) {
+      var rest = node.getNext();
+      node.link(done);
+      done = node; node = rest;
+    }
+    head = done;
+  }
+  method sum() {
+    var total = 0, node = head;
+    for (var i = 0; i < size; ++i) { total = 2 * total % 1009 + node.getValue(); node = node.getNext(); }
+    return total;
+  }
+}
+class Main {
+  method Main() {
+    var list = new List();
+    for (var i = 0; i < 60; ++i) { list.add(i * i % 31); }
+    for (var i = 0; i < 12; ++i) { list.turn(); print(list.sum(), " "); }
+    print("\n");
+  }
+}

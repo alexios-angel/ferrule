@@ -1,0 +1,11 @@
+// Adds up the numbers from 1 to n.
+
+function main() {
+  var n = 100000;
+  var sum = 0;
+  while (n > 0) {
+    sum = sum + n;
+    n = n - 1;
+  }
+  print(sum);
+}

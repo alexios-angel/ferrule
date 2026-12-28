@@ -1,0 +1,13 @@
+// The most value that fits into a bag, by dynamic programming.
+function main() {
+  var best[121], weight[12], value[12];
+  for (var i = 0; i < 12; ++i) { weight[i] = 3 + (i * 7) % 11; value[i] = 10 + (i * 13) % 17; }
+  for (var w = 0; w <= 120; ++w) { best[w] = 0; }
+  for (var i = 0; i < 12; ++i) {
+    for (var w = 120; w >= weight[i]; w = w - 1) {
+      var with = best[w - weight[i]] + value[i];
+      if (with > best[w]) { best[w] = with; } else { }
+    }
+  }
+  print(best[60], " ", best[120], "\n");
+}

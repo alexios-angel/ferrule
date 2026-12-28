@@ -1,0 +1,28 @@
+// Accounts of two kinds, and exceptions when there is too little money.
+class Account {
+  var money;
+  method Account(m) { money = m; }
+  method left() { return money; }
+  method fee(m) { return m / 100; }
+  method take(m) {
+    if (money < m + fee(m)) { throw m; } else { }
+    money = money - m - fee(m);
+  }
+  method give(m) { money = money + m; }
+}
+class Savings extends Account {
+  method Savings(m) { super.Account(m); }
+  method fee(m) { return 1 + super.fee(m); }
+}
+class Main {
+  method Main() {
+    var a = new Account(5000), b = new Savings(3000), failed = 0;
+    for (var i = 0; i < 500; ++i) {
+      var m = (i * 37) % 400;
+      try {
+        if (i % 3 == 0) { a.take(m); b.give(m); } else { b.take(m); a.give(m); }
+      } catch(e) { failed = failed + e; }
+    }
+    print(a.left(), " ", b.left(), " ", failed, "\n");
+  }
+}

@@ -1,0 +1,40 @@
+// A small machine with registers runs a program that sums the remainders of squares.
+function load(code) {
+  var c = 0;
+  c = put(code, c, 0, 0, 900);  // r0 = 900
+  c = put(code, c, 0, 1, 0);    // r1 = 0
+  c = put(code, c, 0, 3, 7);    // r3 = 7
+  c = put(code, c, 6, 2, 0);    // r2 = r0
+  c = put(code, c, 5, 2, 0);    // r2 = r2 * r0
+  c = put(code, c, 7, 2, 3);    // r2 = r2 % r3
+  c = put(code, c, 1, 1, 2);    // r1 = r1 + r2
+  c = put(code, c, 2, 0, 1);    // r0 = r0 - 1
+  c = put(code, c, 3, 0, 9);    // if r0 != 0, go to 9
+  c = put(code, c, 4, 0, 0);    // stop
+  return c;
+}
+function put(code, at, op, a, b) {
+  code[at] = op; code[at + 1] = a; code[at + 2] = b;
+  return at + 3;
+}
+function execute(code, r) {
+  var pc = 0, steps = 0, running = true;
+  while (running) {
+    var op = code[pc], a = code[pc + 1], b = code[pc + 2];
+    pc = pc + 3; steps = steps + 1;
+    if (op == 0) { r[a] = b; }
+    else { if (op == 1) { r[a] = r[a] + r[b]; }
+    else { if (op == 2) { r[a] = r[a] - b; }
+    else { if (op == 3) { if (r[a] != 0) { pc = b; } else { } }
+    else { if (op == 4) { running = false; }
+    else { if (op == 5) { r[a] = r[a] * r[b]; }
+    else { if (op == 6) { r[a] = r[b]; }
+    else { r[a] = r[a] % r[b]; } } } } } } }
+  }
+  return steps;
+}
+function main() {
+  var code[40], r[4];
+  load(code);
+  print(execute(code, r), " ", r[1], "\n");
+}

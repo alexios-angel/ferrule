@@ -1,0 +1,12 @@
+// Moves a tower from one peg to another one, and counts how often each peg gets a disk.
+function move(n, from, to, other, pegs) {
+  if (n == 0) { return 0; } else { }
+  var moves = move(n - 1, from, other, to, pegs);
+  pegs[to] = pegs[to] + n;
+  return moves + 1 + move(n - 1, other, to, from, pegs);
+}
+function main() {
+  var pegs[3];
+  for (var i = 0; i < 3; ++i) { pegs[i] = 0; }
+  print(move(12, 0, 2, 1, pegs), " ", pegs[0], " ", pegs[1], " ", pegs[2], "\n");
+}

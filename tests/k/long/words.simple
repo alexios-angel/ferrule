@@ -1,0 +1,14 @@
+// Puts texts together, and compares them.
+function repeat(text, times) {
+  var all = "";
+  for (var i = 0; i < times; ++i) { all = all + text; }
+  return all;
+}
+function main() {
+  var same = 0;
+  for (var i = 0; i < 400; ++i) {
+    var a = repeat("ab", i % 13), b = repeat("abab", i % 7);
+    if (a == b) { same = same + 1; } else { }
+  }
+  print(same, "\n");
+}

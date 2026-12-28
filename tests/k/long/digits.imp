@@ -1,0 +1,12 @@
+int n, m, q, s, k;
+n = 200000;
+while (!(n <= 0)) {
+  m = n;
+  while (!(m <= 0)) {
+    q = m / 10;
+    k = q + q + q + q + q + q + q + q + q + q;
+    while (!(m <= k)) { s = s + 1; k = k + 1; }
+    m = q;
+  }
+  n = n + -1;
+}

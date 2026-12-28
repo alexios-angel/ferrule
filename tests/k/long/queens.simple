@@ -1,0 +1,15 @@
+function safe(q, row, col) {
+  for (var i = 0; i < row; ++i) {
+    if (q[i] == col || q[i] - col == row - i || col - q[i] == row - i) { return false; } else { }
+  }
+  return true;
+}
+function place(q, row, n) {
+  if (row == n) { return 1; } else { }
+  var count = 0;
+  for (var col = 0; col < n; ++col) {
+    if (safe(q, row, col)) { q[row] = col; count = count + place(q, row + 1, n); } else { }
+  }
+  return count;
+}
+function main() { var q[8]; print(place(q, 0, 7), "\n"); }

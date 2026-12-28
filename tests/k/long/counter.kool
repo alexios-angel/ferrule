@@ -1,0 +1,6 @@
+class Counter { var n; method Counter() { n = 0; } method add(k) { n = n + k; return n; } method get() { return n; } }
+class Main { method Main() {
+  var c = new Counter(), i = 0;
+  while (i < 2000) { c.add(i % 7); i = i + 1; }
+  print(c.get(), "\n");
+} }

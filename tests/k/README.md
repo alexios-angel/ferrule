@@ -41,10 +41,17 @@ K can't read two in a row when its input is given at once.
 
 ## Comparing the speed
 
-    ./speed.py FOLDER
+    ./speed.py FOLDER [PROGRAM...]
 
-This runs `sum.imp`, `loop.simple` and `loop.kool` with a large number, in K's own compiled code and
-in Ferrule. What K compiles stays in `FOLDER`. The first run takes several minutes for that.
+This runs the programs in `long`, or only those that are named, in K's own compiled code and in Ferrule.
+K compiles its rules with `-O2`, the fastest it offers. Both start with the same configuration, and have
+to end in the same one after the same number of steps. The time is the shortest of three runs, without
+what it takes to load the definition. What K compiles stays in `FOLDER`, and the first run takes several
+minutes for that. Ferrule has to be there already: `cargo build --release`.
+
+The programs were written for this, to have loops, calls, arrays, strings, lists, objects and
+exceptions. `collatz.imp` and `primes.imp` are K's own samples with larger numbers, so K's licence covers
+them.
 
 ## Recording again
 

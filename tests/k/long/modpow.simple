@@ -1,0 +1,10 @@
+function power(b, e, m) {
+  var r = 1;
+  while (e > 0) { if (e % 2 == 1) { r = r * b % m; } else { } b = b * b % m; e = e / 2; }
+  return r;
+}
+function main() {
+  var s = 0;
+  for (var i = 1; i < 1500; ++i) { s = (s + power(i, 1000000006, 1000000007) * i) % 1000000007; }
+  print(s, "\n");
+}

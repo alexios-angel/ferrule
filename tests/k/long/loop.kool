@@ -1,0 +1,13 @@
+// Adds up the numbers from 1 to n.
+
+class Main {
+  method Main() {
+    var n = 100000;
+    var sum = 0;
+    while (n > 0) {
+      sum = sum + n;
+      n = n - 1;
+    }
+    print(sum);
+  }
+}

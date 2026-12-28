@@ -1,0 +1,18 @@
+// Counts the right triangles whose sides are whole numbers up to n.
+int a, b, c, n, s, x, y, found;
+n = 60;  a = 1;
+while (a <= n) {
+  b = a;
+  while (b <= n) {
+    // s is a * a + b * b, one row at a time.
+    s = 0;  x = a;  y = 0;
+    while (!(x <= 0)) { s = s + a;  x = x + -1; }
+    x = b;
+    while (!(x <= 0)) { s = s + b;  x = x + -1; }
+    c = 0;  y = 0;
+    while (!(s <= y)) { y = y + c + c + 1;  c = c + 1; }
+    if (y <= s && c <= n) { found = found + 1; } else {}
+    b = b + 1;
+  }
+  a = a + 1;
+}

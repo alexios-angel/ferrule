@@ -1,0 +1,8 @@
+class Shape { method Shape() { } method area(x) { return 0; } }
+class Square extends Shape { method Square() { } method area(x) { return x * x; } }
+class Double extends Square { method Double() { } method area(x) { return 2 * super.area(x); } }
+class Main { method Main() {
+  var a = new Square(), b = new Double(), s = 0;
+  for (var i = 0; i < 700; ++i) { s = s + a.area(i) + b.area(i); }
+  print(s, "\n");
+} }

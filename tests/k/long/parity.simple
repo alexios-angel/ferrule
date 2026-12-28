@@ -1,0 +1,8 @@
+// Two functions that call each other, and so get deep.
+function even(n) { if (n == 0) { return true; } else { return odd(n - 1); } }
+function odd(n) { if (n == 0) { return false; } else { return even(n - 1); } }
+function main() {
+  var count = 0;
+  for (var i = 0; i < 300; ++i) { if (even(i)) { count = count + 1; } else { } }
+  print(count, "\n");
+}
