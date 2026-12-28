@@ -59,7 +59,7 @@ const SHORT: u64 = 64;
 /// Replaying this many steps saves more time than it takes to start with it.
 const WORTH_IT: u64 = 1000;
 /// A run that may not apply more rules than this is over before its recordings have paid off.
-const SHORT_RUN: u64 = if SMALL { 0 } else { 1 << 18 };
+const SHORT_RUN: u64 = if SMALL { 1 } else { 1 << 18 };
 /// A longer recording isn't worth it.
 const LONGEST: u64 = 10_000;
 /// More integers than this in one configuration take too long to put in and out.
