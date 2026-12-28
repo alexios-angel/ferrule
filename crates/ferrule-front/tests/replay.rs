@@ -13,6 +13,7 @@ use ferrule_kore::Definition;
 use ferrule_term::{Store, TermId};
 use proptest::prelude::*;
 use std::fmt::Write;
+use std::path::Path;
 
 /// Nothing is unknown here. A run that is ready for unknown values does every step by itself.
 struct Nothing;
@@ -33,9 +34,8 @@ struct Language {
 }
 
 impl Language {
-    fn new(language: &str, file: &str) -> Language {
-        let path = folder(language).join(file);
-        let compiled = ferrule_front::compile(&path.to_string_lossy(), &read(&path), None).unwrap();
+    fn new(path: &Path) -> Language {
+        let compiled = ferrule_front::compile(&path.to_string_lossy(), &read(path), None).unwrap();
         let definition = Definition::from_kore("compiled.kore", compiled.kore()).unwrap();
         let engine = Engine::new(definition).unwrap_or_else(|refusal| panic!("{refusal}"));
         Language { compiled, engine }
@@ -324,8 +324,8 @@ impl Imp {
 }
 
 /// Checks a language with random programs. `PROPTEST_CASES` can ask for more of them.
-fn check(language: &str, file: &str, program: impl Fn(u64) -> String) {
-    let language = Language::new(language, file);
+fn check(definition: &Path, program: impl Fn(u64) -> String) {
+    let language = Language::new(definition);
     let cases = std::env::var("PROPTEST_CASES").ok().and_then(|cases| cases.parse().ok());
     proptest!(ProptestConfig::with_cases(cases.unwrap_or(64)), |(seed: u64, depth in 1000u64..60_000)| {
         language.check(&program(seed), depth);
@@ -334,7 +334,7 @@ fn check(language: &str, file: &str, program: impl Fn(u64) -> String) {
 
 /// Runs a SIMPLE program to its end, and checks that it prints this number.
 fn check_output(program: &str, wanted: i64) {
-    let simple = Language::new("simple", "simple-untyped.k");
+    let simple = Language::new(&folder("simple").join("simple-untyped.k"));
     let store = &mut store(&simple.engine);
     let start = simple.start(store, program);
     let run = simple.run(store, start, u64::MAX, u64::MAX).unwrap();
@@ -376,17 +376,23 @@ fn a_variable_can_have_a_second_name() {
 
 #[test]
 fn random_programs_do_the_same() {
-    check("simple", "simple-untyped.k", |seed| program(seed, "function"));
+    check(&folder("simple").join("simple-untyped.k"), |seed| program(seed, "function"));
 }
 
 #[test]
 fn random_programs_with_objects_do_the_same() {
-    check("kool", "kool-untyped.k", |seed| {
+    check(&folder("kool").join("kool-untyped.k"), |seed| {
         format!("class Main {{\n{}}}\n", program(seed, "method"))
     });
 }
 
 #[test]
 fn random_programs_with_integers_do_the_same() {
-    check("imp", "imp.k", Imp::program);
+    check(&folder("imp").join("imp.k"), Imp::program);
+}
+
+#[test]
+fn random_changes_of_a_list_do_the_same() {
+    let queue = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/queue.k");
+    check(&queue, |seed| format!("30000 rounds from {}", seed % 2_147_483_647));
 }

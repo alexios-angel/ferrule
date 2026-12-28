@@ -10,7 +10,8 @@ use ferrule_kore::SortKind;
 use ferrule_term::{Collection, Int, SortId, Store, TermId, View};
 use hashbrown::HashMap;
 
-/// A list as far as it is known: items, maybe a list that isn't known, and more items.
+/// A list as far as it is known: items, maybe a list that isn't known, and more items. If there is no
+/// such list, all items are in `front`.
 #[derive(Default)]
 struct Pieces {
     front: Vec<Operand>,
@@ -457,6 +458,42 @@ impl Recording<'_> {
         })
     }
 
+    /// The same, with at least so many items at both ends. A list in the middle that has too few of
+    /// them is taken apart.
+    fn with_ends(
+        &mut self,
+        store: &mut Store,
+        list: TermId,
+        front: usize,
+        back: usize,
+    ) -> Option<Pieces> {
+        let pieces = self.pieces(store, list)?;
+        let missing =
+            front.saturating_sub(pieces.front.len()) + back.saturating_sub(pieces.back.len());
+        let Some(middle) = pieces.middle.filter(|_| missing > 0) else { return Some(pieces) };
+        let size = self.own_size(store, middle)?;
+        let missing = Operand::Known(i64::try_from(missing).ok()?);
+        let is_short = self.is_true(store, Question::Less(size, missing));
+        if is_short { self.take_apart(store, pieces) } else { Some(pieces) }
+    }
+
+    /// Takes the list in the middle apart, so that all items are in front.
+    fn take_apart(&mut self, store: &mut Store, mut pieces: Pieces) -> Option<Pieces> {
+        let Some(list) = pieces.middle.take() else { return Some(pieces) };
+        let whole = self.now_term(store, list);
+        let own = items(store, whole).to_vec();
+        let size = self.own_size(store, list)?;
+        self.is_true(store, Question::Equal(size, Operand::Known(i64::try_from(own.len()).ok()?)));
+        for (item, place) in own.into_iter().zip(0..) {
+            pieces.front.push(match list {
+                Operand::KnownTerm(_) => Operand::KnownTerm(item),
+                _ => Operand::Value(self.value(store, Origin::Item([list], place))),
+            });
+        }
+        pieces.front.append(&mut pieces.back);
+        Some(pieces)
+    }
+
     fn join(&mut self, store: &mut Store, sort: SortId, pieces: Pieces) -> Operand {
         let Pieces { front: mut parts, middle, back } = pieces;
         if let (Some(middle), true, true) = (middle, parts.is_empty(), back.is_empty()) {
@@ -482,6 +519,9 @@ impl Recording<'_> {
         let (rest, more) = match self.origin(of) {
             Some(Origin::Joined { parts, middle: Some(at), .. }) => {
                 (parts[at - 1], parts.len() - 1)
+            }
+            Some(Origin::Joined { parts, middle: None, .. }) => {
+                return Some(store.small_int(i64::try_from(parts.len()).ok()?));
             }
             _ => (of, 0),
         };
@@ -511,29 +551,17 @@ impl Recording<'_> {
         })
     }
 
-    /// Whether a list that isn't known has at least so many items.
-    fn has_items(&mut self, store: &mut Store, list: Operand, least: usize) -> Option<bool> {
-        let size = self.own_size(store, list)?;
-        let least = Operand::Known(i64::try_from(least).ok()?);
-        Some(!self.is_true(store, Question::Less(size, least)))
-    }
-
     /// An item of a list, counted from the end if `place` is negative.
     fn item(&mut self, store: &mut Store, list: TermId, place: i64) -> Option<TermId> {
-        let Pieces { front, middle, back } = self.pieces(store, list)?;
         let from_end = place < 0;
         let at = usize::try_from(if from_end { -1 - place } else { place }).ok()?;
-        let own = match from_end {
-            true => back.iter().rev().nth(at),
-            false => front.get(at),
-        };
-        if let Some(&own) = own {
+        let ends = if from_end { (0, at + 1) } else { (at + 1, 0) };
+        let Pieces { front, middle, back } = self.with_ends(store, list, ends.0, ends.1)?;
+        let own = if from_end && middle.is_some() { back } else { front };
+        if let Some(&own) = if from_end { own.iter().rev().nth(at) } else { own.get(at) } {
             return Some(self.form(store, own));
         }
-        let (list, at) = (middle?, at - if from_end { back.len() } else { front.len() });
-        if !self.has_items(store, list, at + 1)? {
-            return None;
-        }
+        let (list, at) = (middle?, at - own.len());
         let whole = self.now_term(store, list);
         let View::List { sort, items } = store.view(whole) else { return None };
         let item = items[if from_end { items.len() - 1 - at } else { at }];
@@ -563,43 +591,55 @@ impl Recording<'_> {
         &mut self,
         store: &mut Store,
         list: TermId,
-        mut front: usize,
-        mut back: usize,
+        front: usize,
+        back: usize,
     ) -> Option<TermId> {
         let sort = self.sort_of(store, list);
-        let mut pieces = self.pieces(store, list)?;
-        let own = front.min(pieces.front.len());
-        pieces.front.drain(..own);
-        front -= own;
-        let own = back.min(pieces.back.len());
-        pieces.back.truncate(pieces.back.len() - own);
-        back -= own;
-        if front + back > 0 {
-            let list = pieces.middle?;
-            if !self.has_items(store, list, front + back)? {
-                return None;
-            }
-            let whole = self.now_term(store, list);
-            let left = items(store, whole);
-            let left = left[front..left.len() - back].to_vec();
-            let left = store.list(sort, &left);
-            pieces.middle = Some(match list {
-                Operand::KnownTerm(_) => Operand::KnownTerm(left),
-                _ => {
-                    let ends = [front, back].map(u32::try_from);
-                    let origin = Origin::Range([list], ends[0].ok()?, ends[1].ok()?);
-                    Operand::Value(self.value(store, origin))
-                }
-            });
+        let mut pieces = self.with_ends(store, list, front, back)?;
+        if let Some(middle) = pieces.middle {
+            let ends =
+                (front.saturating_sub(pieces.front.len()), back.saturating_sub(pieces.back.len()));
+            pieces.front.drain(..front.min(pieces.front.len()));
+            pieces.back.truncate(pieces.back.len().saturating_sub(back));
+            pieces.middle = Some(self.shorter(store, sort, middle, ends)?);
+        } else {
+            let end = pieces.front.len().checked_sub(back)?;
+            pieces.front = pieces.front.get(front..end)?.to_vec();
         }
         let rest = self.join(store, sort, pieces);
         Some(self.form(store, rest))
+    }
+
+    /// A list that isn't known, but has at least as many items as it loses at each end.
+    fn shorter(
+        &mut self,
+        store: &mut Store,
+        sort: SortId,
+        list: Operand,
+        (front, back): (usize, usize),
+    ) -> Option<Operand> {
+        if (front, back) == (0, 0) {
+            return Some(list);
+        }
+        if let Operand::KnownTerm(known) = list {
+            let left = items(store, known);
+            let left = left[front..left.len() - back].to_vec();
+            return Some(Operand::KnownTerm(store.list(sort, &left)));
+        }
+        let origin = Origin::Range([list], u32::try_from(front).ok()?, u32::try_from(back).ok()?);
+        Some(Operand::Value(self.value(store, origin)))
     }
 
     /// Two lists put together. None if there is something unknown between known items.
     fn concat(&mut self, store: &mut Store, a: TermId, b: TermId) -> Option<TermId> {
         let sort = self.sort_of(store, a);
         let (mut a, mut b) = (self.pieces(store, a)?, self.pieces(store, b)?);
+        // Between two lists that aren't known, there can be no others.
+        match (a.middle, b.middle) {
+            (Some(Operand::KnownTerm(_)), Some(_)) => a = self.take_apart(store, a)?,
+            (Some(_), Some(Operand::KnownTerm(_))) => b = self.take_apart(store, b)?,
+            _ => {}
+        }
         let pieces = match (a.middle, b.middle) {
             (_, None) => {
                 a.back.append(&mut b.front);

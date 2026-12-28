@@ -611,3 +611,10 @@ file = "crates/ferrule-engine/src/replay/young.rs"
 old = "            self.grow_values(store, map);\n"
 new = "            self.grow_values(store, map);\n            self.maps[map].log.clear();\n"
 test = "test -p ferrule-engine --lib"
+
+[[break]]
+why = "a short list is taken apart without asking how long it is"
+file = "crates/ferrule-engine/src/replay/collections.rs"
+old = "        self.is_true(store, Question::Equal(size, Operand::Known(i64::try_from(own.len()).ok()?)));\n"
+new = "        let _ = size;\n"
+test = "test -p ferrule-front --test replay"
