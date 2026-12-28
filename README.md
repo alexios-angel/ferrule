@@ -531,6 +531,15 @@ cargo bench -p ferrule-prove      # claims
 
 `tests/k/speed.py` compares Ferrule's speed with the real K's. It needs podman.
 
+Whenever something has changed, `uv run` compiles the Python package with every optimisation, which takes
+minutes. This is quicker while you try things out:
+
+```sh
+uv sync --no-install-project                             # once
+uv run --no-sync maturin develop --uv                    # after each change in Rust or in definitions/
+uv run --no-sync pytest tests/python/test_questions.py   # whatever you want to run
+```
+
 ## 📜 Licence and thanks
 
 [Apache-2.0 WITH LLVM-exception](LICENSE). Ferrule stands on the ideas and the documentation of the
