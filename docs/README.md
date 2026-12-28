@@ -10,6 +10,8 @@ says what Ferrule is and how to get it. [The design](design.md) says why it is a
 - [Check a rewrite rule](#check-a-rewrite-rule)
 - [About every answer](#about-every-answer)
 - [Prove a claim](#prove-a-claim)
+- [Bring your own language](#bring-your-own-language)
+- [From Rust](#from-rust)
 - [On the command line](#on-the-command-line)
 
 ## A program is data
@@ -340,6 +342,126 @@ ends never gets to a wrong place. `?X` stands for a value that only exists at th
 `configuration` where the proof got stuck. `[trusted]` takes your word for a claim, and each proof that
 relies on it says so. The unknown values can be integers and Booleans. An unknown map, a claim about a
 function and K's one-path claims are refused by name.
+
+## Bring your own language
+
+All of this works for a language of your own as well, if it says in Ferrule's words what a program gets and
+how it ends. This is a whole one, with sums and products of two 32-bit numbers. It is in
+[`examples/sums.k`](../examples/sums.k):
+
+```k
+// Sums and products of two numbers with 32 bits, such as: (x + y) * 2
+
+requires "observe.k"
+
+module SUMS-SYNTAX
+  imports INT-SYNTAX
+
+  // A program that is data has the names in `symbol(…)`.
+  syntax Exp ::= "x"           [symbol(x)]
+               | "y"           [symbol(y)]
+               | Int
+               | "(" Exp ")"   [bracket]
+               > Exp "*" Exp   [left, symbol(mul)]
+               > Exp "+" Exp   [left, symbol(add)]
+  // What somebody can write as the condition of a rewrite rule. This language has no use for it.
+  syntax Conditions ::= List{Exp, ","}
+endmodule
+
+module SUMS
+  imports SUMS-SYNTAX
+  imports OBSERVE
+
+  // Ferrule gives a program its input, and looks for `returned` at the end. It also compares calls and
+  // memory. This language has none, and says so.
+  configuration <k> run($PGM:Exp, $INPUT:Input) </k> <calls> .List </calls> <memory> nowhere </memory>
+  syntax KItem ::= run(Exp, Input)
+  rule run(E, input(ListItem(X) ListItem(Y), _, _, _)) => returned(value(E, X, Y))
+
+  syntax Bits ::= value(Exp, Bits, Bits) [function]
+  rule value(x, X, _) => X
+  rule value(y, _, Y) => Y
+  rule value(N:Int, _, _) => bits(N, 32)
+  rule value(A * B, X, Y) => value(A, X, Y) *Bits value(B, X, Y)
+  rule value(A + B, X, Y) => value(A, X, Y) +Bits value(B, X, Y)
+
+  // For questions about every input: how many bits each argument has.
+  syntax List ::= parameterWidths(Exp) [function, symbol(parameterWidths)]
+  rule parameterWidths(_) => ListItem(32) ListItem(32)
+
+  // For `check_rule`: pairs of programs, with the types that they are for. One pair is enough here.
+  syntax RuleCase ::= ruleCase(Exp, Exp, Map)
+  syntax List ::= ruleCases(Exp, Exp, Conditions) [function, symbol(ruleCases)]
+  rule ruleCases(Before, After, _) => ListItem(ruleCase(Before, After, .Map))
+endmodule
+```
+
+```python
+sums = Definition.from_k("examples/sums.k")
+assert sums.parse("x + y * 2") == sums.term(("add", ("x",), ("mul", ("y",), 2)))
+print(equivalent(sums.parse("(x + y) * 2"), sums.parse("x * 2 + y * 2")).same)
+print(check_rule(sums, "x * 2", "x + x").same)
+print(sums.summarize(sums.parse("x * 3 + x")).cases[0].end)
+```
+
+```text
+True
+True
+returned(4*a0)
+```
+
+`a0` is the first argument, whatever it is. `observe.k` comes with Ferrule, so you can require it from any
+folder. The comments in [that file](../definitions/observe.k) say what a language needs that has memory,
+calls or loops.
+
+## From Rust
+
+Every crate can be used on its own, and has an example on its front page: `cargo doc --open` shows them.
+This program loads two languages. It runs a program of the first one, and checks a rewrite rule of the
+second one:
+
+```toml
+[dependencies]
+ferrule-check = { git = "https://github.com/alexios-angel/ferrule" }
+ferrule-engine = { git = "https://github.com/alexios-angel/ferrule" }
+ferrule-language = { git = "https://github.com/alexios-angel/ferrule" }
+ferrule-symbolic = { git = "https://github.com/alexios-angel/ferrule" }
+```
+
+```rust,no_run
+use ferrule_check::{Rule, Verdict, check_rule};
+use ferrule_engine::{Input, Limits};
+use ferrule_language::Language;
+use ferrule_symbolic::Options;
+use std::error::Error;
+use std::path::Path;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let robot = Language::load(Path::new("examples/robot.k"), None)?;
+    let (engine, definition) = (&robot.engine, robot.engine.definition());
+    // Terms are kept in a store, and every question can have one of its own.
+    let mut store = definition.new_store();
+    let program = robot.parse(&mut store, "walk", "go 3; turn; go 1", None)?;
+    let start = engine.start(&mut store, program, Input::Text(""))?;
+    // The last argument is asked now and then whether to stop.
+    let run = engine.run(&mut store, start, u64::MAX, Limits::default(), &mut || false);
+    let run = run.map_err(|stop| stop.explain(definition, &store).to_string())?;
+    println!("{}", robot.show(&store, run.term));
+
+    let sums = Language::load(Path::new("examples/sums.k"), None)?;
+    let mut store = sums.engine.definition().new_store();
+    let rule = sums.rule(&mut store, ["x * 2", "x + x", ""])?;
+    let mut rule = Rule::new(&sums.engine, store, rule, Options::default());
+    match check_rule(&mut rule, &mut || false) {
+        Ok(Verdict::Same) => println!("right for every x"),
+        Ok(Verdict::Different(found)) => println!("wrong: {}", found.what),
+        Err(why) => println!("gave up: {}", why.reason),
+    }
+    Ok(())
+}
+```
+
+Z3 has to be installed for this, or named by `FERRULE_Z3`. Only the Python package brings it along.
 
 ## On the command line
 

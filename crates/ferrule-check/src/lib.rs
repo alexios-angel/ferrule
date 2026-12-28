@@ -37,3 +37,8 @@ pub use compare::What;
 pub use decide::equivalent;
 pub use pair::{Did, Difference, Facts, Match, Pair, Program, Verdict};
 pub use rule::{Rule, check_rule};
+
+/// Compiles the program in the guide, so that it stays right.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/README.md")]
+struct Guide;

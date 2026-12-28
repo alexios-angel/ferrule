@@ -500,15 +500,15 @@ What a program does for every input is asked in four places:
 ### Add a language
 
 Write it as a `.k` file and load it with `Definition.from_k`, or give the file to the command. K's
-[manual](https://kframework.org/docs/user_manual/) explains the notation. Import
-`observe.k` if the language should end like the two that come with Ferrule. Its comments say what else
-a language needs: `parameterWidths` for questions about every input and for `equivalent`, `stackFrame`
-if its functions have a frame of their own, `enter` and `valueOf` for hints about loops, and
-`ruleCases` for `check_rule`.
+[manual](https://kframework.org/docs/user_manual/) explains the notation. That is all it takes to run
+programs. For questions about every input, `equivalent` and `check_rule`, the language also has to say in
+the words of `definitions/observe.k` what a program gets and how it ends.
+[The guide](docs/README.md#bring-your-own-language) has a whole one that does.
 
 To add one like C, C++ or Rust to the tree, give each row of `definitions/languages.k` one more column,
-and the column a name below the table. That is the `language=` for it. Then let
-`tests/compilers/record_compilers.py` record what its compiler does with the operators.
+and the column a name below the table. That is the `language=` for it. Only JavaScript has rules of its own
+in `tree.k`, because all its numbers are floats. Then let `tests/compilers/record_compilers.py` record what
+the language's compiler does with the operators.
 
 To test a definition against the real K, add it to `LANGUAGES` in `tests/k/record.py`, as
 [tests/k](tests/k/README.md) explains.

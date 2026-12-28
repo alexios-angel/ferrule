@@ -47,6 +47,9 @@ def test_the_commands_print_what_it_says() -> None:
     assert len(shown) == 2
 
 
-def test_the_language_is_the_one_in_the_examples() -> None:
-    (shown,) = [text for kind, text in blocks("README.md") if kind == "k"]
-    assert shown == (ROOT / "examples/robot.k").read_text()
+@pytest.mark.parametrize(
+    ("readme", "language"), [("README.md", "robot.k"), ("docs/README.md", "sums.k")]
+)
+def test_the_language_is_the_one_in_the_examples(readme: str, language: str) -> None:
+    (shown,) = [text for kind, text in blocks(readme) if kind == "k"]
+    assert shown == (ROOT / "examples" / language).read_text()

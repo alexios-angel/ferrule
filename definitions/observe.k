@@ -3,9 +3,10 @@
 //
 // - It gets the program as `$PGM` and an `Input` as `$INPUT`.
 // - It ends with one of the terms of the sort `End` alone in the cell `<k>`.
-// - The cell `<memory>` has the memory that a caller can see.
+// - The cell `<memory>` has the memory that a caller can see. In a language without memory it has
+//   `nowhere`.
 // - The cell `<calls>` has a `called(…)` for each call, the first one first. What a call gives comes from
-//   the front of the cell `<answers>`.
+//   the front of the cell `<answers>`. In a language without calls, `<calls>` has `.List`.
 // - The function `parameterWidths` gives a list with the number of bits of each argument of a program.
 //   An argument can have more bits than that, and then only the lowest ones count.
 // - A language in which a function has a stack frame of its own has a function `stackFrame`. From a
@@ -19,7 +20,8 @@
 //   takes the name and the cell around all others.
 // - For `check_rule`, the function `ruleCases` takes the code before, the code after and the
 //   conditions, and gives a list of pairs of programs with the types that they are for. In those a hole
-//   calls a function. `ruleInput` says for an input what the holes and the variables have.
+//   calls a function. `ruleInput` says for an input what the holes and the variables have. All three are
+//   read like programs, so their syntax has to be in the module with the syntax of programs.
 
 requires "target.k"
 
