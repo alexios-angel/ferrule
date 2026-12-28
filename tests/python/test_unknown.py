@@ -10,7 +10,17 @@ from pathlib import Path
 import pytest
 
 import ferrule
-from ferrule import Always, Definition, GaveUp, Limits, NotAlways, Summary, Values
+from ferrule import (
+    Always,
+    Definition,
+    GaveUp,
+    Limits,
+    NotAlways,
+    Same,
+    Summary,
+    Values,
+    equivalent,
+)
 
 # True, but Z3 needs too many steps to find that out.
 HARD = "uint64 f(uint64 a) { return a % 15 % 5 == a % 5; }"
@@ -147,16 +157,21 @@ def test_an_answer_names_the_rules_that_nobody_proved(tmp_path: Path) -> None:
     file = tmp_path / "more.k"
     tree = Path(__file__).parents[2] / "definitions/tree.k"
 
-    def ask(attributes: str) -> Always | NotAlways | GaveUp:
+    def load(attributes: str) -> Definition:
         file.write_text(MORE.format(tree=tree, attributes=attributes))
-        more = Definition.from_k(file)
-        return more.always(more.parse(HARD))
+        return Definition.from_k(file)
 
     # Z3 can't prove this rule, so somebody has to vouch for it.
-    refused = ask("simplification")
+    more = load("simplification")
+    refused = more.always(more.parse(HARD))
     assert isinstance(refused, GaveUp)
     assert f"{file}:4" in refused.reason
-    assert ask("simplification, trusted") == Always(trusted=(f"{file}:4",))
+    more = load("simplification, trusted")
+    assert more.always(more.parse(HARD)) == Always(trusted=(f"{file}:4",))
+    # Once, although both sides use it.
+    remainder = "uint64 f(uint64 a) {{ return a % 15 % 5{}; }}"
+    pair = [more.parse(remainder.format(end)) for end in (" * 2", " << 1")]
+    assert equivalent(*pair) == Same(trusted=(f"{file}:4",))
 
 
 def test_the_same_question_is_answered_once(c: Definition) -> None:

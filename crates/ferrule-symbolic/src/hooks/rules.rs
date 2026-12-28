@@ -129,8 +129,9 @@ impl Rules {
         Ok(Rules { list: rules.into(), ..Rules::default() })
     }
 
-    /// The rules that were used without a proof, because their author vouches for them.
-    pub fn trusted(&self) -> Vec<String> {
+    /// The rules that were used without a proof, because their author vouches for them, by file and
+    /// line.
+    pub fn trusted(&self) -> BTreeSet<String> {
         self.trusted.iter().map(|&rule| self.list[rule].place.clone()).collect()
     }
 

@@ -12,7 +12,7 @@ use crate::value::ValueId;
 use ferrule_engine::{Engine, Interrupted};
 use ferrule_term::{Store, TermId};
 use num_bigint::BigUint;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A program whose input isn't known.
 pub struct Asked<'a> {
@@ -25,7 +25,7 @@ pub struct Asked<'a> {
     /// How its questions are answered.
     pub options: Options,
     /// The simplification rules that the last answer relies on without a proof, by file and line.
-    pub trusted: Vec<String>,
+    pub trusted: BTreeSet<String>,
 }
 
 /// Whether the result of a program is always true, which means any number but 0.
@@ -54,7 +54,7 @@ pub struct Case {
 impl<'a> Asked<'a> {
     /// Asks about a program in this store.
     pub fn new(engine: &'a Engine, store: Store, program: TermId, options: Options) -> Asked<'a> {
-        Asked { engine, store, program, options, trusted: Vec::new() }
+        Asked { engine, store, program, options, trusted: BTreeSet::new() }
     }
 
     fn with<T>(

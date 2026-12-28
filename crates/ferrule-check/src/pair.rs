@@ -4,6 +4,7 @@ use crate::compare::What;
 use ferrule_engine::Engine;
 use ferrule_symbolic::Options;
 use ferrule_term::{Store, TermId};
+use std::collections::BTreeSet;
 
 /// A program and the definition of its language.
 pub struct Program<'a> {
@@ -49,7 +50,7 @@ pub struct Pair<'a> {
     /// How the question is answered.
     pub options: Options,
     /// The simplification rules that the last answer relies on without a proof, by file and line.
-    pub trusted: Vec<String>,
+    pub trusted: BTreeSet<String>,
     /// Why the language doesn't allow the original, if it turned out not to.
     pub refused: Option<String>,
 }
@@ -63,7 +64,7 @@ impl<'a> Pair<'a> {
             facts: Facts::default(),
             matching: Vec::new(),
             options,
-            trusted: Vec::new(),
+            trusted: BTreeSet::new(),
             refused: None,
         }
     }
