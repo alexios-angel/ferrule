@@ -182,10 +182,9 @@ module TREE-VALUES
                 | "isKnown" "(" Type ")"   [function, total]
   rule isInteger(T) => kind(T) ==String "signed" orBool kind(T) ==String "unsigned"
   rule isNumber(T) => isInteger(T) orBool kind(T) ==String "float"
-  // Java's `char` is the only unsigned type there.
-  rule isKnown(uint8)  => language =/=String "java"
-  rule isKnown(uint32) => language =/=String "java"
-  rule isKnown(uint64) => language =/=String "java"
+  rule isKnown(uint8)  => says(unsignedTypes) ==String "all"
+  rule isKnown(uint32) => says(unsignedTypes) ==String "all"
+  rule isKnown(uint64) => says(unsignedTypes) ==String "all"
   rule isKnown(_ *)    => says(pointers) ==String "yes"
   rule isKnown(_)      => true [owise]
 
@@ -204,7 +203,7 @@ module TREE-VALUES
   rule promoted(T) => int32
     requires says(narrowOperands) ==String "to int"
      andBool ((isInteger(T) andThenBool bitsOf(T) <Int 32)
-              orBool (kind(T) ==String "bool" andBool language =/=String "java"))
+              orBool (kind(T) ==String "bool" andBool says(booleanToNumber) ==String "yes"))
   rule promoted(T) => T [owise]
   rule common(T, T) => promoted(T)
   rule common(T, U) => usual(promoted(T), promoted(U))
@@ -276,7 +275,7 @@ module TREE-VALUES
     requires isKnown(T) andBool notBool isNumber(T)
   rule convert(val(B, U), T) => val(to(T, val(B, U)), T)
     requires T =/=K U andBool isKnown(T) andBool isNumber(T)
-     andBool (isInteger(U) orBool (kind(U) ==String "bool" andBool canBeNumber))
+     andBool (isInteger(U) orBool (kind(U) ==String "bool" andBool says(booleanToNumber) ==String "yes"))
   rule convert(val(B, U), T) => val(to(T, val(B, U)), T)
     requires T =/=K U andBool isKnown(T) andBool kind(U) ==String "float" andBool kind(T) ==String "float"
   rule convert(val(B, U), T) => toInteger(B, T)
@@ -288,9 +287,6 @@ module TREE-VALUES
   rule convert(val(B, _ *), T) => val(extend(B, void, bitsOf(T)), T)
     requires isInteger(T)
   rule convert(_, _) => noConversion [owise]
-  // A Boolean can be cast to a number, but not in Java.
-  syntax Bool ::= "canBeNumber" [function]
-  rule canBeNumber => language =/=String "java"
 
   rule toInteger(B, T) => val(bits(float2int(B), bitsOf(T)), T)
     requires isFinite(B) andThenBool fits(float2int(B), T)
@@ -298,11 +294,11 @@ module TREE-VALUES
   syntax Outcome ::= "tooLarge" "(" Bits "," Type ")" [function]
   rule tooLarge(_, _) => undefined("a conversion of a float to an integer that can't hold it")
     requires says(floatTooLarge) ==String "undefined"
-  // Java goes through int to the narrower types.
-  rule tooLarge(B, T) => val(truncate(nearest(B, int32), bitsOf(T)), T)
-    requires says(floatTooLarge) ==String "nearest" andBool language ==String "java" andBool bitsOf(T) <Int 32
   rule tooLarge(B, T) => val(nearest(B, T), T)
-    requires says(floatTooLarge) ==String "nearest" andBool (language =/=String "java" orBool 32 <=Int bitsOf(T))
+    requires says(floatTooLarge) ==String "nearest"
+      orBool (says(floatTooLarge) ==String "nearest int" andBool 32 <=Int bitsOf(T))
+  rule tooLarge(B, T) => val(truncate(nearest(B, int32), bitsOf(T)), T)
+    requires says(floatTooLarge) ==String "nearest int" andBool bitsOf(T) <Int 32
   syntax Bits ::= "nearest" "(" Bits "," Type ")" [function]
   rule nearest(B, T) => bits(0, bitsOf(T)) requires fnan(B)
   rule nearest(B, T) => bits(float2int(B), bitsOf(T)) requires isFinite(B) andThenBool fits(float2int(B), T)
@@ -426,7 +422,7 @@ module TREE-VALUES
   rule apply(O, val(A, bool), val(B, bool)) => compute(O, bool, A, B)
     requires language =/=String "javascript" andBool promoted(bool) ==K bool
      andBool (group(O) ==String "bits" orBool O ==K equal orBool O ==K notEqual
-              orBool (group(O) ==String "comparison" andBool language ==String "rust"))
+              orBool (group(O) ==String "comparison" andBool says(booleansInOrder) ==String "yes"))
   rule apply(_, _, _) => noOperator [owise]
 
   syntax Bool ::= "hasPointer" "(" Value "," Value ")" [function, total]
@@ -595,7 +591,7 @@ module TREE-VALUES
     requires language =/=String "javascript" andBool kind(T) ==String "float"
   rule negated(val(B, T)) => apply(minus, val(bits(0, bitsOf(promoted(T))), promoted(T)), val(B, T))
     requires language =/=String "javascript" andBool isInteger(promoted(T))
-     andBool (language =/=String "rust" orBool kind(T) ==String "signed")
+     andBool (says(negativeUnsigned) ==String "yes" orBool kind(T) ==String "signed")
   rule negated(_) => noOperator [owise]
   rule inverted(V) => jsInt(~Bits jsBits(js(V))) requires language ==String "javascript"
   // Where a plain number has a type of its own, the result has that type: ~2147483647 is an int in C.
@@ -939,8 +935,8 @@ module TREE-PROGRAMS
   rule <k> ~ E:Exp => invert(E) ...</k>
   rule <k> invert(V:Value) => inverted(V) ...</k>
   // In Rust, `!` is also what `~` is elsewhere.
-  rule <k> ! E:Exp => test(E, truth(false), truth(true)) ...</k> requires language =/=String "rust"
-  rule <k> ! E:Exp => E ~> opposite ...</k> requires language ==String "rust"
+  rule <k> ! E:Exp => test(E, truth(false), truth(true)) ...</k> requires says(notInverts) ==String "no"
+  rule <k> ! E:Exp => E ~> opposite ...</k> requires says(notInverts) ==String "yes"
   syntax KItem ::= "opposite"
   rule <k> val(B, bool) ~> opposite => val(B xorBits 1p8, bool) ...</k>
   rule <k> V:Value ~> opposite => inverted(V) ...</k> requires typeOf(V) =/=K bool
@@ -1202,13 +1198,14 @@ module TREE
                fillings(typedHoles(all(both(A, B), Cs)) partsOf(both(A, B), "untypedHole")
                         partsOf(both(A, B), "statementHole"), partsOf(both(A, B), ""), Types, Cs))
   rule numberTypes => ListItem(float64) ListItem(bool) requires language ==String "javascript"
-  rule numberTypes => ListItem(int32) ListItem(int64) ListItem(int8) ListItem(int16) ListItem(uint16)
-                      ListItem(bool) ListItem(float32) ListItem(float64)
-    requires language ==String "java"
-  rule numberTypes => ListItem(int32) ListItem(uint32) ListItem(int64) ListItem(uint64) ListItem(int8)
-                      ListItem(uint8) ListItem(int16) ListItem(uint16) ListItem(bool) ListItem(float32)
-                      ListItem(float64)
-    requires language =/=String "javascript" andBool language =/=String "java"
+  rule numberTypes => known(ListItem(int32) ListItem(uint32) ListItem(int64) ListItem(uint64)
+                            ListItem(int8) ListItem(uint8) ListItem(int16) ListItem(uint16)
+                            ListItem(bool) ListItem(float32) ListItem(float64))
+    requires language =/=String "javascript"
+  syntax List ::= "known" "(" List ")" [function]
+  rule known(.List) => .List
+  rule known(ListItem(T:Type) Rest) => ListItem(T) known(Rest) requires isKnown(T)
+  rule known(ListItem(T:Type) Rest) => known(Rest) requires notBool isKnown(T)
 
   syntax Set ::= "holesOf" "(" List "," Code "," Code ")" [function]
                | "namesOf" "(" List ")"                   [function]
