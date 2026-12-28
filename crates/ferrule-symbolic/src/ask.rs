@@ -28,12 +28,12 @@ pub struct Asked<'a> {
     pub trusted: BTreeSet<String>,
 }
 
-/// Whether the result of a program is always true, which means any number but 0.
+/// Whether something holds for every input of a program.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Always {
-    /// It is, for every input for which the program has a result.
+    /// It does.
     Yes,
-    /// It isn't for this input. The program was run on it.
+    /// It doesn't for this input. The program was run on it.
     No(TermId),
 }
 
@@ -73,7 +73,7 @@ impl<'a> Asked<'a> {
         answer.and_then(|answer| proved.map(|()| answer))
     }
 
-    /// Whether the program returns something other than 0 for every input.
+    /// Whether the program returns something other than 0 for every input that gives a result.
     pub fn always(&mut self, interrupted: Interrupted) -> Result<Always, GaveUp> {
         self.with(interrupted, |question, side, program| {
             let mut unsure = None;

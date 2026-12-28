@@ -25,12 +25,12 @@ class _Answer:
 
 @dataclass(frozen=True)
 class Always(_Answer):
-    """The result is true for every input for which there is one."""
+    """It holds for every input. For `always`, inputs without a result don't count."""
 
 
 @dataclass(frozen=True)
 class NotAlways(_Answer):
-    """The result is false for this input. The program was run on it."""
+    """It doesn't hold for this input. The program was run on it."""
 
     input: Term
 
