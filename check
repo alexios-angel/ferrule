@@ -2,7 +2,8 @@
 # Everything that CI checks. Mend the format first with: cargo fmt; uv run ruff format
 cargo fmt --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace --quiet
+# Z3 comes with the Python packages, and `uv run` puts it where the tests look for it.
+uv run --locked cargo test --locked --workspace --quiet
 uv run --locked ruff format --check
 uv run --locked ruff check
 uv run --locked mypy
