@@ -142,8 +142,20 @@ impl Language {
 
     /// The constructor or function with this name, or what to say if there is none.
     pub(crate) fn find(&self, name: &str) -> Result<SymbolId, String> {
-        let found = self.engine().find(name);
-        found.ok_or_else(|| format!("the definition has no constructor called {name:?}"))
+        let missing = || {
+            let missing = format!("the definition has no constructor called {name:?}");
+            // Without `symbol(…)`, K makes a name from the syntax, the module and the sorts.
+            let is_longer = |other: &&String| {
+                other.strip_prefix(name).is_some_and(|rest| rest.starts_with(['(', '_']))
+            };
+            match self.engine().names().iter().find(is_longer) {
+                Some(longer) => format!(
+                    "{missing}, only {longer:?}. With symbol({name}) behind its syntax, it is called {name:?}"
+                ),
+                None => missing,
+            }
+        };
+        self.engine().find(name).ok_or_else(missing)
     }
 
     pub(crate) fn sort_name(&self, sort: SortId) -> String {

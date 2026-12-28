@@ -82,6 +82,8 @@ def test_the_files_can_be_data() -> None:
     counter = Definition.from_k_text(COUNTER, "counter.k", files={"words.k": WORDS})
     end = counter.run(counter.parse("up, up, stop, up")).term
     assert "<n> 2 </n>" in str(end)
+    with pytest.raises(ValueError, match=r'called "up", only "up_WORDS_Word". With symbol\(up\)'):
+        counter.term(("up",))
     # Nothing is read from a disk, not even to make them again.
     again, copy = pickle.loads(pickle.dumps((counter, end)))
     assert again == counter
