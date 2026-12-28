@@ -452,6 +452,7 @@ fn a_search_finds_every_end_that_a_rule_of_the_best_priority_leads_to() {
     assert_eq!(search("coin{}()", u64::MAX, usize::MAX), [state(-1), state(-2)]);
     assert_eq!(search("coin{}()", 0, usize::MAX), ["coin{}()"]);
     assert_eq!(search("coin{}()", u64::MAX, 1).len(), 1);
+    assert_eq!(search("coin{}()", 1, 1).len(), 1);
     assert_eq!(search(&state(5), u64::MAX, usize::MAX), [state(0)]);
     assert_eq!(search(&state(5), 2, usize::MAX), [state(3)]);
 }

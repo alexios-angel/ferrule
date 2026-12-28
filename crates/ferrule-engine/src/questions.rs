@@ -151,20 +151,16 @@ impl Engine {
         let mut seen = HashSet::from([start]);
         // The nearest ones come first, each with how far away it is.
         let (mut open, mut ends) = (VecDeque::from([(start, 0)]), Vec::new());
-        while let Some((configuration, depth)) = open.pop_front() {
-            if depth == reach.depth {
+        while ends.len() < reach.endings
+            && let Some((configuration, depth)) = open.pop_front()
+        {
+            if depth < reach.depth
+                && let End::Found(found) = machine.rewrite(configuration)?
+            {
+                let new = found.into_iter().filter(|&it| seen.insert(it));
+                open.extend(new.map(|it| (it, depth + 1)));
+            } else {
                 ends.push(configuration);
-                continue;
-            }
-            match machine.rewrite(configuration)? {
-                End::Found(found) => {
-                    let new = found.into_iter().filter(|&it| seen.insert(it));
-                    open.extend(new.map(|it| (it, depth + 1)));
-                }
-                _ => ends.push(configuration),
-            }
-            if ends.len() >= reach.endings {
-                break;
             }
         }
         Ok(ends)
