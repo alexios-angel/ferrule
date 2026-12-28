@@ -1,5 +1,9 @@
 version: 2
 updates:
   - { package-ecosystem: github-actions, directory: /, schedule: { interval: monthly } }
-  - { package-ecosystem: cargo, directory: /, schedule: { interval: monthly } }
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: monthly }
+    # PyO3 turns Python's integers into those of one version, so the two have to change together.
+    ignore: [{ dependency-name: num-bigint, versions: [">=0.5"] }]
   - { package-ecosystem: uv, directory: /, schedule: { interval: monthly } }
