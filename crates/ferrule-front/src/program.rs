@@ -65,7 +65,12 @@ impl Compiled {
 
     fn read(&self, text: &str, sort: Option<&str>) -> Result<String, (Place, String)> {
         let start = Place::default();
-        let named = |name| self.language.find_sort(name).ok_or(format!("unknown sort '{name}'"));
+        let named = |name| match self.language.find_sort(name) {
+            Some(sort) if self.grammar.has(Slot::Sort(sort)) => Ok(sort),
+            // Only rules see what is in the other modules.
+            Some(_) => Err(format!("the module with the syntax of programs has no '{name}'")),
+            None => Err(format!("unknown sort '{name}'")),
+        };
         let sort = sort.map_or(Ok(self.start), named).map_err(|message| (start, message))?;
         let language = &self.language;
         let grammar = &self.grammar;

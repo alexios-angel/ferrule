@@ -364,6 +364,11 @@ impl Grammar {
         }
     }
 
+    /// Whether there is anything that can fill a slot.
+    pub(crate) fn has(&self, slot: Slot) -> bool {
+        self.forms.iter().any(|form| self.accepts(slot, form.yields))
+    }
+
     /// The forms that can fill a slot and start with this token.
     pub(crate) fn starts(&self, slot: Slot, next: Option<TokenId>) -> Vec<FormId> {
         let mut known = self.starts.lock().unwrap_or_else(PoisonError::into_inner);

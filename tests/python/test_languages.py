@@ -61,6 +61,8 @@ def test_a_mistake_is_shown_like_one_in_python(language: Definition) -> None:
     assert (error.filename, error.lineno, error.offset, error.text) == ("a.imp", 2, 5, "n = ;")
     with pytest.raises(DefinitionError, match="unknown sort 'Nothing'"):
         language.parse("1", "Nothing")
+    with pytest.raises(DefinitionError, match="the syntax of programs has no 'KCell'"):
+        language.parse("1", "KCell")
 
 
 def test_a_mistake_in_another_file_names_that_one(tmp_path: Path) -> None:
