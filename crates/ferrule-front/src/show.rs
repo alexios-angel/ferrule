@@ -1,8 +1,8 @@
 //! Writes terms in the syntax of their language, for people to read.
 
-use crate::cells::Count;
-use crate::language::{Kind, Part, ProductionId, SortId, SymbolId};
-use crate::program::Compiled;
+use crate::cells::{Cells, Count};
+use crate::grammar::Grammar;
+use crate::language::{Kind, Language, Order, Part, ProductionId, SortId, SymbolId};
 use crate::source::number;
 use ferrule_kore::{Definition, quote, readable, readable_sort};
 use ferrule_term::{Store, TermId, View};
@@ -25,29 +25,27 @@ enum Shape {
 }
 
 /// What the symbols of a language look like.
-#[derive(Default)]
 pub(crate) struct Shapes(HashMap<SymbolId, Shape>);
 
 impl Shapes {
-    pub(crate) fn new(compiled: &Compiled) -> Shapes {
+    pub(crate) fn new(language: &Language, cells: &Cells) -> Shapes {
         let mut shapes = HashMap::new();
-        let productions = &compiled.language.productions;
-        for (index, production) in productions.iter().enumerate() {
+        for (index, production) in language.productions.iter().enumerate() {
             if let Kind::Symbol(symbol) = production.kind {
                 let shape = Shape::Production(ProductionId(number(index)));
                 shapes.entry(symbol).or_insert(shape);
             }
         }
         let mut lists = Vec::new();
-        for (index, list) in compiled.language.lists.iter().enumerate() {
+        for (index, list) in language.lists.iter().enumerate() {
             lists.extend([(list.cons, Shape::List(index)), (list.empty, Shape::Nothing)]);
         }
         for (production, shape) in lists {
-            if let Kind::Symbol(symbol) = compiled.language.production(production).kind {
+            if let Kind::Symbol(symbol) = language.production(production).kind {
                 shapes.insert(symbol, shape);
             }
         }
-        for cell in &compiled.cells.list {
+        for cell in &cells.list {
             shapes.insert(cell.symbol, Shape::Cell);
             shapes.extend(cell.missing.map(|symbol| (symbol, Shape::Nothing)));
             if let Count::Many(collection) = cell.count {
@@ -72,7 +70,10 @@ impl From<String> for Shown {
 }
 
 pub(crate) struct Writer<'w> {
-    pub(crate) compiled: &'w Compiled,
+    pub(crate) language: &'w Language,
+    pub(crate) grammar: &'w Grammar,
+    pub(crate) order: &'w Order,
+    pub(crate) shapes: &'w Shapes,
     pub(crate) definition: &'w Definition,
     pub(crate) store: &'w Store,
 }
@@ -145,12 +146,12 @@ impl Writer<'_> {
             _ => {}
         }
         let name = readable(name);
-        let language = &self.compiled.language;
+        let language = self.language;
         // An operation on any sort has that sort in its KORE name, and only there.
         let known = language
             .find_symbol(&name)
             .or_else(|| language.find_symbol(name.split_once('{').map_or(&name, |(name, _)| name)));
-        match known.and_then(|symbol| self.compiled.shapes.0.get(&symbol)) {
+        match known.and_then(|symbol| self.shapes.0.get(&symbol)) {
             Some(Shape::Production(production)) => self.production(*production, args),
             Some(Shape::List(list)) => self.list(*list, args).into(),
             Some(Shape::Nothing) => String::new().into(),
@@ -181,7 +182,7 @@ impl Writer<'_> {
     }
 
     fn list(&self, list: usize, args: &[TermId]) -> String {
-        let list = &self.compiled.language.lists[list];
+        let list = &self.language.lists[list];
         let mut items = vec![self.item(list.cons, 0, args[0])];
         let mut rest = args[1];
         while let View::App { args: &[first, more], symbol } = self.store.view(rest)
@@ -196,9 +197,8 @@ impl Writer<'_> {
     }
 
     fn is_list(&self, symbol: ferrule_term::SymbolId) -> bool {
-        let symbol =
-            self.compiled.language.find_symbol(&readable(&self.definition.symbol(symbol).name));
-        let shape = symbol.and_then(|symbol| self.compiled.shapes.0.get(&symbol));
+        let symbol = self.language.find_symbol(&readable(&self.definition.symbol(symbol).name));
+        let shape = symbol.and_then(|symbol| self.shapes.0.get(&symbol));
         matches!(shape, Some(Shape::List(_)))
     }
 
@@ -217,7 +217,7 @@ impl Writer<'_> {
     fn production(&self, id: ProductionId, args: &[TermId]) -> Shown {
         let mut args = args.iter();
         let mut line = Line::default();
-        for (dot, part) in self.compiled.language.production(id).parts.iter().enumerate() {
+        for (dot, part) in self.language.production(id).parts.iter().enumerate() {
             match part {
                 Part::Terminal(text) => line.push(text, true),
                 Part::Sort(_) => {
@@ -234,17 +234,17 @@ impl Writer<'_> {
     /// can group things in a way that the language has no brackets for. Then there are none here.
     fn item(&self, parent: ProductionId, dot: usize, term: TermId) -> String {
         let shown = self.term(term);
-        let count = self.compiled.language.production(parent).parts.len();
+        let count = self.language.production(parent).parts.len();
         // ponytail: only the priorities of a parent and its child are looked at. A deeper child at
         // the edge can still be read in another way. If that matters, read the text back and compare.
         let fits = shown.production.is_none_or(|child| {
-            self.compiled.grammar.may_stand(parent, child, dot, [dot == 0, dot + 1 == count])
+            self.grammar.may_stand(parent, child, dot, [dot == 0, dot + 1 == count])
         });
         let brackets = shown.production.filter(|_| !fits).and_then(|child| {
-            let Part::Sort(slot) = self.compiled.language.production(parent).parts[dot] else {
+            let Part::Sort(slot) = self.language.production(parent).parts[dot] else {
                 return None;
             };
-            self.brackets(slot, self.compiled.language.production(child).sort)
+            self.brackets(slot, self.language.production(child).sort)
         });
         match brackets {
             Some([open, close]) => format!("{open}{}{close}", shown.text),
@@ -254,12 +254,11 @@ impl Writer<'_> {
 
     /// The brackets that turn a term of one sort into something that fits where another is wanted.
     fn brackets(&self, wanted: SortId, found: SortId) -> Option<[&str; 2]> {
-        let Compiled { language, order, .. } = self.compiled;
-        language.productions.iter().find_map(|production| match &production.parts[..] {
+        self.language.productions.iter().find_map(|production| match &production.parts[..] {
             [Part::Terminal(open), Part::Sort(inside), Part::Terminal(close)]
                 if production.kind == Kind::Bracket
-                    && order.is_below(production.sort, wanted)
-                    && order.is_below(found, *inside) =>
+                    && self.order.is_below(production.sort, wanted)
+                    && self.order.is_below(found, *inside) =>
             {
                 Some([&open[..], close])
             }

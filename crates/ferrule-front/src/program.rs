@@ -22,7 +22,6 @@ pub struct Compiled {
     pub(crate) macros: Macros,
     /// The sort of whole programs.
     pub(crate) start: SortId,
-    pub(crate) cells: Cells,
     pub(crate) shapes: Shapes,
     /// The files it was read from, with their text.
     pub(crate) files: Vec<(String, String)>,
@@ -43,7 +42,8 @@ impl Compiled {
     /// The term in the syntax of the language. The definition is the one that [`Compiled::kore`]
     /// gives when it is loaded.
     pub fn show(&self, definition: &Definition, store: &Store, term: TermId) -> String {
-        Writer { compiled: self, definition, store }.whole(term)
+        let Compiled { language, grammar, order, shapes, .. } = self;
+        Writer { language, grammar, order, shapes, definition, store }.whole(term)
     }
 
     /// Reads a program, or a term of the sort that is given, and writes it as a KORE term.

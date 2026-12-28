@@ -185,19 +185,16 @@ impl<'s> Compiler<'s> {
         let (macros, rules) = self.all_rules(parsed, &order)?;
         let emitter = Emitter { language: &self.language, order: &order };
         let kore = emitter.definition(&self.cells, &rules, self.sources)?;
-        let mut compiled = Compiled {
+        Ok(Compiled {
             kore,
             grammar: self.program_grammar()?,
             start: self.start_sort(),
+            shapes: Shapes::new(&self.language, &self.cells),
             language: self.language,
             order,
             macros,
-            cells: self.cells,
-            shapes: Shapes::default(),
             files: Vec::new(),
-        };
-        compiled.shapes = Shapes::new(&compiled);
-        Ok(compiled)
+        })
     }
 
     fn program_grammar(&self) -> Result<Grammar, Problem> {
