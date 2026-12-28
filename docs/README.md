@@ -415,6 +415,11 @@ returned(4*a0)
 folder. The comments in [that file](../definitions/observe.k) say what a language needs that has memory,
 calls or loops.
 
+The main module has the name of the file, in capitals. For another one, or if K's library has that name
+already, as it has `BITS`, say `main="…"`. All modules that you can import are in
+[`library.k`](../crates/ferrule-front/src/library.k). `definition.evaluate(("value", …))` computes a single
+function, if its syntax has a `symbol(value)`.
+
 If more than one rule fits, the one with the smallest `priority` is taken. Among rules with the same
 priority, Ferrule takes the first in the file, and the real K may take any.
 
@@ -464,6 +469,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 ```
+
+A program can also be data. `engine.find("add")` finds a constructor or a function, and `store.app`,
+`store.bits(32, …)` and `store.small_int` build terms, which `store.view` takes apart again.
+`engine.evaluate` computes a single function, and `Input::Term` gives a program its input as such a term.
 
 Z3 has to be installed for this, or named by `FERRULE_Z3`. Only the Python package brings it along.
 
