@@ -3,7 +3,8 @@
 requires "observe.k"
 
 module SUMS-SYNTAX
-  imports INT-SYNTAX
+  // With INT-SYNTAX, `+1` would be a number, and `x+1` two expressions next to each other.
+  imports UNSIGNED-INT-SYNTAX
 
   // A program that is data has the names in `symbol(…)`.
   syntax Exp ::= "x"           [symbol(x)]
