@@ -1,0 +1,43 @@
+# Things that somebody may want to add to Ferrule. Each was given to somebody who had only the
+# repository and the text here, and the patch is what they have written. tests/score.py applies it to
+# a copy, runs its test and counts the files that it changes, without tests and documents.
+
+[[task]]
+name = "a built-in operation"
+files = 1
+patch = "built-in.patch"
+test = ""
+text = """
+"""
+
+[[task]]
+name = "a rule attribute"
+files = 2
+patch = "attribute.patch"
+test = ""
+text = """
+"""
+
+[[task]]
+name = "a language for the tree"
+files = 1
+patch = "language.patch"
+test = ""
+text = """
+"""
+
+[[task]]
+name = "a question in Rust, Python and the command line"
+files = 4
+patch = "question.patch"
+test = ""
+text = """
+"""
+
+[[task]]
+name = "programs in Rust and Python with a language of their own"
+files = 0
+patch = "programs.patch"
+test = ""
+text = """
+"""
