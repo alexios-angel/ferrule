@@ -138,7 +138,7 @@ impl<'a> Replay<'a> {
         let mut configuration = [start, self.first];
         self.known.store.import(machine.store, &mut configuration);
         if self.known.text.is_empty() {
-            self.known.read_text(self.engine, configuration[1]);
+            self.known.read_text(configuration[1]);
         }
         self.known.full = machine.limits().memory / SHARE_OF_MEMORY;
         if self.known.store.bytes_used() > self.known.full {

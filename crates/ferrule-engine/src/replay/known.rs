@@ -59,14 +59,12 @@ impl Known {
     }
 
     /// Remembers the text of the program, which is whatever the first configuration consists of.
-    pub(super) fn read_text(&mut self, engine: &Engine, first: TermId) {
+    pub(super) fn read_text(&mut self, first: TermId) {
         let (mut text, mut open) = (HashSet::new(), vec![first]);
         while let Some(term) = open.pop() {
             match self.store.view(term) {
-                View::App { symbol, args } if !args.is_empty() => {
-                    // What is in a cell changes, even if it is the same again later.
-                    let is_cell = engine.names()[symbol.0 as usize].starts_with("Lbl'-LT-'");
-                    let is_new = is_cell || text.insert(term);
+                View::App { args, .. } if !args.is_empty() => {
+                    let is_new = text.insert(term);
                     open.extend(if is_new { args } else { &[] });
                 }
                 // A list holds what a program reads and prints, or its calls.
