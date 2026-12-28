@@ -62,22 +62,28 @@ impl<'c, 'd> Tree<'c, 'd> {
             kept: arguments,
             registers: arguments,
         };
-        let mut rows = Vec::new();
-        for (index, candidate) in tree.rules.rules.iter().enumerate() {
-            let mut row = Row { rule: index, open: Vec::new(), found: Vec::new() };
-            let left = candidate.rule.left;
-            let patterns = match (goal, tree.rules.view(left)) {
-                (Goal::Function, View::App { args, .. }) => args.to_vec(),
-                _ => tree.compiler.parts(left),
-            };
-            for ((term, pattern), &sort) in (0..).zip(patterns).zip(sorts) {
-                tree.rules.expect(&mut row, term, pattern, sort)?;
-            }
-            rows.push(Rc::new(row));
-        }
+        let rows = tree.first_rows(sorts)?;
         let none_fits = tree.compiler.emit(none_fits);
         let start = tree.rows(rows, none_fits)?;
         Ok(Function { start, registers: tree.registers })
+    }
+
+    /// A row for each rule, as long as nothing is known.
+    fn first_rows(&self, sorts: &[SortId]) -> Result<Rows, Refusal> {
+        let mut rows = Vec::new();
+        for (index, candidate) in self.rules.rules.iter().enumerate() {
+            let left = candidate.rule.left;
+            let patterns = match (self.goal, self.rules.view(left)) {
+                (Goal::Function, View::App { args, .. }) => args.to_vec(),
+                _ => self.compiler.parts(left),
+            };
+            let mut row = Row { rule: index, open: Vec::new(), found: Vec::new() };
+            for ((term, pattern), &sort) in (0..).zip(patterns).zip(sorts) {
+                self.rules.expect(&mut row, term, pattern, sort)?;
+            }
+            rows.push(Rc::new(row));
+        }
+        Ok(rows)
     }
 
     /// Compiles a table of rows. `fail` is where to go on when no row fits.
@@ -138,11 +144,7 @@ impl<'c, 'd> Tree<'c, 'd> {
         match check {
             &Check::Pattern(term, pattern) => self.pattern(rows, term, pattern, next, fail),
             &Check::Sort(term, sort, _) => self.sort(rows, term, sort, fail),
-            &Check::Same(a, b, _) => {
-                let facts = [true, false].map(|same| Fact::AreSame(a, b, same));
-                let (then, otherwise) = self.branch(rows, facts, fail)?;
-                Ok(self.compiler.emit(Instruction::Same { a, b, then, otherwise }))
-            }
+            &Check::Same(a, b, _) => self.same(rows, (a, b), fail),
             Check::Entries(entries) if self.must_choose(&rows[0], entries) => {
                 self.choose(rows, entries.map, next, fail)
             }
@@ -150,12 +152,7 @@ impl<'c, 'd> Tree<'c, 'd> {
                 Some(place) => {
                     self.lookup(rows, entries.map, entries.entries[place].key, next, fail)
                 }
-                None => {
-                    let (map, size) = (entries.map, number(entries.taken.len()));
-                    let facts = [true, false].map(|has| Fact::HasSize(map, size, has));
-                    let (then, otherwise) = self.branch(rows, facts, fail)?;
-                    Ok(self.compiler.emit(Instruction::Size { map, size, then, otherwise }))
-                }
+                None => self.size(rows, entries, fail),
             },
         }
     }
@@ -189,6 +186,20 @@ impl<'c, 'd> Tree<'c, 'd> {
         let facts = [true, false].map(|has| Fact::HasSort(term, sort, has));
         let (then, otherwise) = self.branch(rows, facts, fail)?;
         Ok(self.compiler.emit(Instruction::Sort { term, sort, then, otherwise }))
+    }
+
+    fn same(&mut self, rows: &Rows, (a, b): (Register, Register), fail: Pc) -> Result<Pc, Refusal> {
+        let facts = [true, false].map(|same| Fact::AreSame(a, b, same));
+        let (then, otherwise) = self.branch(rows, facts, fail)?;
+        Ok(self.compiler.emit(Instruction::Same { a, b, then, otherwise }))
+    }
+
+    /// Asks whether a map or a set has only the entries that were taken out of it.
+    fn size(&mut self, rows: &Rows, entries: &Entries, fail: Pc) -> Result<Pc, Refusal> {
+        let (map, size) = (entries.map, number(entries.taken.len()));
+        let facts = [true, false].map(|has| Fact::HasSize(map, size, has));
+        let (then, otherwise) = self.branch(rows, facts, fail)?;
+        Ok(self.compiler.emit(Instruction::Size { map, size, then, otherwise }))
     }
 
     /// Notes that an instruction fills the registers before `end`, whether or not a row uses them.
@@ -285,14 +296,24 @@ impl<'c, 'd> Tree<'c, 'd> {
         next: Register,
         fail: Pc,
     ) -> Result<Pc, Refusal> {
-        if let Some(key) = register_of(&rows[0], pattern) {
-            self.fill(next + 1);
-            let facts = [Fact::HasKey(map, key, next), Fact::LacksKey(map, key)];
-            let (then, otherwise) = self.branch(rows, facts, fail)?;
-            let lookup = Instruction::Lookup { map, key, to: next, then, otherwise };
-            return Ok(self.compiler.emit(lookup));
-        }
-        // The key has to be built first. Afterwards it is in a register, like any other part.
+        let Some(key) = register_of(&rows[0], pattern) else {
+            return self.build_key(rows, map, pattern, next, fail);
+        };
+        self.fill(next + 1);
+        let facts = [Fact::HasKey(map, key, next), Fact::LacksKey(map, key)];
+        let (then, otherwise) = self.branch(rows, facts, fail)?;
+        Ok(self.compiler.emit(Instruction::Lookup { map, key, to: next, then, otherwise }))
+    }
+
+    /// Builds a key before it looks it up. Afterwards it is in a register, like any other part.
+    fn build_key(
+        &mut self,
+        rows: &Rows,
+        map: Register,
+        pattern: TermId,
+        next: Register,
+        fail: Pc,
+    ) -> Result<Pc, Refusal> {
         let variables = variables(self.rules.definition, pattern);
         let source = |row: &Row, part| {
             row.found.iter().find(|(known, _)| *known == part).map(|(_, source)| source.clone())
@@ -364,10 +385,8 @@ impl<'c, 'd> Tree<'c, 'd> {
     /// The left side of the first rule fits. What is left is its side condition.
     fn fits(&mut self, rows: &Rows, fail: Pc) -> Result<Pc, Refusal> {
         let row = &rows[0];
-        let rule = self.rule(row);
         let all = self.goal == Goal::AllSteps;
-        let conditions = self.rules.rules[row.rule].conditions.clone();
-        let conditional = !conditions.is_empty();
+        let conditional = !self.rules.rules[row.rule].conditions.is_empty();
         let rest = if all || conditional { self.rows(rows[1..].to_vec(), fail)? } else { fail };
         let key = (row.rule, row.found.clone());
         let known = self.right_sides.get(&key).copied();
@@ -376,12 +395,9 @@ impl<'c, 'd> Tree<'c, 'd> {
         }
         let start = self.compiler.position();
         if all {
-            self.compiler.emit(Instruction::Priority { priority: rule.priority });
+            self.compiler.emit(Instruction::Priority { priority: self.rule(row).priority });
         }
-        for condition in conditions {
-            self.expression(row, condition)?;
-            self.compiler.emit(Instruction::JumpUnless { otherwise: rest });
-        }
+        self.conditions(row, rest)?;
         if let Some(to) = known.filter(|_| !all) {
             self.compiler.emit(Instruction::Jump { to });
             return Ok(start);
@@ -389,6 +405,15 @@ impl<'c, 'd> Tree<'c, 'd> {
         let right = self.right_side(row, rest)?;
         self.right_sides.insert(key, right);
         Ok(start)
+    }
+
+    /// Goes on at `rest` unless every condition of the rule holds.
+    fn conditions(&mut self, row: &Row, rest: Pc) -> Result<(), Refusal> {
+        for condition in self.rules.rules[row.rule].conditions.clone() {
+            self.expression(row, condition)?;
+            self.compiler.emit(Instruction::JumpUnless { otherwise: rest });
+        }
+        Ok(())
     }
 
     /// Builds what the rule gives. A search goes on at `rest` afterwards.

@@ -191,9 +191,9 @@ impl Expression<'_> {
                     work.extend([Work::Term(key), Work::Term(value)]);
                     work.push(Work::Emit(Instruction::Insert { fresh }));
                 }
-                Part::Element(item, None) if self.taken_key(item, taken).is_some() => {}
-                Part::Element(item, None) => {
-                    work.extend([Work::Term(item), Work::Emit(Instruction::InsertItem)]);
+                Part::Element(key, None) if self.taken_key(key, taken).is_some() => {}
+                Part::Element(key, None) => {
+                    work.extend([Work::Term(key), Work::Emit(Instruction::InsertItem)]);
                 }
                 Part::Collection(term) if old.is_some_and(|old| old.rest == term) => {}
                 Part::Collection(term) => {

@@ -234,18 +234,20 @@ fn with_parts(
             changed |= old != *part;
         }
     }
-    if !changed {
-        return Some(term);
-    }
-    Some(match store.view(term) {
-        View::App { symbol, .. } => store.app(symbol, &parts),
+    Some(if changed { rebuilt(store, term, &parts) } else { term })
+}
+
+/// The term with these parts instead of its own. A larger map has the same keys as before.
+fn rebuilt(store: &mut Store, term: TermId, parts: &[TermId]) -> TermId {
+    match store.view(term) {
+        View::App { symbol, .. } => store.app(symbol, parts),
         View::Set(set) => {
             let empty = store.empty_set(set.sort);
             let View::Set(empty) = store.view(empty) else { unreachable!("it is a set") };
             store.insert_item(empty, parts[0])
         }
         View::Map(map) => {
-            let mut result = if is_large { term } else { store.empty_map(map.sort) };
+            let mut result = if map.size > 1 { term } else { store.empty_map(map.sort) };
             for entry in parts.as_chunks::<2>().0 {
                 let View::Map(map) = store.view(result) else { unreachable!("it is a map") };
                 result = store.insert_entry(map, entry[0], entry[1]);
@@ -253,5 +255,5 @@ fn with_parts(
             result
         }
         _ => unreachable!("nothing else has parts"),
-    })
+    }
 }

@@ -216,19 +216,22 @@ impl<'d> Rules<'d> {
                 Effect::Fails => return Ok(None),
             }
         }
-        // The fact may have added such a condition, and settle it as well.
-        let mut fails = false;
-        new.open.retain(|check| {
-            let &Check::Sort(_, sort, belongs) = check else { return true };
-            let effect = if check.is_about(fact) {
-                self.on_sort_condition(sort, belongs, fact)
-            } else {
-                Effect::Keep
-            };
-            fails |= matches!(effect, Effect::Fails);
-            matches!(effect, Effect::Keep)
+        Ok(self.settle_sorts(&mut new, fact).then(|| Rc::new(new)))
+    }
+
+    /// Does the same for the conditions about sorts that the fact itself has added to the row. Says
+    /// whether the rule can still fit.
+    fn settle_sorts(&self, row: &mut Row, fact: Fact) -> bool {
+        let mut fits = true;
+        row.open.retain(|check| match *check {
+            Check::Sort(_, sort, belongs) if check.is_about(fact) => {
+                let effect = self.on_sort_condition(sort, belongs, fact);
+                fits &= !matches!(effect, Effect::Fails);
+                matches!(effect, Effect::Keep)
+            }
+            _ => true,
         });
-        Ok(if fails { None } else { Some(Rc::new(new)) })
+        fits
     }
 
     /// Whether the term that a fact is about belongs to a sort, if the fact settles that.

@@ -48,6 +48,30 @@ pub(crate) enum Goal {
     AllSteps,
 }
 
+/// The rules of each function.
+type Equations<'d> = BTreeMap<SymbolId, Vec<&'d Rule>>;
+
+/// The rules of the functions, and the rewrite rules.
+fn sorted_rules(definition: &Definition) -> Result<(Equations<'_>, Vec<&Rule>), Refusal> {
+    let mut equations = Equations::new();
+    let mut rewrites = Vec::new();
+    for rule in &definition.rules {
+        match (rule.kind, definition.store.view(rule.left)) {
+            (RuleKind::Rewrite, _) => rewrites.push(rule),
+            (RuleKind::Equation, View::App { symbol, .. }) => {
+                equations.entry(symbol).or_default().push(rule);
+            }
+            (RuleKind::Equation, _) => {
+                let message = "the left side of a function rule has to be a call".to_owned();
+                return Err(Refusal { origin: rule.origin.clone(), message });
+            }
+            // These are only for terms with unknowns.
+            (RuleKind::Simplification, _) => {}
+        }
+    }
+    Ok((equations, rewrites))
+}
+
 pub(crate) struct Compiler<'d> {
     definition: &'d Definition,
     sort_tests: SortTests,
@@ -57,22 +81,7 @@ pub(crate) struct Compiler<'d> {
 impl<'d> Compiler<'d> {
     /// Compiles every function, and the rewrite rules for one way of using them.
     pub(crate) fn compile(definition: &'d Definition, goal: Goal) -> Result<Code, Refusal> {
-        let mut equations: BTreeMap<SymbolId, Vec<&Rule>> = BTreeMap::new();
-        let mut rewrites = Vec::new();
-        for rule in &definition.rules {
-            match (rule.kind, definition.store.view(rule.left)) {
-                (RuleKind::Rewrite, _) => rewrites.push(rule),
-                (RuleKind::Equation, View::App { symbol, .. }) => {
-                    equations.entry(symbol).or_default().push(rule);
-                }
-                (RuleKind::Equation, _) => {
-                    let message = "the left side of a function rule has to be a call".to_owned();
-                    return Err(Refusal { origin: rule.origin.clone(), message });
-                }
-                // These are only for terms with unknowns.
-                (RuleKind::Simplification, _) => {}
-            }
-        }
+        let (equations, rewrites) = sorted_rules(definition)?;
         let ways = ways::choose(definition, &equations);
         let tested =
             equations.iter().map(|(&symbol, rules)| (symbol, tested_sort(definition, rules)));
