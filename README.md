@@ -394,7 +394,7 @@ A wrong "same" would be the worst bug here, so most tests look for one:
 - cvc5 gets the questions that Z3 settled, and has never disagreed.
 - All 67 programs of three languages end like in the real K, at the same step.
 - 55 small functions, compiled by gcc, are compared with their own C.
-- `tests/break.py` breaks Ferrule's code in 92 places, one at a time. A test notices each one.
+- `tests/break.py` breaks Ferrule's code in 96 places, one at a time. A test notices each one.
 
 ## ⚡ How fast is it?
 
@@ -480,8 +480,15 @@ None of them knows a rule of p-code or C. Those are in `definitions`:
 The files in `crates/ferrule-builtins/src` hold one table for each kind of value. Add a line with the
 name of the hook, how many arguments it takes and what it does, and a case to `crates/ferrule-builtins/tests/operations.rs`.
 An operation without a value says `Problem::Undefined`. One that is only too large to compute says
-`Problem::TooLarge`: these two must never be mixed up. For an unknown argument the program can't go on,
-unless `crates/ferrule-symbolic/src/hooks.rs` has a line for the operation as well.
+`Problem::TooLarge`: these two must never be mixed up. Expect any argument, also a machine integer with
+no bits.
+
+From then on, every `.k` file can use it, with `hook(BITS.name)` behind the syntax. It only belongs in
+`crates/ferrule-front/src/library.k` if everybody who imports that module should have it. A question
+about unknown inputs gives up where it meets the operation. To go on there, add a line to `meaning` in
+`crates/ferrule-symbolic/src/hooks/operations.rs` that says what it is for the solver. If it has a result
+for all numbers, its name in `ALWAYS_DEFINED` in `hooks/tables.rs` is enough: then the same arguments give
+the same result, and nothing else is known about it.
 
 ### Add a rule attribute
 
@@ -514,7 +521,15 @@ What a program does for every input is asked in four places:
 3. `uv run maturin generate-stubs --out python` then writes `python/ferrule/_native.pyi` for editors.
 4. `Question` in `crates/ferrule-cli/src/questions.rs` is what the command can be asked.
 
-`always` is a short one to start from. The classes for answers are in `python/ferrule/_answers.py`.
+`always` is a short one to start from. A question that is answered by yes, or by no and an input, can use
+its answers as well: `Always` in Rust, and `Always` and `NotAlways` in Python. The classes for Python are in
+`python/ferrule/_answers.py`. A program that does something without a meaning in the definition, or that
+Ferrule doesn't support, is a reason to give up.
+
+The tests of `always` show where those of a question belong: `crates/ferrule-symbolic/tests/questions.rs`,
+`crates/ferrule-cli/tests/command.rs` and `tests/python/test_unknown.py`. `tests/python/test_every_input.py`
+compares answers with every possible input. `tests/breaks.toml` quotes lines of the code, so change a line
+there too if you change it here.
 
 ### Add a language
 
@@ -524,10 +539,15 @@ programs. For questions about every input, `equivalent` and `check_rule`, the la
 the words of `definitions/observe.k` what a program gets and how it ends.
 [The guide](docs/README.md#bring-your-own-language) has a whole one that does.
 
-To add one like C, C++ or Rust to the tree, give each row of `definitions/languages.k` one more column,
-and the column a name below the table. That is the `language=` for it. Only JavaScript has rules of its own
-in `tree.k`, because all its numbers are floats. Then let `tests/compilers/record_compilers.py` record what
-the language's compiler does with the operators.
+To add one like C, C++ or Rust to the tree, give each row of `definitions/languages.k` one more column. Put
+it last, because `tests/breaks.toml` quotes the start of some rows. `row` and the rules for `column` below
+the table need one more place as well, and the new rule there has the name for `language=`. What a word such
+as `"masked"` does is where `tree.k` asks `says(…)` for its row. Only JavaScript has rules of its own there,
+because all its numbers are floats.
+
+To compare the operators with a real compiler, give `tests/compilers/record_compilers.py` a function in
+`RECORDERS` for it, and name the language in `tests/compilers/cases.py` and in `LANGUAGES` in
+`tests/python/test_compilers.py`.
 
 To test a definition against the real K, add it to `LANGUAGES` in `tests/k/record.py`, as
 [tests/k](tests/k/README.md) explains.
