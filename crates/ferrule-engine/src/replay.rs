@@ -190,14 +190,16 @@ impl Known {
     fn read_text(&mut self, engine: &Engine, first: TermId) {
         let (mut text, mut open) = (HashSet::new(), vec![first]);
         while let Some(term) = open.pop() {
-            let View::App { symbol, args } = self.store.view(term) else {
-                open.extend(self.store.parts(term));
-                continue;
-            };
-            // What is in a cell changes, even if it is the same again later.
-            let is_cell = engine.names()[symbol.0 as usize].starts_with("Lbl'-LT-'");
-            if !args.is_empty() && (is_cell || text.insert(term)) {
-                open.extend(args);
+            match self.store.view(term) {
+                View::App { symbol, args } if !args.is_empty() => {
+                    // What is in a cell changes, even if it is the same again later.
+                    let is_cell = engine.names()[symbol.0 as usize].starts_with("Lbl'-LT-'");
+                    let is_new = is_cell || text.insert(term);
+                    open.extend(if is_new { args } else { &[] });
+                }
+                // A list holds what a program reads and prints, or its calls.
+                View::List { .. } => {}
+                _ => open.extend(self.store.parts(term)),
             }
         }
         self.set_text(text);
