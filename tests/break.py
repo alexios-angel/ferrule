@@ -1,25 +1,18 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.12"
-# dependencies = []
-# ///
+#!/usr/bin/env -S uv run --no-project
 """Breaks the code on purpose, one place at a time, and shows whether a test notices.
 
 The places are in breaks.toml. This works on a copy of the repository in target/broken.
 """
 
 import argparse
-import filecmp
 import os
-import shutil
 import subprocess
 import sys
 import tomllib
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from repository import ROOT, copy_to
+
 TREE = ROOT / "target/broken/tree"
-SKIPPED = {".git", ".venv", "scratch", "target"}
 # A break can make a test run for ever.
 MINUTES = 10
 LOAD = """
@@ -27,29 +20,6 @@ from ferrule import Definition
 Definition.builtin("pcode")
 Definition.builtin("tree", language="c")
 """
-
-
-def files(folder: Path) -> set[Path]:
-    """Gives every file that matters, relative to the folder."""
-    found = set()
-    for place, folders, names in folder.walk():
-        folders[:] = [name for name in folders if name not in SKIPPED]
-        # A link to a folder is among the names.
-        found |= {(place / name).relative_to(folder) for name in names if name not in SKIPPED}
-    return found
-
-
-def copy_repository() -> None:
-    """Brings the copy up to date. What is the same keeps its date, so cargo builds little."""
-    TREE.mkdir(parents=True, exist_ok=True)
-    wanted = files(ROOT)
-    for name in files(TREE) - wanted:
-        (TREE / name).unlink()
-    for name in wanted:
-        source, copy = ROOT / name, TREE / name
-        if not copy.exists() or not filecmp.cmp(source, copy, shallow=False):
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, copy)
 
 
 def passes(command: list[str]) -> bool:
@@ -108,7 +78,7 @@ def main() -> int:
     only = parser.parse_args().only
     listed = tomllib.loads((ROOT / "tests/breaks.toml").read_text())["break"]
     places = [place for place in listed if only in place["why"]]
-    copy_repository()
+    copy_to(TREE)
     for test in sorted({place["test"] for place in places}):
         if not succeeds(test):
             print(f"these fail already: {test}")

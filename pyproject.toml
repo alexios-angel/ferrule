@@ -49,13 +49,13 @@ cache-keys = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
-pythonpath = ["tests/compilers"]
+pythonpath = ["tests", "tests/compilers"]
 addopts = "--strict-markers --strict-config"
 filterwarnings = ["error"]
 
 [tool.ruff]
 line-length = 100
-src = ["python", "tests/python", "tests/k", "tests/compilers"]
+src = ["python", "tests", "tests/python", "tests/k", "tests/compilers"]
 # Maturin writes it.
 extend-exclude = ["_native.pyi"]
 
@@ -68,10 +68,10 @@ select = ["ANN", "ARG", "B", "C90", "D1", "E", "F", "I", "PTH", "RUF", "SIM", "U
 [tool.mypy]
 strict = true
 files = ["python", "tests"]
-mypy_path = ["python", "tests/python", "tests/k", "tests/compilers"]
+mypy_path = ["python", "tests", "tests/python", "tests/k", "tests/compilers"]
 
 [tool.ty.environment]
-root = ["python", "tests/python", "tests/k", "tests/compilers"]
+root = ["python", "tests", "tests/python", "tests/k", "tests/compilers"]
 
 [tool.kernel-style-hooks.exempt]
 # A match over instructions or operations binds a few names in each case, and all of them count.
