@@ -4,46 +4,25 @@
 //! with everything that is possible there. If the programs do the same in every part, and always
 //! meet again, they do the same as a whole, however many rounds a loop takes.
 
-use crate::decide::{Check, Difference, Joint, Settled, Verdict};
+use crate::check::{Check, Found, Joint, Part, Settled};
 use crate::meeting::{Meeting, Sample, add_limits};
+use crate::pair::{Match, Verdict};
 use ferrule_symbolic::{GaveUp, State};
-use ferrule_term::TermId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-
-/// A hint: the programs meet whenever they get to these places.
-#[derive(Clone, Debug)]
-pub struct Match {
-    /// The place in the original, and the one in the proposed program.
-    pub places: [i64; 2],
-    /// What has the same value there: a register or stack slot of the original, for example, and a
-    /// variable of the proposed program. Each is a term in the store of its program. Or else, why
-    /// nobody can know what the hint means.
-    pub variables: Result<Vec<[TermId; 2]>, String>,
-}
 
 /// So many parts are followed. What is known about a loop gets less with each of its rounds, and
 /// after a few of them nothing changes any more.
 const MOST_PARTS: usize = 64;
 
-/// So many rules may be applied in one part. If it takes more, there is probably another loop in it.
-const PART_STEPS: u64 = 30_000;
-
 /// So many rounds are followed one by one when there is no proof.
-const FIRST_ROUNDS: usize = 4;
+pub(crate) const FIRST_ROUNDS: usize = 4;
 
 /// So many ways through a round are followed further.
 const MOST_WAYS: usize = 4;
 
-/// What has come out for one part.
-pub(crate) struct Part {
-    /// Whether the original can end normally in it.
-    pub(crate) is_defined: bool,
-    /// The runs that have met again.
-    pub(crate) met: Vec<Joint>,
-}
-
 /// The loops of a pair of programs.
-struct Loops {
+pub(crate) struct Loops<'c, 'q, 'i, 'a> {
+    check: &'c mut Check<'q, 'i, 'a>,
     meetings: Vec<Meeting>,
     /// The places in the proposed program, by those in the original.
     places: BTreeMap<i64, i64>,
@@ -51,7 +30,20 @@ struct Loops {
     open: BTreeSet<Option<usize>>,
 }
 
-impl Loops {
+impl<'c, 'q, 'i, 'a> Loops<'c, 'q, 'i, 'a> {
+    /// The loops that the hints name. Any other loop is followed to its end.
+    pub(crate) fn new(
+        check: &'c mut Check<'q, 'i, 'a>,
+        hints: &[Match],
+    ) -> Result<Loops<'c, 'q, 'i, 'a>, GaveUp> {
+        Ok(Loops {
+            check,
+            meetings: meetings(hints)?,
+            places: hints.iter().map(|hint| hint.places.into()).collect(),
+            open: BTreeSet::from([None]),
+        })
+    }
+
     fn start(&self, number: usize) -> &Joint {
         self.meetings[number].start.as_ref().expect("only a point that was reached is open")
     }
@@ -72,31 +64,24 @@ impl Loops {
             }
         }
     }
-}
 
-impl Check<'_, '_, '_> {
-    /// Compares the programs for every input. Without hints, this follows each loop to its end.
-    pub(crate) fn prove(&mut self, start: Joint, hints: &[Match]) -> Result<Verdict, GaveUp> {
-        let mut loops = Loops {
-            meetings: meetings(hints)?,
-            places: hints.iter().map(|hint| hint.places.into()).collect(),
-            open: BTreeSet::from([None]),
-        };
+    /// Compares the programs for every input.
+    pub(crate) fn prove(&mut self, start: &Joint) -> Result<Verdict, GaveUp> {
         let mut is_ever_defined = false;
         for _ in 0..MOST_PARTS {
-            let Some(from) = loops.open.pop_first() else {
+            let Some(from) = self.open.pop_first() else {
                 let nothing = "the original is undefined for every input, or it never ends";
                 return is_ever_defined.then_some(Verdict::Same).ok_or(GaveUp::because(nothing));
             };
-            let joint = from.map_or(&start, |number| loops.start(number)).clone();
-            let difference = match self.part(joint, &loops.places) {
+            let joint = from.map_or(start, |number| self.start(number)).clone();
+            let difference = match self.check.part(joint, &self.places) {
                 Ok(Settled::Different(difference)) => Some(difference),
                 Ok(Settled::Same(part)) => {
                     is_ever_defined |= part.is_defined;
-                    self.arrive(&mut loops, from, part.met)?;
+                    self.arrive(from, part.met)?;
                     None
                 }
-                Err(why) => self.look_closer(&mut loops, from, why)?,
+                Err(why) => self.look_closer(from, why)?,
             };
             if let Some(difference) = difference {
                 return Ok(Verdict::Different(difference));
@@ -106,30 +91,25 @@ impl Check<'_, '_, '_> {
     }
 
     /// Takes in the runs that have met, and notes from where to go on.
-    fn arrive(
-        &mut self,
-        loops: &mut Loops,
-        from: Option<usize>,
-        met: Vec<Joint>,
-    ) -> Result<(), GaveUp> {
+    fn arrive(&mut self, from: Option<usize>, met: Vec<Joint>) -> Result<(), GaveUp> {
         let mut arrived: BTreeMap<usize, Vec<Joint>> = BTreeMap::new();
         for joint in met {
             let is_there = |meeting: &Meeting| Some(meeting.places[0]) == joint.original.met;
-            let number = loops.meetings.iter().position(is_there).expect("it has stopped at one");
+            let number = self.meetings.iter().position(is_there).expect("it has stopped at one");
             arrived.entry(number).or_default().push(joint);
         }
         // If a round has changed what is known at its own start, it has to be followed again. What
         // else it has given is out of date then.
         if let Some(own) = from
             && let Some(joints) = arrived.remove(&own)
-            && self.learn(&mut loops.meetings[own], from, joints)?
+            && self.learn(own, from, joints)?
         {
-            loops.open.insert(from);
+            self.open.insert(from);
             return Ok(());
         }
         for (number, joints) in arrived {
-            if self.learn(&mut loops.meetings[number], from, joints)? {
-                loops.follow_again(number);
+            if self.learn(number, from, joints)? {
+                self.follow_again(number);
             }
         }
         Ok(())
@@ -137,45 +117,36 @@ impl Check<'_, '_, '_> {
 
     /// After a round without an answer, tries to learn more about its loop. If nothing new comes
     /// out, there won't be an answer.
-    fn look_closer(
-        &mut self,
-        loops: &mut Loops,
-        from: Option<usize>,
-        why: GaveUp,
-    ) -> Result<Found, GaveUp> {
+    fn look_closer(&mut self, from: Option<usize>, why: GaveUp) -> Result<Found, GaveUp> {
         let Some(number) = from.filter(|_| !why.timed_out) else { return Err(why) };
-        let meeting = &mut loops.meetings[number];
-        let values = &mut self.question.context.values;
-        add_limits(values, &self.conditions, &meeting.tag(), &mut meeting.limits);
+        let meeting = &mut self.meetings[number];
+        let values = &mut self.check.question.context.values;
+        add_limits(values, &self.check.conditions, &meeting.tag(), &mut meeting.limits);
         let mut joints = Vec::new();
         if !std::mem::replace(&mut meeting.has_looked_closer, true) {
-            match self.exact_rounds(meeting, &loops.places)? {
+            match self.exact_rounds(number)? {
                 Settled::Different(difference) => return Ok(Some(difference)),
                 Settled::Same(part) => joints = part.met,
             }
         }
-        if !self.learn(meeting, meeting.samples[0].from, joints)? {
-            return Err(after(meeting, why));
+        if !self.learn(number, self.meetings[number].samples[0].from, joints)? {
+            return Err(after(&self.meetings[number], why));
         }
-        loops.follow_again(number);
+        self.follow_again(number);
         Ok(None)
     }
 
     /// Follows some rounds as they are, from the first way to get into the loop. What seems to stay
     /// the same after one round often doesn't after two.
-    fn exact_rounds(
-        &mut self,
-        meeting: &Meeting,
-        places: &BTreeMap<i64, i64>,
-    ) -> Result<Settled, GaveUp> {
+    fn exact_rounds(&mut self, number: usize) -> Result<Settled, GaveUp> {
         let mut found = Vec::new();
-        let mut open = vec![meeting.samples[0].joint.clone()];
+        let mut open = vec![self.meetings[number].samples[0].joint.clone()];
         for round in 0..FIRST_ROUNDS {
-            let tag = format!("_round{}_{round}_", meeting.number);
+            let tag = format!("_round{number}_{round}_");
             let mut next = Vec::new();
             for joint in open {
                 let joint = self.with_calls(joint, &tag)?;
-                match self.part(joint, places) {
+                match self.check.part(joint, &self.places) {
                     Ok(Settled::Same(part)) => next.extend(part.met),
                     Err(why) if why.timed_out => return Err(why),
                     // One way that isn't clear says nothing about the others.
@@ -183,7 +154,7 @@ impl Check<'_, '_, '_> {
                     different => return different,
                 }
             }
-            next.retain(|joint| joint.original.met == Some(meeting.places[0]));
+            next.retain(|joint| joint.original.met == Some(self.meetings[number].places[0]));
             next.truncate(MOST_WAYS);
             found.extend(next.iter().cloned());
             open = next;
@@ -194,8 +165,8 @@ impl Check<'_, '_, '_> {
     /// Two runs that have met, and go on with new calls.
     fn with_calls(&mut self, mut joint: Joint, tag: &str) -> Result<Joint, GaveUp> {
         let states = [&mut joint.original, &mut joint.proposed];
-        for (side, state) in self.sides.iter_mut().zip(states) {
-            state.term = self.question.allow_calls(side, state.term, tag)?;
+        for (side, state) in self.check.sides.iter_mut().zip(states) {
+            state.term = self.check.question.allow_calls(side, state.term, tag)?;
             state.met = None;
         }
         Ok(joint)
@@ -204,15 +175,17 @@ impl Check<'_, '_, '_> {
     /// Learns from some more runs what always holds at a point. Gives whether that has changed.
     fn learn(
         &mut self,
-        meeting: &mut Meeting,
+        number: usize,
         from: Option<usize>,
         joints: Vec<Joint>,
     ) -> Result<bool, GaveUp> {
         for joint in joints {
             let joint = self.without_calls(joint)?;
-            meeting.samples.push(Sample { from, joint, known: HashMap::new() });
+            self.meetings[number].samples.push(Sample { from, joint, known: HashMap::new() });
         }
-        let start = meeting.learn(self.question, &mut self.sides, &self.frames);
+        let meeting = &mut self.meetings[number];
+        let Check { question, sides, frames, .. } = &mut *self.check;
+        let start = meeting.learn(question, sides, frames);
         let start = start.map_err(|why| after(meeting, why))?;
         let is_new = meeting.start.as_ref().is_none_or(|old| !is_same_start(old, &start));
         meeting.start = Some(start);
@@ -222,60 +195,10 @@ impl Check<'_, '_, '_> {
     /// The calls until now were compared. From here on, both programs make new ones.
     fn without_calls(&mut self, mut joint: Joint) -> Result<Joint, GaveUp> {
         let states = [&mut joint.original, &mut joint.proposed];
-        for (side, state) in self.sides.iter_mut().zip(states) {
-            state.term = self.question.forget_calls(side, state.term)?;
+        for (side, state) in self.check.sides.iter_mut().zip(states) {
+            state.term = self.check.question.forget_calls(side, state.term)?;
         }
         Ok(joint)
-    }
-
-    /// Follows the first rounds as they are. That proves nothing, but can show a difference.
-    pub(crate) fn first_rounds(&mut self, start: Joint, hints: &[Match]) -> Found {
-        let places = hints.iter().map(|hint| (hint.places[0], hint.places[1])).collect();
-        let mut open = vec![start];
-        for _ in 0..FIRST_ROUNDS {
-            for joint in std::mem::take(&mut open) {
-                match self.part(joint, &places) {
-                    Ok(Settled::Different(difference)) => return Some(difference),
-                    Ok(Settled::Same(part)) => open.extend(part.met),
-                    // This only looks for something better than the reason that there is already.
-                    Err(_) => {}
-                }
-            }
-        }
-        None
-    }
-
-    fn limited<T>(&mut self, steps: u64, work: impl FnOnce(&mut Self) -> T) -> T {
-        let before = self.question.limit_steps(steps);
-        let result = work(self);
-        self.question.end_limit(before);
-        result
-    }
-
-    /// Follows both programs until they end or meet again.
-    fn part(&mut self, start: Joint, places: &BTreeMap<i64, i64>) -> Result<Settled, GaveUp> {
-        let stops = places.keys().copied().collect();
-        let steps = if places.is_empty() { u64::MAX } else { PART_STEPS };
-        let ends = self.limited(steps, |check| {
-            check.on(0, |question, side| question.explore_until(side, vec![start.original], &stops))
-        })?;
-        self.conditions = ends.iter().flat_map(|end| end.path.iter().copied()).collect();
-        let mut unsure = None;
-        let mut part = Part { is_defined: false, met: Vec::new() };
-        for original in ends {
-            let place = original.met.map(|place| places[&place]);
-            let compared = self.limited(steps, |check| {
-                check.compare_end(original, &start.proposed, place, &mut part)
-            });
-            match compared {
-                Ok(None) => {}
-                Ok(Some(difference)) => return Ok(Settled::Different(difference)),
-                Err(why) if why.timed_out => return Err(why),
-                // Another way to go can still have an input that settles it.
-                Err(why) => unsure = unsure.or(Some(why)),
-            }
-        }
-        unsure.map_or(Ok(Settled::Same(part)), Err)
     }
 }
 
@@ -316,6 +239,3 @@ fn is_same_start(a: &Joint, b: &Joint) -> bool {
         |a: &State, b: &State| a.term == b.term && a.path == b.path && a.accesses == b.accesses;
     is_same(&a.original, &b.original) && is_same(&a.proposed, &b.proposed)
 }
-
-/// A difference or nothing.
-pub(crate) type Found = Option<Box<Difference>>;

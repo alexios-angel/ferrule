@@ -1,7 +1,7 @@
 //! Finds the place in the source of a program where a difference comes from.
 
 use crate::compare::{Address, What};
-use crate::decide::Did;
+use crate::pair::Did;
 use ferrule_symbolic::{Question, Side};
 use ferrule_term::{TermId, View};
 

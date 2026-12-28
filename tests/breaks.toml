@@ -334,7 +334,7 @@ test = "test -p ferrule-check --test programs"
 
 [[break]]
 why = "an end that couldn't be compared counts as compared"
-file = "crates/ferrule-check/src/loops.rs"
+file = "crates/ferrule-check/src/check.rs"
 old = "        unsure.map_or(Ok(Settled::Same(part)), Err)"
 new = "        let _ = unsure;\n        Ok(Settled::Same(part))"
 test = "test -p ferrule-check --test programs"
@@ -404,7 +404,7 @@ test = "pytest tests/python/test_loops.py -k settled"
 
 [[break]]
 why = "only the first way out of a round is followed"
-file = "crates/ferrule-check/src/loops.rs"
+file = "crates/ferrule-check/src/check.rs"
 old = "        for original in ends {"
 new = "        for original in ends.into_iter().take(1) {"
 test = "pytest tests/python/test_loops.py"

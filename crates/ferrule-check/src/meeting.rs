@@ -10,7 +10,7 @@ mod relations;
 use conditions::Used;
 pub(crate) use conditions::add_limits;
 
-use crate::decide::Joint;
+use crate::check::Joint;
 use ferrule_symbolic::{
     Chunk, Context, Frame, GaveUp, How, MEMORY, Memory, Obstacle, Place, Question, Side, Start,
     State, ValueId, Values, join, put_together,

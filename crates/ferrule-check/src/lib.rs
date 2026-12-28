@@ -5,14 +5,16 @@
 //! bytes in the memory that a caller can see.
 
 mod access;
+mod check;
 mod compare;
 mod decide;
 mod loops;
 mod meeting;
+mod pair;
 mod rule;
 mod trace;
 
 pub use compare::What;
-pub use decide::{Did, Difference, Facts, Pair, Program, Verdict, equivalent};
-pub use loops::Match;
+pub use decide::equivalent;
+pub use pair::{Did, Difference, Facts, Match, Pair, Program, Verdict};
 pub use rule::{Rule, check_rule};

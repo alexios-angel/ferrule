@@ -4,7 +4,8 @@
 //! hole is a call of an unknown function. So the pairs can be compared like any others, and a
 //! counterexample says what the code in each hole does.
 
-use crate::decide::{Facts, Pair, Program, Verdict, equivalent};
+use crate::decide::equivalent;
+use crate::pair::{Facts, Pair, Program, Verdict};
 use ferrule_engine::{Engine, Interrupted};
 use ferrule_symbolic::{GaveUp, Options, stopped};
 use ferrule_term::{Store, SymbolId, TermId, View};
