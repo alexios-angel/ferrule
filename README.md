@@ -394,7 +394,7 @@ A wrong "same" would be the worst bug here, so most tests look for one:
 - cvc5 gets the questions that Z3 settled, and has never disagreed.
 - All 67 programs of three languages end like in the real K, at the same step.
 - 55 small functions, compiled by gcc, are compared with their own C.
-- `tests/break.py` breaks Ferrule's code in 90 places, one at a time. A test notices each one.
+- `tests/break.py` breaks Ferrule's code in 92 places, one at a time. A test notices each one.
 
 ## ⚡ How fast is it?
 
