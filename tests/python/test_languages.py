@@ -39,6 +39,13 @@ def test_a_program_runs_from_its_own_text(language: Definition) -> None:
     assert str(state) == "<state> n |-> 0 sum |-> 5050 </state>"
 
 
+def test_code_has_to_be_parsed(language: Definition) -> None:
+    """A str is data, also where somebody may take it for code."""
+    for ask in (language.run, language.search, language.always):
+        with pytest.raises(TypeError, match=r"^program: expected Pgm, not str$"):
+            ask("int n; n = 1;")
+
+
 def test_terms_look_like_the_language(language: Definition) -> None:
     term = language.parse("(n + 1) + x / 2", "AExp")
     assert str(term) == "n + 1 + x / 2"

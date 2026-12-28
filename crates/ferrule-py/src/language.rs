@@ -130,6 +130,11 @@ impl Language {
         self.ready.syntax.as_ref()
     }
 
+    /// The sort of whole programs, which KORE doesn't say.
+    pub(crate) fn program_sort(&self) -> Option<SortId> {
+        self.definition().find_sort(&self.syntax()?.program_sort())
+    }
+
     /// The term in the syntax of the language, or as KORE if that isn't known.
     pub(crate) fn show(&self, store: &Store, term: TermId) -> String {
         self.ready.show(store, term)

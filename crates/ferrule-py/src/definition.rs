@@ -28,6 +28,7 @@ use prove::{ProofAnswers, prove_all};
 use pyo3::exceptions::{PyAttributeError, PyValueError};
 use pyo3::inspect::PyStaticExpr;
 use pyo3::prelude::*;
+use pyo3::types::PyString;
 use pyo3::{type_hint_identifier, type_hint_subscript};
 use run::{Given, evaluate, run, search};
 use std::collections::HashMap;
@@ -172,7 +173,7 @@ impl Definition {
     /// data, as in `json.dumps`.
     #[pyo3(signature = (data, *, default = None))]
     fn term<'py>(&self, data: &Bound<'py, PyAny>, default: Option<Default<'py>>) -> PyResult<Term> {
-        self.convert(data, default, "data")
+        self.convert(data, None, default, "data")
     }
 
     /// Makes a word of the language, for a place where a str could be more than one thing.
@@ -213,7 +214,7 @@ impl Definition {
     /// Computes the functions in a term.
     #[pyo3(signature = (term, *, limits = None))]
     fn evaluate(&self, term: &Bound<'_, PyAny>, limits: Option<Limits>) -> PyResult<Term> {
-        evaluate(term.py(), &self.convert(term, None, "term")?, limits)
+        evaluate(term.py(), &self.convert(term, None, None, "term")?, limits)
     }
 
     /// Runs a program until no rule fits, or for `depth` steps.
@@ -230,7 +231,7 @@ impl Definition {
         depth: Option<u64>,
         limits: Option<Limits>,
     ) -> PyResult<Run> {
-        let term = self.convert(program, None, "program")?;
+        let term = self.program(program)?;
         run(program.py(), &term, &self.given(input)?, depth, limits)
     }
 
@@ -245,7 +246,7 @@ impl Definition {
         endings: Option<usize>,
         limits: Option<Limits>,
     ) -> PyResult<Vec<Term>> {
-        let term = self.convert(program, None, "program")?;
+        let term = self.program(program)?;
         let (depth, endings) = (depth.unwrap_or(u64::MAX), endings.unwrap_or(usize::MAX));
         search(program.py(), &term, &self.given(input)?, Reach { depth, endings }, limits)
     }
@@ -364,12 +365,19 @@ impl Definition {
         place: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Term> {
         match place {
-            None => self.convert(program, None, "program"),
+            None => self.program(program),
             Some(place) => {
                 let watched = ("watch", program, place).into_pyobject(program.py())?;
-                self.convert(&watched, None, "data")
+                self.convert(&watched, None, None, "data")
             }
         }
+    }
+
+    /// The term for a program or a whole configuration. A str has to be a program by itself: most
+    /// often it is code that nobody has parsed.
+    fn program(&self, data: &Bound<'_, PyAny>) -> PyResult<Term> {
+        let is_text = data.is_instance_of::<PyString>();
+        self.convert(data, self.0.program_sort().filter(|_| is_text), None, "program")
     }
 
     /// A str is what a program can read, and any other data is a term.
@@ -377,21 +385,23 @@ impl Definition {
         let Some(input) = input else { return Ok(Given::Text(String::new())) };
         match input.extract() {
             Ok(text) => Ok(Given::Text(text)),
-            Err(_) => Ok(Given::Term(self.convert(input, None, "input")?)),
+            Err(_) => Ok(Given::Term(self.convert(input, None, None, "input")?)),
         }
     }
 
-    /// `root` is what errors call the data.
+    /// The term for some data that has to belong to the sort `place`, if there is one. `root` is what
+    /// errors call the data.
     fn convert<'py>(
         &self,
         data: &Bound<'py, PyAny>,
+        place: Option<SortId>,
         default: Option<Default<'py>>,
         root: &str,
     ) -> PyResult<Term> {
         let terms = &Terms::current(&self.0);
         let converter = Converter { terms, default: default.map(|default| default.0) };
         let term =
-            converter.convert(data, None, 0).map_err(|wrong| wrong.raise(data.py(), root))?;
+            converter.convert(data, place, 0).map_err(|wrong| wrong.raise(data.py(), root))?;
         Ok(Term::new(terms, term))
     }
 }

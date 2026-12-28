@@ -39,6 +39,11 @@ impl Compiled {
         &self.files
     }
 
+    /// The sort of whole programs, as KORE calls it.
+    pub fn program_sort(&self) -> String {
+        Emitter { language: &self.language, order: &self.order }.sort(self.start)
+    }
+
     /// The term in the syntax of the language. The definition is the one that [`Compiled::kore`]
     /// gives when it is loaded.
     pub fn show(&self, definition: &Definition, store: &Store, term: TermId) -> String {
