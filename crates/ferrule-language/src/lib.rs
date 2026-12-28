@@ -153,7 +153,9 @@ impl Display for Error {
             Error::Definition(error) => error.fmt(out),
             Error::Rule(refusal) => refusal.fmt(out),
             Error::Option(message) => out.write_str(message),
-            Error::NoRules => out.write_str("this definition doesn't say how to check rewrite rules"),
+            Error::NoRules => {
+                out.write_str("this definition doesn't say how to check rewrite rules")
+            }
         }
     }
 }
