@@ -303,7 +303,8 @@ fn only_what_is_still_needed_counts_as_memory() {
     assert_eq!(evaluate(&down("1000000"), limits), int(0));
 }
 
-/// A long run cleans up, but only what it has made itself.
+/// A long run cleans up, but only what it has made itself. So does a function, for which no loop is
+/// recorded.
 #[test]
 fn the_terms_of_the_caller_outlive_a_long_run() {
     let engine = engine();
@@ -314,6 +315,9 @@ fn the_terms_of_the_caller_outlive_a_long_run() {
     let [start, other, _] = states([100_000, -7, 5], store);
     let limits = Limits { memory: 1 << 20, ..Limits::default() };
     let run = engine.run(store, start, u64::MAX, limits, &mut || false).unwrap();
+    assert_eq!([start, other, run.term], states([100_000, -7, 0], store));
+    let question = engine.definition().parse_term(store, "", &down("100000")).unwrap();
+    engine.evaluate(store, question, limits, &mut || false).unwrap();
     assert_eq!([start, other, run.term], states([100_000, -7, 0], store));
 }
 
