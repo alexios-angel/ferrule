@@ -1,15 +1,22 @@
 //! Follows a program with unknown numbers until every path has come to where its claim says.
 
-use crate::fit::differences;
+mod ask;
+mod claims;
+mod fit;
+
+use crate::differences::Sorts;
 use crate::numbers::Numbers;
-use ferrule_engine::{Engine, Interrupted, Limit, Limits, SearchError, Stop, Unknowns};
-use ferrule_kore::{Definition, Rule, RuleKind, readable};
-use ferrule_smt::{Reason, Solver};
-use ferrule_term::{Store, TermId, View};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use ask::Truth;
+use claims::Instance;
+use ferrule_engine::{Engine, Interrupted, Limits, SearchError};
+use ferrule_kore::{Definition, Rule, RuleKind};
+use ferrule_smt::Solver;
+use ferrule_term::{Store, TermId};
+use fit::Fit;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// How claims are proved. The limits are for each claim.
 #[derive(Clone, Copy, Debug)]
@@ -71,9 +78,6 @@ impl GaveUp {
     }
 }
 
-/// How much work Z3 may do for one condition, in its own measure.
-const SOLVER_STEPS: u64 = 4_000_000;
-
 /// How many configurations are looked at for one claim. A loop without a claim of its own would go
 /// on for ever.
 const MOST_STATES: usize = 10_000;
@@ -134,26 +138,6 @@ fn name(claim: &Rule) -> String {
     }
 }
 
-/// A variable of a claim under a name that no other one has.
-fn renamed(store: &mut Store, variable: TermId, end: &str) -> TermId {
-    let View::Unknown { sort, name, width } = store.view(variable) else {
-        unreachable!("only unknowns are replaced")
-    };
-    let View::String(name) = store.view(name) else { unreachable!("a name is a string") };
-    let name = readable(name.strip_prefix("Var").unwrap_or(name)) + end;
-    store.unknown(sort, &name, width)
-}
-
-/// A claim with variables of its own.
-struct Instance {
-    left: TermId,
-    right: TermId,
-    requires: TermId,
-    ensures: TermId,
-    /// Its variables.
-    variables: HashSet<TermId>,
-}
-
 /// A configuration on the way.
 #[derive(Clone)]
 struct State {
@@ -189,22 +173,6 @@ impl From<GaveUp> for Halt {
     }
 }
 
-/// Whether a configuration is what one side of a claim describes.
-enum Fit {
-    /// It is, if the variables that aren't numbers stand for these terms.
-    Always(HashMap<TermId, TermId>),
-    /// It is for the values for which this holds.
-    Sometimes(TermId),
-    Never,
-}
-
-/// What Z3 says about a condition.
-enum Truth {
-    Always,
-    NotAlways,
-    Unknown,
-}
-
 struct Prover<'e, 'i> {
     engine: &'e Engine,
     store: Store,
@@ -231,7 +199,7 @@ impl<'e, 'i> Prover<'e, 'i> {
         Prover {
             engine,
             store,
-            numbers: Numbers::new(ints, booleans),
+            numbers: Numbers::new(Sorts { ints, booleans }),
             solver: Solver::new(options.solver, memory.max(1)),
             limits: options.limits,
             deadline: None,
@@ -382,283 +350,5 @@ impl<'e, 'i> Prover<'e, 'i> {
                 }
             }
         }
-    }
-
-    /// Goes to where a claim says that this configuration gets.
-    fn use_claim(&mut self, configuration: TermId) -> Result<Option<State>, Halt> {
-        let known = self.numbers.path.len();
-        let mut sometimes = None;
-        for index in 0..self.definition().claims.len() {
-            let (instance, fit) = self.fit_claim(index, configuration)?;
-            if let Fit::Always(bound) = &fit
-                && let Some(state) = self.after_claim(&instance, bound)
-            {
-                self.used.insert(index);
-                return Ok(Some(state));
-            }
-            if let Fit::Sometimes(condition) = fit {
-                let path = self.numbers.path.clone();
-                sometimes = sometimes.or(Some((condition, path)));
-            }
-            self.numbers.path.truncate(known);
-        }
-        if let Some((condition, path)) = sometimes {
-            // The path says what the variables of that claim stand for.
-            self.numbers.path = path;
-            return Err(Halt::Depends(condition));
-        }
-        Ok(None)
-    }
-
-    /// Whether a configuration is where a claim starts.
-    fn fit_claim(
-        &mut self,
-        index: usize,
-        configuration: TermId,
-    ) -> Result<(Instance, Fit), GaveUp> {
-        let claim = &self.definition().claims[index];
-        self.copies += 1;
-        let instance = self.instance(claim, &format!("#{}", self.copies));
-        let sides = [instance.left, instance.requires];
-        let place = format!("{} is about this", name(claim));
-        let fit = self.fit(sides, &instance.variables, configuration, &place)?;
-        Ok((instance, fit))
-    }
-
-    /// Where a claim leads, if its variables stand for these terms.
-    fn after_claim(&mut self, claim: &Instance, bound: &HashMap<TermId, TermId>) -> Option<State> {
-        let configuration = self.put_in(claim.right, bound)?;
-        let assume = Some(self.put_in(claim.ensures, bound)?);
-        Some(State { configuration, path: self.numbers.path.clone(), assume, has_moved: true })
-    }
-
-    /// The claim with another name for each variable.
-    fn instance(&mut self, claim: &Rule, end: &str) -> Instance {
-        let mut variables = HashSet::new();
-        let mut rename = |store: &mut Store, term| {
-            let new = renamed(store, term, end);
-            variables.insert(new);
-            new
-        };
-        let sides = [claim.left, claim.right, claim.requires, claim.ensures];
-        let [left, right, requires, ensures] = sides.map(|side| {
-            let side = self.store.replace_unknowns(side, &mut rename);
-            side.expect("different variables stay different")
-        });
-        Instance { left, right, requires, ensures, variables }
-    }
-
-    /// Finds values for the variables of a pattern so that it is this configuration, and proves that
-    /// its condition holds then. Integers and Booleans aren't put into the pattern: from now on the
-    /// path says what they are. The result says what the other variables stand for.
-    fn fit(
-        &mut self,
-        [pattern, condition]: [TermId; 2],
-        variables: &HashSet<TermId>,
-        configuration: TermId,
-        place: &str,
-    ) -> Result<Fit, GaveUp> {
-        let known = self.numbers.path.len();
-        let found = self.try_to_fit([pattern, condition], variables, configuration, place);
-        let found = match found {
-            Err(Halt::Stuck(why)) if why.timed_out => return Err(why),
-            // Nobody can say whether it fits, so this isn't the way to go on.
-            Err(_) => Fit::Never,
-            Ok(found) => found,
-        };
-        if matches!(found, Fit::Never) {
-            self.numbers.path.truncate(known);
-        }
-        Ok(found)
-    }
-
-    fn try_to_fit(
-        &mut self,
-        [pattern, condition]: [TermId; 2],
-        variables: &HashSet<TermId>,
-        configuration: TermId,
-        place: &str,
-    ) -> Result<Fit, Halt> {
-        let pattern = self.evaluate(pattern)?;
-        let mut bound = HashMap::new();
-        let Some(pairs) = self.pairs(pattern, variables, configuration, &mut bound) else {
-            return Ok(Fit::Never);
-        };
-        let mut wanted = self.stand_for(&pairs, variables);
-        let Some(condition) = self.put_in(condition, &bound) else { return Ok(Fit::Never) };
-        wanted.push(self.evaluate(condition)?);
-        if let Truth::Always = self.holds(&wanted)? {
-            return Ok(Fit::Always(bound));
-        }
-        self.note_missing(&wanted, place)?;
-        let all = self.numbers.all(&mut self.store, &wanted);
-        let opposite = self.numbers.not(&mut self.store, all);
-        Ok(match self.holds(&[opposite])? {
-            Truth::Always => Fit::Never,
-            Truth::NotAlways | Truth::Unknown => Fit::Sometimes(all),
-        })
-    }
-
-    /// The numbers that have to be equal for a pattern to fit. What its other variables stand for
-    /// goes into `bound`. None, if it doesn't fit.
-    fn pairs(
-        &self,
-        pattern: TermId,
-        variables: &HashSet<TermId>,
-        configuration: TermId,
-        bound: &mut HashMap<TermId, TermId>,
-    ) -> Option<Vec<(TermId, TermId)>> {
-        let (store, numbers, definition) = (&self.store, &self.numbers, self.definition());
-        let mut bind = |variable, term| {
-            let is_open = variables.contains(&variable) && numbers.sort(store, variable).is_none();
-            let [sort, wanted] = [term, variable].map(|term| definition.sort_of(store, term));
-            let fits = is_open && definition.is_subsort(sort, wanted);
-            fits && *bound.entry(variable).or_insert(term) == term
-        };
-        differences(store, numbers, pattern, configuration, &mut bind).ok()
-    }
-
-    /// Lets each variable stand for the first value that it meets. The result is what else has to
-    /// be equal.
-    fn stand_for(
-        &mut self,
-        pairs: &[(TermId, TermId)],
-        variables: &HashSet<TermId>,
-    ) -> Vec<TermId> {
-        let mut wanted = Vec::new();
-        let mut has_value = HashSet::new();
-        for &(variable, value) in pairs {
-            let equal = self.numbers.equal(&mut self.store, variable, value);
-            let is_new = variables.contains(&variable) && has_value.insert(variable);
-            if is_new { &mut self.numbers.path } else { &mut wanted }.push(equal);
-        }
-        wanted
-    }
-
-    /// Remembers the first of these conditions that isn't sure to hold.
-    fn note_missing(&mut self, wanted: &[TermId], place: &str) -> Result<(), GaveUp> {
-        for &condition in wanted {
-            let why = match self.holds(&[condition])? {
-                Truth::Always => continue,
-                Truth::NotAlways => "this can be wrong",
-                Truth::Unknown => "Z3 doesn't know whether this holds",
-            };
-            let condition = self.numbers.show(&self.store, condition);
-            self.missing.get_or_insert(format!("{place}, but {why}: {condition}"));
-        }
-        Ok(())
-    }
-
-    /// Puts terms in the place of variables. Nothing, if two items of a set become the same.
-    fn put_in(&mut self, term: TermId, bound: &HashMap<TermId, TermId>) -> Option<TermId> {
-        let mut new = |_: &mut Store, term| bound.get(&term).copied().unwrap_or(term);
-        self.store.replace_unknowns(term, &mut new)
-    }
-
-    /// Computes the functions in a term.
-    fn evaluate(&mut self, term: TermId) -> Result<TermId, Halt> {
-        loop {
-            let limits = self.limits()?;
-            let found = self.engine.evaluate_unknown(
-                &mut self.store,
-                term,
-                limits,
-                &mut *self.interrupted,
-                &mut self.numbers,
-            );
-            match found {
-                Ok(found) => return Ok(found),
-                Err(stop) => self.settle(stop)?,
-            }
-        }
-    }
-
-    /// Finds out what a computation has stopped for, if the path decides that.
-    fn settle(&mut self, stop: Stop) -> Result<(), Halt> {
-        let condition = match stop {
-            Stop::Limit(Limit::Time) => return Err(GaveUp::time().into()),
-            Stop::Unknown(term)
-                if self.numbers.sort(&self.store, term) == Some(self.numbers.booleans)
-                    && self.numbers.decide(&self.store, term).is_none() =>
-            {
-                term
-            }
-            stop => return Err(GaveUp::because(self.explain_stop(stop)).into()),
-        };
-        let opposite = self.numbers.not(&mut self.store, condition);
-        for fact in [condition, opposite] {
-            if let Truth::Always = self.holds(&[fact])? {
-                self.numbers.path.push(fact);
-                return Ok(());
-            }
-        }
-        Err(Halt::Depends(condition))
-    }
-
-    /// Whether all of these hold for every input that takes this path.
-    fn holds(&mut self, conditions: &[TermId]) -> Result<Truth, GaveUp> {
-        let path = &self.numbers.path;
-        if conditions.iter().all(|term| *term == TermId::TRUE || path.contains(term)) {
-            return Ok(Truth::Always);
-        }
-        let question = self.numbers.question(&self.store, path, conditions);
-        let time = self.time_left();
-        let answer = self.solver.ask(&question, SOLVER_STEPS, time, &mut *self.interrupted);
-        match answer {
-            Ok(ferrule_smt::Answer::Never) => Ok(Truth::Always),
-            Ok(ferrule_smt::Answer::Sometimes(_)) => Ok(Truth::NotAlways),
-            Ok(ferrule_smt::Answer::Unknown(Reason::Time)) => Err(GaveUp::time()),
-            Ok(ferrule_smt::Answer::Unknown(_)) => Ok(Truth::Unknown),
-            Err(error) => {
-                let reason = format!("Z3 can't be asked: {error}");
-                // Without Z3, nothing else that is said about this configuration helps.
-                self.missing = Some(reason.clone());
-                Err(GaveUp::because(reason))
-            }
-        }
-    }
-
-    fn time_left(&self) -> Duration {
-        self.deadline.map_or(Duration::MAX, |end| end.saturating_duration_since(Instant::now()))
-    }
-
-    fn limits(&self) -> Result<Limits, GaveUp> {
-        let time = self.time_left();
-        if time.is_zero() { Err(GaveUp::time()) } else { Ok(Limits { time, ..self.limits }) }
-    }
-
-    fn shown(&self, term: TermId) -> String {
-        self.numbers.show(&self.store, term)
-    }
-
-    /// The term with what each unknown stands for, in K's words.
-    fn readable(&mut self, term: TermId) -> TermId {
-        let numbers = &self.numbers;
-        let mut new = |store: &mut Store, term| match (numbers.sort(store, term), store.view(term))
-        {
-            (Some(sort), View::Unknown { .. }) => {
-                let text = numbers.show(store, term);
-                store.unknown(sort, &text, 0)
-            }
-            _ => term,
-        };
-        self.store.replace_unknowns(term, &mut new).unwrap_or(term)
-    }
-
-    fn explain_stop(&mut self, stop: Stop) -> String {
-        let stop = match stop {
-            Stop::Unknown(term) => Stop::Unknown(self.readable(term)),
-            Stop::Undefined(term) => Stop::Undefined(self.readable(term)),
-            stop => stop,
-        };
-        stop.explain(self.definition(), &self.store).to_string()
-    }
-
-    /// Says where it happened, and what was missing there.
-    fn explain(&mut self, state: &State, why: GaveUp) -> GaveUp {
-        let configuration = Some(self.readable(state.configuration));
-        let conditions = state.path.iter().map(|&condition| self.shown(condition)).collect();
-        let missing = self.missing.take().filter(|_| !why.timed_out);
-        GaveUp { configuration, conditions, reason: missing.unwrap_or(why.reason), ..why }
     }
 }

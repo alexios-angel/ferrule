@@ -6,9 +6,10 @@
 //! proves itself by going once around the loop, and is what others call a loop invariant.
 //!
 //! `numbers` is what is known about unknown integers and Booleans, and how Z3 is asked about them.
-//! `fit` compares a configuration with one side of a claim. `proof` does the rest.
+//! `differences` says what has to be equal for two configurations to be the same. `proof` does the
+//! rest.
 
-mod fit;
+mod differences;
 mod numbers;
 mod proof;
 

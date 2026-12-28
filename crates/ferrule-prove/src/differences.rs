@@ -1,7 +1,27 @@
 //! What has to be equal for two configurations to be the same.
 
-use crate::numbers::Numbers;
-use ferrule_term::{Collection, Store, TermId, View};
+use ferrule_term::{Collection, SortId, Store, TermId, View};
+
+/// The sorts of the two kinds of value that Z3 is asked about.
+#[derive(Clone, Copy)]
+pub(crate) struct Sorts {
+    pub(crate) ints: SortId,
+    pub(crate) booleans: SortId,
+}
+
+impl Sorts {
+    /// The sort of an integer or a Boolean, known or not. None for anything else.
+    pub(crate) fn of(self, store: &Store, term: TermId) -> Option<SortId> {
+        match store.view(term) {
+            View::Int(_) => Some(self.ints),
+            View::Bool(_) => Some(self.booleans),
+            View::Unknown { sort, .. } => {
+                Some(sort).filter(|sort| [self.ints, self.booleans].contains(sort))
+            }
+            _ => None,
+        }
+    }
+}
 
 /// Why two terms aren't the same.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -17,7 +37,7 @@ pub(crate) enum Unlike {
 /// are to be taken as equal.
 pub(crate) fn differences(
     store: &Store,
-    numbers: &Numbers,
+    sorts: Sorts,
     a: TermId,
     b: TermId,
     bind: &mut dyn FnMut(TermId, TermId) -> bool,
@@ -31,8 +51,8 @@ pub(crate) fn differences(
         if !store.may_be_equal(a, b) {
             return Err(Unlike::Never);
         }
-        let sorts = [a, b].map(|term| numbers.sort(store, term));
-        if sorts[0].is_some() && sorts[0] == sorts[1] {
+        let own = [a, b].map(|term| sorts.of(store, term));
+        if own[0].is_some() && own[0] == own[1] {
             pairs.push((a, b));
             continue;
         }

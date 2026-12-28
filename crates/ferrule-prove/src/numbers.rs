@@ -1,10 +1,10 @@
 //! Unknown integers and Booleans, and what is made of them.
 
-use crate::fit::{Unlike, differences};
+use crate::differences::{Sorts, Unlike, differences};
 use ferrule_builtins::{Call, Outcome, Problem};
 use ferrule_engine::Unknowns;
 use ferrule_smt::Query;
-use ferrule_term::{SortId, Store, TermId, View};
+use ferrule_term::{Store, TermId, View};
 use num_bigint::Sign;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
@@ -72,8 +72,7 @@ type Made = (usize, Vec<TermId>);
 
 /// The unknown integers and Booleans of one proof.
 pub(crate) struct Numbers {
-    pub(crate) ints: SortId,
-    pub(crate) booleans: SortId,
+    pub(crate) sorts: Sorts,
     /// The unknown that stands for each result, and the other way around.
     results: HashMap<Made, TermId>,
     made: HashMap<TermId, Made>,
@@ -82,21 +81,9 @@ pub(crate) struct Numbers {
 }
 
 impl Numbers {
-    pub(crate) fn new(ints: SortId, booleans: SortId) -> Numbers {
+    pub(crate) fn new(sorts: Sorts) -> Numbers {
         let (results, made) = (HashMap::new(), HashMap::new());
-        Numbers { ints, booleans, results, made, path: Vec::new() }
-    }
-
-    /// The sort of an integer or a Boolean, known or not.
-    pub(crate) fn sort(&self, store: &Store, term: TermId) -> Option<SortId> {
-        match store.view(term) {
-            View::Int(_) => Some(self.ints),
-            View::Bool(_) => Some(self.booleans),
-            View::Unknown { sort, .. } => {
-                Some(sort).filter(|sort| [self.ints, self.booleans].contains(sort))
-            }
-            _ => None,
-        }
+        Numbers { sorts, results, made, path: Vec::new() }
     }
 
     /// The result of an operation that is known by this name. Every argument is an integer or a
@@ -107,7 +94,7 @@ impl Numbers {
         if let Some(&known) = self.results.get(&made) {
             return Some(known);
         }
-        let sort = if OPERATIONS[place].1 { self.booleans } else { self.ints };
+        let sort = if OPERATIONS[place].1 { self.sorts.booleans } else { self.sorts.ints };
         // No variable of a claim has such a name.
         let term = store.unknown(sort, &format!("={}", self.made.len()), 0);
         self.results.insert(made.clone(), term);
@@ -124,9 +111,13 @@ impl Numbers {
         }
     }
 
+    fn is_int(&self, store: &Store, term: TermId) -> bool {
+        self.sorts.of(store, term) == Some(self.sorts.ints)
+    }
+
     /// The condition that two integers or two Booleans are the same.
     pub(crate) fn equal(&mut self, store: &mut Store, a: TermId, b: TermId) -> TermId {
-        let hook = if self.sort(store, a) == Some(self.ints) { "INT.eq" } else { "BOOL.eq" };
+        let hook = if self.is_int(store, a) { "INT.eq" } else { "BOOL.eq" };
         self.make(store, hook, &[a, b]).expect("it is in the table")
     }
 
@@ -145,7 +136,7 @@ impl Numbers {
 
     /// Whether two terms of any sort are the same.
     fn same(&mut self, store: &mut Store, a: TermId, b: TermId) -> Outcome {
-        match differences(store, self, a, b, &mut |_, _| false) {
+        match differences(store, self.sorts, a, b, &mut |_, _| false) {
             Err(Unlike::Never) => Ok(TermId::FALSE),
             Err(Unlike::Unclear) => Err(Problem::Unknown),
             Ok(pairs) => {
@@ -177,7 +168,7 @@ impl Numbers {
         let mut text = String::new();
         for term in self.parts(hold.iter().chain(fail)) {
             let name = format!("v{}", term.0);
-            let sort = if self.sort(store, term) == Some(self.ints) { "Int" } else { "Bool" };
+            let sort = if self.is_int(store, term) { "Int" } else { "Bool" };
             let line = match self.made.get(&term) {
                 Some((place, args)) => {
                     let formula =
@@ -278,8 +269,8 @@ impl Unknowns for Numbers {
             "BOOL.orElse" => "BOOL.or",
             hook => hook,
         };
-        let wanted = if hook.starts_with("BOOL.") { self.booleans } else { self.ints };
-        if args.iter().any(|&arg| self.sort(call.store, arg) != Some(wanted)) {
+        let wanted = if hook.starts_with("BOOL.") { self.sorts.booleans } else { self.sorts.ints };
+        if args.iter().any(|&arg| self.sorts.of(call.store, arg) != Some(wanted)) {
             return Err(Problem::Unknown);
         }
         match hook {
@@ -311,6 +302,7 @@ impl Unknowns for Numbers {
 mod tests {
     use super::*;
     use ferrule_smt::{Answer, Solver};
+    use ferrule_term::SortId;
     use std::path::PathBuf;
     use std::time::Duration;
 
@@ -318,7 +310,7 @@ mod tests {
     #[test]
     fn z3_computes_the_same() {
         let mut store = Store::new();
-        let mut numbers = Numbers::new(SortId(0), SortId(1));
+        let mut numbers = Numbers::new(Sorts { ints: SortId(0), booleans: SortId(1) });
         let facts = facts(&mut store, &mut numbers);
         assert!(facts.len() > 3000, "{} facts", facts.len());
         let program = std::env::var_os("FERRULE_Z3").map_or_else(|| "z3".into(), PathBuf::from);

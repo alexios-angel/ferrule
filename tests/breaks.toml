@@ -439,7 +439,7 @@ test = "test -p ferrule-prove --test claims"
 
 [[break]]
 why = "a claim is used where its condition doesn't hold"
-file = "crates/ferrule-prove/src/proof.rs"
+file = "crates/ferrule-prove/src/proof/fit.rs"
 old = "        wanted.push(self.evaluate(condition)?);\n"
 new = "        self.evaluate(condition)?;\n"
 test = "test -p ferrule-prove --test claims"
