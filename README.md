@@ -481,16 +481,17 @@ None of them knows a rule of p-code or C. Those are in `definitions`:
 
 The files in `crates/ferrule-builtins/src` hold one table for each kind of value. Add a line with the
 name of the hook, how many arguments it takes and what it does, and a case to `crates/ferrule-builtins/tests/operations.rs`.
-An operation without a value says `Problem::Undefined`. One that is only too large to compute says
-`Problem::TooLarge`: these two must never be mixed up. Expect any argument, also a machine integer with
-no bits.
+`call.rs` reads the arguments: `int` takes a number of any size, `place` and `length` only one that can be
+the place of something or its length. An operation without a value says `Problem::Undefined`. One that is
+only too large to compute says `Problem::TooLarge`: these two must never be mixed up. Expect any argument,
+also a machine integer with no bits, whose only value is 0.
 
 From then on, every `.k` file can use it, with `hook(BITS.name)` behind the syntax. It only belongs in
 `crates/ferrule-front/src/library.k` if everybody who imports that module should have it. A question
-about unknown inputs gives up where it meets the operation. To go on there, add a line to `meaning` in
-`crates/ferrule-symbolic/src/hooks/operations.rs` that says what it is for the solver. If it has a result
-for all numbers, its name in `ALWAYS_DEFINED` in `hooks/tables.rs` is enough: then the same arguments give
-the same result, and nothing else is known about it.
+about unknown inputs tries each value that they can have there, and gives up if there are more than 64. To
+do without that, add a line to `meaning` in `crates/ferrule-symbolic/src/hooks/operations.rs` that says what
+the operation is for the solver. If it has a result for all numbers, its name in `ALWAYS_DEFINED` in
+`hooks/tables.rs` is enough: then the same arguments give the same result, and nothing else is known about it.
 
 ### Add a rule attribute
 
@@ -542,10 +543,14 @@ the words of `definitions/observe.k` what a program gets and how it ends.
 [The guide](docs/README.md#bring-your-own-language) has a whole one that does.
 
 To add one like C, C++ or Rust to the tree, give each row of `definitions/languages.k` one more column. Put
-it last, because `tests/breaks.toml` quotes the start of some rows. `row` and the rules for `column` below
-the table need one more place as well, and the new rule there has the name for `language=`. What a word such
-as `"masked"` does is where `tree.k` asks `says(…)` for its row. Only JavaScript has rules of its own there,
-because all its numbers are floats.
+it last, because `tests/breaks.toml` quotes the start of some rows. `row` above the table and the rules for
+`column` below it need one more place as well, and the new rule there has the name for `language=`. What a
+word such as `"masked"` does is where `tree.k` asks `says(…)` for its row. Only JavaScript has rules of its
+own there, because all its numbers are floats.
+
+Nothing else needs the name, but `crates/ferrule-language/tests/language.rs` quotes the list of them. What is
+special about the language belongs in `test_what_differs` in `tests/python/test_definitions.py`, and a rewrite
+rule that is right in it in `RIGHT` in `crates/ferrule-check/tests/rules.rs`.
 
 To compare the operators with a real compiler, give `tests/compilers/record_compilers.py` a function in
 `RECORDERS` for it, and name the language in `tests/compilers/cases.py` and in `LANGUAGES` in
@@ -579,6 +584,8 @@ minutes. This is quicker while you try things out:
 uv sync --no-install-project                             # once
 uv run --no-sync maturin develop --uv                    # after each change in Rust or in definitions/
 uv run --no-sync pytest tests/python/test_questions.py   # whatever you want to run
+uv run --no-sync cargo test -p ferrule-check             # Z3 comes with the Python packages
+cargo run -p ferrule-cli -- run my.k my.program          # the command, without Python
 ```
 
 ## 📜 Licence and thanks

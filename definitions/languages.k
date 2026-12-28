@@ -1,7 +1,8 @@
 // What differs between the languages of the tree. The sources are the C17 and C++20 standards, the
 // Rust reference, the Java 21 language specification and ECMAScript 2024.
 //
-// `c-wrapv` is C as gcc compiles it with -fwrapv: signed numbers wrap.
+// `c-wrapv` is C as gcc compiles it with -fwrapv: signed numbers wrap. If a question never comes up in a
+// language, its answer is empty.
 
 requires "target.k"
 
