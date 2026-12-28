@@ -5,8 +5,8 @@ use regex_automata::hybrid::dfa::{Cache, DFA};
 use regex_automata::nfa::thompson;
 use regex_automata::util::syntax;
 use regex_automata::{Anchored, Input, MatchKind};
-use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct TokenId(pub(crate) u32);
@@ -22,7 +22,6 @@ pub(crate) struct Token {
 struct Pattern {
     precedence: i32,
     automaton: DFA,
-    cache: RefCell<Cache>,
 }
 
 #[derive(Default)]
@@ -30,6 +29,8 @@ pub(crate) struct Scanner {
     terminals: HashMap<String, TokenId>,
     regexes: HashMap<String, TokenId>,
     patterns: Vec<(TokenId, Pattern)>,
+    /// What the automata of these patterns have found out about their states.
+    caches: Mutex<Vec<Cache>>,
     longest: usize,
     count: u32,
 }
@@ -64,26 +65,28 @@ impl Scanner {
             .thompson(thompson::Config::new().utf8(true))
             .build(regex)
             .map_err(|error| format!("this regular expression isn't supported: {error}"))?;
-        let cache = RefCell::new(automaton.create_cache());
+        let caches = self.caches.get_mut().unwrap_or_else(PoisonError::into_inner);
+        caches.push(automaton.create_cache());
         let token = self.next_id();
-        self.patterns.push((token, Pattern { precedence, automaton, cache }));
+        self.patterns.push((token, Pattern { precedence, automaton }));
         self.regexes.insert(regex.to_owned(), token);
         Ok(token)
     }
 
     /// The tokens of a text, or the place of the first character that starts none.
     pub(crate) fn scan(&self, text: &str) -> Result<Vec<Token>, usize> {
+        let mut caches = self.caches.lock().unwrap_or_else(PoisonError::into_inner);
         let mut tokens = Vec::new();
         let mut at = skip(text, 0);
         while at < text.len() {
-            let (kind, end) = self.token(text, at).ok_or(at)?;
+            let (kind, end) = self.token(text, at, &mut caches).ok_or(at)?;
             tokens.push(Token { kind, start: at, end });
             at = skip(text, end);
         }
         Ok(tokens)
     }
 
-    fn token(&self, text: &str, at: usize) -> Option<(TokenId, usize)> {
+    fn token(&self, text: &str, at: usize, caches: &mut [Cache]) -> Option<(TokenId, usize)> {
         let rest = &text[at..];
         let ends =
             (1..=self.longest.min(rest.len())).rev().filter(|&end| rest.is_char_boundary(end));
@@ -91,9 +94,9 @@ impl Scanner {
         // that has a precedence above 9.
         let terminal =
             ends.filter_map(|end| Some(((end, 9), *self.terminals.get(&rest[..end])?))).next();
-        let regexes = self.patterns.iter().filter_map(|(token, pattern)| {
+        let regexes = self.patterns.iter().zip(caches).filter_map(|((token, pattern), cache)| {
             let input = Input::new(rest).anchored(Anchored::Yes);
-            let found = pattern.automaton.try_search_fwd(&mut pattern.cache.borrow_mut(), &input);
+            let found = pattern.automaton.try_search_fwd(cache, &input);
             let end = found.ok()??.offset();
             (end > 0).then_some(((end, pattern.precedence), *token))
         });

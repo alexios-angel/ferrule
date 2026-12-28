@@ -7,9 +7,8 @@ use crate::outer::Sentence;
 use crate::scanner::{Scanner, TokenId};
 use crate::source::{Problem, number, problem};
 use crate::term::CellId;
-use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct FormId(pub(crate) u32);
@@ -108,7 +107,8 @@ pub(crate) struct Grammar {
     pub(crate) sort_names: Arc<HashMap<String, SortId>>,
     priorities: Arc<Priorities>,
     cell_sorts: BTreeSet<SortId>,
-    starts: RefCell<HashMap<Slot, Starts>>,
+    /// What has been asked for so far.
+    starts: Mutex<HashMap<Slot, Starts>>,
 }
 
 /// Which production can't stand at an edge of which other.
@@ -219,7 +219,7 @@ impl Grammar {
             sort_names: Arc::new(names.collect()),
             priorities: Arc::new(Priorities::new(language)),
             cell_sorts: BTreeSet::new(),
-            starts: RefCell::default(),
+            starts: Mutex::default(),
         }
     }
 
@@ -366,7 +366,7 @@ impl Grammar {
 
     /// The forms that can fill a slot and start with this token.
     pub(crate) fn starts(&self, slot: Slot, next: Option<TokenId>) -> Vec<FormId> {
-        let mut known = self.starts.borrow_mut();
+        let mut known = self.starts.lock().unwrap_or_else(PoisonError::into_inner);
         let starts = known.entry(slot).or_insert_with(|| self.all_starts(slot));
         let by_token = next.and_then(|token| starts.by_token.get(&token));
         starts.always.iter().chain(by_token.into_iter().flatten()).copied().collect()
