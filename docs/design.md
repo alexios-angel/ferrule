@@ -154,6 +154,11 @@ with `equivalent` once it uses that module.
 
 Only Z3 is supported, so there is no general solver interface.
 
+**Parsers.** The grammar of `.k` files and that of Z3's answers are written with chumsky, as small
+functions that each read one construct. KORE has a plain parser on top of tokens from logos, because
+its files are large: a 2.6 MB one takes 9 ms, and took 45 ms with chumsky. The syntax of a program is
+only known once its definition has been read, so that is left to an Earley parser of our own.
+
 ## 5. Terms
 
 - A term is a `u32` that points into a store. Each distinct term is stored once, so comparing two
