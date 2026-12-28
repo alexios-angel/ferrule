@@ -3,7 +3,7 @@
 
 [[break]]
 why = "a cleanup also throws away terms that the caller still uses"
-file = "crates/ferrule-engine/src/machine.rs"
+file = "crates/ferrule-engine/src/machine/calls.rs"
 old = "self.store.collect(self.kept, &mut self.stack, &mut self.spare);"
 new = "self.store.collect(0, &mut self.stack, &mut self.spare);"
 test = "test -p ferrule-engine --test small"
@@ -17,21 +17,21 @@ test = "test -p ferrule-term --test store"
 
 [[break]]
 why = "a second entry with the same key replaces the first one"
-file = "crates/ferrule-engine/src/expression.rs"
+file = "crates/ferrule-engine/src/compile/expression.rs"
 old = "is_none_or(|key| !put_back.insert(key))"
 new = "is_none_or(|key| { put_back.insert(key); false })"
 test = "test -p ferrule-engine --test naive"
 
 [[break]]
 why = "removing an item from a set forgets that an unknown one may be the same"
-file = "crates/ferrule-engine/src/machine.rs"
+file = "crates/ferrule-engine/src/machine/build.rs"
 old = "            self.certainly_new(rest, key)?;\n"
 new = "            let _ = rest;\n"
 test = "test -p ferrule-engine --test naive"
 
 [[break]]
 why = "the size of a set with unknown items is taken as certain"
-file = "crates/ferrule-engine/src/machine.rs"
+file = "crates/ferrule-engine/src/machine/decide.rs"
 old = "            && (1..=collection.size).contains(&size)\n"
 new = "            && false && (1..=collection.size).contains(&size)\n"
 test = "test -p ferrule-engine --test naive"
@@ -73,7 +73,7 @@ test = "test -p ferrule-builtins"
 
 [[break]]
 why = "a function inside a collection is never computed"
-file = "crates/ferrule-engine/src/expression.rs"
+file = "crates/ferrule-engine/src/compile/expression.rs"
 old = "if is_open || self.store.parts(term).iter().any(|part| open.contains(part)) {"
 new = "if is_open || matches!(self.store.view(term), View::App { args, .. } if args.iter().any(|part| open.contains(part))) {"
 test = "test -p ferrule-engine --test small"
@@ -101,14 +101,14 @@ test = "test -p ferrule-kore --test definitions"
 
 [[break]]
 why = "an operation with the wrong number of arguments is run"
-file = "crates/ferrule-engine/src/compile.rs"
+file = "crates/ferrule-engine/src/ways.rs"
 old = "builtin.args == declared.args.len()"
 new = "builtin.args == declared.args.len() || builtin.args > 1"
 test = "test -p ferrule-engine --test small"
 
 [[break]]
 why = "an operation gives a value that no sort of the definition has"
-file = "crates/ferrule-engine/src/machine.rs"
+file = "crates/ferrule-engine/src/machine/build.rs"
 old = "if !self.engine.definition().has_sort_for(self.store, result) {"
 new = "if !self.engine.definition().has_sort_for(self.store, result) && count > 1 {"
 test = "test -p ferrule-engine --test small"
@@ -453,21 +453,21 @@ test = "test -p ferrule-prove --lib"
 
 [[break]]
 why = "an unknown value can't be of a sort that only shares something with its own"
-file = "crates/ferrule-engine/src/machine.rs"
+file = "crates/ferrule-engine/src/machine/decide.rs"
 old = "&& definition.have_common_subsort(wanted, sort)"
 new = "&& definition.is_subsort(wanted, sort)"
 test = "test -p ferrule-engine --test small"
 
 [[break]]
 why = "a replayed sum wraps around"
-file = "crates/ferrule-engine/src/replay/record.rs"
+file = "crates/ferrule-engine/src/replay/values.rs"
 old = "Operation::Add => a.checked_add(b),"
 new = "Operation::Add => Some(a.wrapping_add(b)),"
 test = "test -p ferrule-front --test replay"
 
 [[break]]
 why = "a replayed round counts one rule for each step"
-file = "crates/ferrule-engine/src/replay.rs"
+file = "crates/ferrule-engine/src/replay/recorder.rs"
 old = "self.applied += applied;"
 new = "self.applied += 1;"
 test = "test -p ferrule-front --test replay"
@@ -481,21 +481,21 @@ test = "test -p ferrule-front --test replay"
 
 [[break]]
 why = "terms that a cleanup has thrown away are used again"
-file = "crates/ferrule-engine/src/replay.rs"
+file = "crates/ferrule-engine/src/replay/known.rs"
 old = "        self.program.fill_terms(&self.store);\n"
 new = ""
 test = "test -p ferrule-front --test replay"
 
 [[break]]
 why = "a value that waits in a register never gets into its map"
-file = "crates/ferrule-engine/src/replay.rs"
+file = "crates/ferrule-engine/src/replay/known.rs"
 old = "entries.iter().zip(&words[place + 1..]).fold("
 new = "entries.iter().take(0).zip(&words[place + 1..]).fold("
 test = "test -p ferrule-front --test replay"
 
 [[break]]
 why = "a value waits in a register although another key may be the same"
-file = "crates/ferrule-engine/src/replay/collections.rs"
+file = "crates/ferrule-engine/src/replay/record/maps.rs"
 old = "                && !written.iter().any(|&other| self.is_same(store, key, other))\n"
 new = ""
 test = "test -p ferrule-front --test replay"
@@ -509,14 +509,14 @@ test = "test -p ferrule-front --test replay"
 
 [[break]]
 why = "a recording takes what another one has read for its own"
-file = "crates/ferrule-engine/src/replay/collections.rs"
+file = "crates/ferrule-engine/src/replay/record/maps.rs"
 old = ".filter(|&it| self.is_needed(it))"
 new = ".filter(|_| true)"
 test = "test -p ferrule-front --test replay"
 
 [[break]]
 why = "a call without a result is replayed as if there was one"
-file = "crates/ferrule-engine/src/replay/code.rs"
+file = "crates/ferrule-engine/src/replay/program.rs"
 old = "                    Err(_) => return Some(otherwise),"
 new = "                    Err(_) => return None,"
 test = "test -p ferrule-engine --lib"
@@ -572,14 +572,14 @@ test = "test -p ferrule-engine --lib"
 
 [[break]]
 why = "an item at the end of a list is looked for in its middle"
-file = "crates/ferrule-engine/src/replay/young.rs"
+file = "crates/ferrule-engine/src/replay/young/lists.rs"
 old = "if around[1] < own[1] {"
 new = "if false {"
 test = "test -p ferrule-engine --lib"
 
 [[break]]
 why = "a list forgets what was cut off before"
-file = "crates/ferrule-engine/src/replay/young.rs"
+file = "crates/ferrule-engine/src/replay/young/lists.rs"
 old = "[inside[0] + deeper[0], inside[1] + deeper[1]]"
 new = "deeper"
 test = "test -p ferrule-engine --lib"
@@ -600,7 +600,7 @@ test = "test -p ferrule-engine --lib"
 
 [[break]]
 why = "the code relies on facts that a new way has ended"
-file = "crates/ferrule-engine/src/replay/code.rs"
+file = "crates/ferrule-engine/src/replay/program/write.rs"
 old = "        self.later_starts.clone_from(&self.starts);\n"
 new = ""
 test = "test -p ferrule-front --test replay"
@@ -614,14 +614,14 @@ test = "test -p ferrule-engine --lib"
 
 [[break]]
 why = "a short list is taken apart without asking how long it is"
-file = "crates/ferrule-engine/src/replay/collections.rs"
+file = "crates/ferrule-engine/src/replay/record/lists.rs"
 old = "        self.is_true(store, Question::Equal(size, Operand::Known(i64::try_from(own.len()).ok()?)));\n"
 new = "        let _ = size;\n"
 test = "test -p ferrule-front --test replay"
 
 [[break]]
 why = "a replayed round takes every constant for the kind that it needs"
-file = "crates/ferrule-engine/src/replay/code.rs"
+file = "crates/ferrule-engine/src/replay/program.rs"
 old = "return (constant(store, word(term)) != Some(kind)).then_some(otherwise);"
 new = "let _ = kind; return constant(store, word(term)).is_none().then_some(otherwise);"
 test = "test -p ferrule-front --test replay"

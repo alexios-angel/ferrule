@@ -3,29 +3,30 @@
 //! The instructions work on a stack, the parts of a term before the term itself. A term can be
 //! very deep, so this uses a list of what is still to be written and no recursion.
 
+use super::rows::Source;
 use crate::code::{Instruction, Pc, Register};
-use crate::compile::{Part, Way, collection, number, parts};
-use crate::rows::Source;
+use crate::parts::{Part, collection, number, parts};
+use crate::ways::Way;
 use ferrule_kore::{CollectionSymbols, Definition, Role, SortKind};
 use ferrule_term::{Store, SymbolId, TermId, View};
 use std::collections::{HashMap, HashSet};
 
 /// How finished parts get on the stack.
-pub(crate) enum Finished {
+pub(super) enum Finished {
     /// The term belongs to a rule. Its finished parts are constants, and its unknowns are variables.
     Constants,
     /// The term is an input. Its finished parts, unknowns included, are put into registers first.
     Registers(Vec<TermId>),
 }
 
-pub(crate) struct Expression<'a> {
-    pub(crate) definition: &'a Definition,
-    pub(crate) ways: &'a [Way],
+pub(super) struct Expression<'a> {
+    pub(super) definition: &'a Definition,
+    pub(super) ways: &'a [Way],
     /// Where the term is.
-    pub(crate) store: &'a Store,
+    pub(super) store: &'a Store,
     /// Which parts of the term are there already.
-    pub(crate) found: HashMap<TermId, Source>,
-    pub(crate) finished: Finished,
+    pub(super) found: HashMap<TermId, Source>,
+    pub(super) finished: Finished,
 }
 
 /// What is still to be written. A jump goes to a numbered label until all of them are known.
@@ -51,7 +52,7 @@ const MOST_PARTS: usize = 64;
 impl Expression<'_> {
     /// Writes the instructions that put the value of a term on the stack. Gives the finished parts
     /// that have to be in the first registers.
-    pub(crate) fn compile(
+    pub(super) fn compile(
         mut self,
         term: TermId,
         code: &mut Vec<Instruction>,

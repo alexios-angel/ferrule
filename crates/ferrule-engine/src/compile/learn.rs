@@ -1,86 +1,18 @@
-//! What is known about each rule while a decision tree is compiled.
-//!
-//! A row stands for a rule that may still fit. It lists the checks that are still open, and where
-//! the parts of the left side were found. After each decision, [`Rules::update`] works out what a
-//! row learns from it.
+//! What a rule learns from each decision.
 
+use super::Refusal;
+use super::condition::Candidate;
+use super::rows::{Check, Entries, Entry, Fact, Row, Source, register_of};
 use crate::code::{Register, Shape};
-use crate::compile::{Part, Refusal, collection, name, number, parts, variables};
-use crate::condition::Candidate;
+use crate::parts::{Part, collection, name, number, parts, variables};
 use ferrule_kore::{CollectionSymbols, Definition, Role, SortKind};
 use ferrule_term::{SortId, SymbolId, TermId, View};
-use std::collections::BTreeSet;
 use std::rc::Rc;
 
-/// Where a part of the left side is once a rule fits.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) enum Source {
-    Register(Register),
-    /// What a pattern left of a list.
-    Middle(Register, Shape),
-    /// A map or a set without the keys in these registers.
-    Without(Register, Vec<Register>),
-}
-
-/// The parts of a left side that were found, variables above all.
-pub(crate) type Found = Vec<(TermId, Source)>;
-
-/// A rule that may still fit.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Row {
-    /// Its place among the rules of the tree.
-    pub(crate) rule: usize,
-    pub(crate) open: Vec<Check>,
-    pub(crate) found: Found,
-}
-
-/// Something that still has to hold.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) enum Check {
-    /// The term in a register fits a pattern.
-    Pattern(Register, TermId),
-    /// The term in a register belongs to a sort, or doesn't. A side condition asks for that.
-    Sort(Register, SortId, bool),
-    /// Two registers hold the same term, or two different ones.
-    Same(Register, Register, bool),
-    Entries(Entries),
-}
-
-/// A map or a set has these entries, besides those that were `taken` already.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Entries {
-    pub(crate) map: Register,
-    pub(crate) entries: Vec<Entry>,
-    /// The variable for everything else. If there is none, nothing else may be in it.
-    pub(crate) rest: Option<TermId>,
-    pub(crate) taken: Vec<Register>,
-}
-
-/// The pattern of an entry. An item of a set has no value.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Entry {
-    pub(crate) key: TermId,
-    pub(crate) value: Option<TermId>,
-    sorts: (SortId, SortId),
-}
-
-/// What a decision found out about the term in a register, which always comes first.
-#[derive(Clone, Copy)]
-pub(crate) enum Fact<'t> {
-    /// The arguments of the symbol are in the registers from the last one on.
-    IsSymbol(Register, SymbolId, Register),
-    IsNoneOf(Register, &'t BTreeSet<SymbolId>),
-    IsValue(Register, TermId),
-    IsNoValueOf(Register, &'t BTreeSet<TermId>),
-    HasSort(Register, SortId, bool),
-    /// The items are in the registers from the last one on.
-    HasItems(Register, Shape, Register),
-    LacksItems(Register, Shape),
-    AreSame(Register, Register, bool),
-    /// The key is in one register, and the value in the next.
-    HasKey(Register, Register, Register),
-    LacksKey(Register, Register),
-    HasSize(Register, u32, bool),
+/// The rules of one tree.
+pub(super) struct Rules<'d> {
+    pub(super) definition: &'d Definition,
+    pub(super) rules: Vec<Candidate<'d>>,
 }
 
 /// What a fact does to a check.
@@ -94,7 +26,7 @@ enum Effect {
 }
 
 /// The pattern of a list, taken apart.
-pub(crate) struct ListPattern {
+pub(super) struct ListPattern {
     front: Vec<TermId>,
     rest: Option<TermId>,
     back: Vec<TermId>,
@@ -102,18 +34,12 @@ pub(crate) struct ListPattern {
 
 const TWO_RESTS: &str = "the pattern of a collection may have only one variable for the rest";
 
-/// The rules of one tree.
-pub(crate) struct Rules<'d> {
-    pub(crate) definition: &'d Definition,
-    pub(crate) rules: Vec<Candidate<'d>>,
-}
-
 impl<'d> Rules<'d> {
-    pub(crate) fn refuse(&self, row: &Row, message: &str) -> Refusal {
+    pub(super) fn refuse(&self, row: &Row, message: &str) -> Refusal {
         Refusal { origin: self.rules[row.rule].rule.origin.clone(), message: message.to_owned() }
     }
 
-    pub(crate) fn view(&self, term: TermId) -> View<'d> {
+    pub(super) fn view(&self, term: TermId) -> View<'d> {
         self.definition.store.view(term)
     }
 
@@ -122,13 +48,13 @@ impl<'d> Rules<'d> {
     }
 
     /// The symbols of a collection, if this is one of them.
-    pub(crate) fn collection(&self, symbol: SymbolId) -> Option<CollectionSymbols> {
+    pub(super) fn collection(&self, symbol: SymbolId) -> Option<CollectionSymbols> {
         collection(self.definition, symbol)
     }
 
     /// Adds the check that a register fits a pattern, or what follows from it at once. Every term
     /// in that place has the sort `sort`.
-    pub(crate) fn expect(
+    pub(super) fn expect(
         &self,
         row: &mut Row,
         term: Register,
@@ -216,7 +142,7 @@ impl<'d> Rules<'d> {
     }
 
     /// The pattern of a list, taken apart.
-    pub(crate) fn list_pattern(
+    pub(super) fn list_pattern(
         &self,
         row: &Row,
         pattern: TermId,
@@ -245,14 +171,14 @@ impl<'d> Rules<'d> {
     }
 
     /// The first entry whose key is known, because all its variables were found.
-    pub(crate) fn ready(&self, row: &Row, entries: &Entries) -> Option<usize> {
+    pub(super) fn ready(&self, row: &Row, entries: &Entries) -> Option<usize> {
         let found = |variable: &TermId| row.found.iter().any(|(known, _)| known == variable);
         let is_ready = |entry: &Entry| variables(self.definition, entry.key).iter().all(found);
         entries.entries.iter().position(is_ready)
     }
 
     /// Whether another check may still find a part of the keys that a pattern wants.
-    pub(crate) fn may_wait(&self, row: &Row, entries: &Entries) -> bool {
+    pub(super) fn may_wait(&self, row: &Row, entries: &Entries) -> bool {
         let variables = |term| variables(self.definition, term);
         let missing: Vec<TermId> =
             entries.entries.iter().flat_map(|entry| variables(entry.key)).collect();
@@ -268,7 +194,7 @@ impl<'d> Rules<'d> {
     }
 
     /// What is left of a row once a fact is known, or nothing if the rule can't fit any more.
-    pub(crate) fn update(&self, row: &Rc<Row>, fact: Fact) -> Result<Option<Rc<Row>>, Refusal> {
+    pub(super) fn update(&self, row: &Rc<Row>, fact: Fact) -> Result<Option<Rc<Row>>, Refusal> {
         if !row.open.iter().any(|check| check.is_about(fact)) {
             return Ok(Some(Rc::clone(row)));
         }
@@ -452,7 +378,7 @@ impl<'d> Rules<'d> {
     }
 
     /// Uses up one entry of a pattern, now that the registers of its key and its value are known.
-    pub(crate) fn take(
+    pub(super) fn take(
         &self,
         row: &mut Row,
         entries: &Entries,
@@ -486,75 +412,9 @@ impl<'d> Rules<'d> {
     }
 }
 
-impl Row {
-    /// How many registers there are up to the last one that this row still needs.
-    pub(crate) fn registers(&self) -> u32 {
-        let open = self.open.iter().map(|check| match check {
-            Check::Pattern(term, _) | Check::Sort(term, ..) => *term,
-            Check::Same(a, b, _) => *a.max(b),
-            Check::Entries(Entries { map, taken, .. }) => last(*map, taken),
-        });
-        let found = self.found.iter().map(|(_, source)| match source {
-            Source::Register(register) | Source::Middle(register, _) => *register,
-            Source::Without(map, taken) => last(*map, taken),
-        });
-        open.chain(found).map(|register| register + 1).max().unwrap_or(0)
-    }
-}
-
-/// The last of some registers.
-fn last(first: Register, others: &[Register]) -> Register {
-    others.iter().copied().fold(first, Register::max)
-}
-
-impl Check {
-    /// Whether one decision tells something about both checks.
-    pub(crate) fn is_like(&self, other: &Check) -> bool {
-        match (self, other) {
-            (
-                Check::Pattern(a, _) | Check::Sort(a, ..),
-                Check::Pattern(b, _) | Check::Sort(b, ..),
-            ) => a == b,
-            (Check::Same(a, b, _), Check::Same(c, d, _)) => (a, b) == (c, d),
-            (Check::Entries(a), Check::Entries(b)) => a.map == b.map,
-            _ => false,
-        }
-    }
-
-    /// Whether a fact can change this check.
-    fn is_about(&self, fact: Fact) -> bool {
-        match (self, fact) {
-            (
-                Check::Pattern(term, _) | Check::Sort(term, ..),
-                Fact::IsSymbol(place, ..)
-                | Fact::IsNoneOf(place, _)
-                | Fact::IsValue(place, _)
-                | Fact::IsNoValueOf(place, _)
-                | Fact::HasSort(place, ..)
-                | Fact::HasItems(place, ..)
-                | Fact::LacksItems(place, _),
-            ) => *term == place,
-            (Check::Same(a, b, _), Fact::AreSame(c, d, _)) => (*a, *b) == (c, d),
-            (
-                Check::Entries(entries),
-                Fact::HasKey(place, ..) | Fact::LacksKey(place, _) | Fact::HasSize(place, ..),
-            ) => entries.map == place,
-            _ => false,
-        }
-    }
-}
-
 impl ListPattern {
-    pub(crate) fn shape(&self) -> Shape {
+    pub(super) fn shape(&self) -> Shape {
         let length = |items: &[TermId]| u16::try_from(items.len()).expect("a pattern is short");
         Shape { front: length(&self.front), back: length(&self.back), exact: self.rest.is_none() }
     }
-}
-
-/// The register that holds a part of the left side, if it was found.
-pub(crate) fn register_of(row: &Row, part: TermId) -> Option<Register> {
-    row.found.iter().find_map(|(known, source)| match source {
-        Source::Register(register) if *known == part => Some(*register),
-        _ => None,
-    })
 }

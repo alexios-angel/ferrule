@@ -5,8 +5,8 @@
 //! as instructions that work on a stack. A decision jumps, and all others go on to the next
 //! instruction.
 
-use crate::compile::Way;
 use crate::outline::Outline;
+use crate::ways::Way;
 use ferrule_builtins::Builtin;
 use ferrule_term::{SortId, SymbolId, TermId};
 

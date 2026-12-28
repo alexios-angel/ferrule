@@ -4,36 +4,36 @@
 //! `isKResult`. Those questions become checks of the tree. So a rule is out as soon as a symbol
 //! shows that its condition can't hold, and nothing is called to find out.
 
-use crate::compile::variables;
+use crate::parts::variables;
 use ferrule_kore::{Definition, Rule};
 use ferrule_term::{SortId, SymbolId, TermId, View};
 use std::collections::{HashMap, HashSet};
 
 /// The functions that only test whether something belongs to a sort.
-pub(crate) type SortTests = HashMap<SymbolId, SortId>;
+pub(super) type SortTests = HashMap<SymbolId, SortId>;
 
 /// A rule, and what follows from it alone.
-pub(crate) struct Candidate<'d> {
-    pub(crate) rule: &'d Rule,
+pub(super) struct Candidate<'d> {
+    pub(super) rule: &'d Rule,
     /// What the side condition says about the sorts of variables.
-    pub(crate) sorts: Vec<SortCondition>,
+    pub(super) sorts: Vec<SortCondition>,
     /// The rest of the side condition. All of it has to hold.
-    pub(crate) conditions: Vec<TermId>,
+    pub(super) conditions: Vec<TermId>,
     /// The parts of the left side that have to be kept once they are found: those that the rest of
     /// the rule uses, and variables that occur more than once.
-    pub(crate) needed: HashSet<TermId>,
+    pub(super) needed: HashSet<TermId>,
 }
 
 /// A variable stands for something that belongs to a sort, or for something that doesn't.
 #[derive(Clone, Copy)]
-pub(crate) struct SortCondition {
-    pub(crate) variable: TermId,
-    pub(crate) sort: SortId,
-    pub(crate) belongs: bool,
+pub(super) struct SortCondition {
+    pub(super) variable: TermId,
+    pub(super) sort: SortId,
+    pub(super) belongs: bool,
 }
 
 impl<'d> Candidate<'d> {
-    pub(crate) fn new(definition: &Definition, tests: &SortTests, rule: &'d Rule) -> Candidate<'d> {
+    pub(super) fn new(definition: &Definition, tests: &SortTests, rule: &'d Rule) -> Candidate<'d> {
         let mut twice = variables(definition, rule.left);
         twice.sort_unstable();
         let (mut sorts, mut conditions) = (Vec::new(), Vec::new());
@@ -125,7 +125,7 @@ fn only_item(definition: &Definition, sequence: TermId) -> Option<TermId> {
 
 /// The sort that a function tests for. One rule says yes to a single item of that sort, and
 /// another one, which comes later, says no to everything.
-pub(crate) fn tested_sort(definition: &Definition, rules: &[&Rule]) -> Option<SortId> {
+pub(super) fn tested_sort(definition: &Definition, rules: &[&Rule]) -> Option<SortId> {
     let &[first, second] = rules else { return None };
     let (yes, no) =
         if first.priority < second.priority { (first, second) } else { (second, first) };

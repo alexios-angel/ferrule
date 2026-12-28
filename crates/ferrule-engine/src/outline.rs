@@ -4,7 +4,8 @@
 //! them. So the machine keeps just the parts inside, one in each of its first registers, and builds
 //! the cells around them when somebody wants to see the configuration.
 
-use crate::compile::{Way, collection, number};
+use crate::parts::{collection, number};
+use crate::ways::Way;
 use ferrule_kore::{Definition, Rule};
 use ferrule_term::{SortId, Store, SymbolId, TermId, View};
 

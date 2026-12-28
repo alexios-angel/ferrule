@@ -5,27 +5,18 @@
 //! goes on separately for each outcome with what every row learns from it. So no part of a term is
 //! looked at twice, however many rules mention it.
 
+use super::condition::Candidate;
+use super::learn::Rules;
+use super::rows::{Check, Entries, Fact, Found, Row, Source, register_of};
+use super::{Compiler, Goal, Refusal};
 use crate::code::{Function, Instruction, Pc, Register, Table};
-use crate::compile::{Compiler, Refusal, number, variables};
-use crate::condition::Candidate;
-use crate::rows::{Check, Entries, Fact, Found, Row, Rules, Source, register_of};
+use crate::parts::{number, variables};
 use ferrule_kore::Rule;
 use ferrule_term::{SortId, SymbolId, TermId, View};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-/// How the tree is used.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Goal {
-    /// The rules of a function: the first one that fits gives the result.
-    Function,
-    /// The rewrite rules: the first one that fits makes the step.
-    Step,
-    /// The rewrite rules: every one that fits makes a step, among those with the same priority.
-    AllSteps,
-}
-
-pub(crate) struct Tree<'c, 'd> {
+pub(super) struct Tree<'c, 'd> {
     compiler: &'c mut Compiler<'d>,
     rules: Rules<'d>,
     goal: Goal,
@@ -51,7 +42,7 @@ type Branches = (Pc, Pc);
 impl<'c, 'd> Tree<'c, 'd> {
     /// Compiles rules that all have the same symbol on the left. The sorts are those of the places
     /// that the first registers hold, and `none_fits` is what happens when no rule does.
-    pub(crate) fn compile(
+    pub(super) fn compile(
         compiler: &'c mut Compiler<'d>,
         mut rules: Vec<&'d Rule>,
         goal: Goal,

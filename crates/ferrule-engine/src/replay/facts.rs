@@ -3,9 +3,8 @@
 //! Most of the questions in a round are about things that no round changes, such as what the program
 //! has printed. Once a round has asked them, the next one doesn't have to.
 
-use super::Stopover;
-use super::code::Path;
-use super::record::{Operand, Origin, Question};
+use super::stops::{Path, Stopover};
+use super::values::{Operand, Origin, Question};
 use hashbrown::HashMap;
 
 /// Some questions and their answers. They are about the values of one stop.
@@ -70,7 +69,7 @@ fn at_end(from: &Stopover, path: &Path, numbers: &HashMap<Origin, u32>) -> Facts
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replay::record::{Check, Operation};
+    use crate::replay::values::{Check, Operation};
     use ferrule_term::{SymbolId, TermId};
 
     const KEY: Operand = Operand::KnownTerm(TermId(1));
