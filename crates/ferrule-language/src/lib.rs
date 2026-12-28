@@ -31,7 +31,7 @@ pub use builtin::{Target, builtin, compile};
 
 use ferrule_engine::{Engine, Refusal};
 use ferrule_front::Compiled;
-use ferrule_kore::Definition;
+use ferrule_kore::{Definition, readable_sort};
 use ferrule_term::{Store, TermId};
 use std::fmt::{self, Display, Formatter};
 use std::path::{Path, PathBuf};
@@ -56,6 +56,8 @@ pub enum Error {
     Rule(Refusal),
     /// No definition that comes with Ferrule has such a name or such an option.
     Option(String),
+    /// The definition has no `ruleCases`.
+    NoRules,
 }
 
 impl Language {
@@ -109,6 +111,19 @@ impl Language {
         }
     }
 
+    /// A rewrite rule as a term, for `ferrule_check::Rule`: the code before it, the code after it and
+    /// its conditions. The definition says with `ruleCases` how these are written.
+    pub fn rule(&self, store: &mut Store, texts: [&str; 3]) -> Result<TermId, Error> {
+        let definition = self.engine.definition();
+        let cases = self.engine.find("ruleCases").ok_or(Error::NoRules)?;
+        let mut parts = Vec::new();
+        for (text, &sort) in texts.into_iter().zip(&definition.symbol(cases).args) {
+            let sort = readable_sort(&definition.sort(sort).name);
+            parts.push(self.parse(store, "<rule>", text, Some(&sort))?);
+        }
+        Ok(store.app(cases, &parts))
+    }
+
     /// A term as text that [`Language::parse`] can read.
     pub fn show(&self, store: &Store, term: TermId) -> String {
         let definition = self.engine.definition();
@@ -138,6 +153,7 @@ impl Display for Error {
             Error::Definition(error) => error.fmt(out),
             Error::Rule(refusal) => refusal.fmt(out),
             Error::Option(message) => out.write_str(message),
+            Error::NoRules => out.write_str("this definition doesn't say how to check rewrite rules"),
         }
     }
 }

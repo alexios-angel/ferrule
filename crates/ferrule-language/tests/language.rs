@@ -57,6 +57,9 @@ fn a_definition_can_require_what_comes_with_ferrule() {
     endmodule";
     let own = Language::from_k("nowhere/own.k", text, None).unwrap();
     assert!(run(&own, "7").contains("<k> false ~> 7p8 </k>"));
+    let store = &mut own.engine.definition().new_store();
+    let said = own.rule(store, ["1", "2", ""]).unwrap_err().to_string();
+    assert_eq!(said, "this definition doesn't say how to check rewrite rules");
     let missing = text.replace("observe.k", "missing.k");
     let said = problem(Language::from_k("nowhere/own.k", &missing, None));
     assert!(said.starts_with("nowhere/own.k:1:1: nowhere/missing.k: "), "{said}");

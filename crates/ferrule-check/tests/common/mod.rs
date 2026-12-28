@@ -28,16 +28,11 @@ impl Tree {
         Tree(Language::builtin("tree", &target).unwrap_or_else(|error| panic!("{error}")))
     }
 
-    fn parse(&self, store: &mut Store, text: &str, sort: Option<&str>) -> TermId {
-        let term = self.0.parse(store, "text", text, sort);
-        term.unwrap_or_else(|error| panic!("{error}\n{text}"))
-    }
-
     fn program(&self, text: &str) -> Program<'_> {
         let engine = &self.0.engine;
         let mut store = engine.definition().new_store();
-        let term = self.parse(&mut store, text, None);
-        Program { engine, store, term }
+        let term = self.0.parse(&mut store, "text", text, None);
+        Program { engine, store, term: term.unwrap_or_else(|error| panic!("{error}\n{text}")) }
     }
 
     /// Whether the second program means the same as the first one.
@@ -61,9 +56,7 @@ impl Tree {
     pub fn rule(&self, before: &str, after: &str, requires: &str) -> Answer {
         let engine = &self.0.engine;
         let mut store = engine.definition().new_store();
-        let parts = [(before, "Code"), (after, "Code"), (requires, "Exps")];
-        let parts = parts.map(|(text, sort)| self.parse(&mut store, text, Some(sort)));
-        let term = store.app(engine.find("ruleCases").unwrap(), &parts);
+        let term = self.0.rule(&mut store, [before, after, requires]).unwrap();
         let mut rule = Rule::new(engine, store, term, options());
         let answer = check_rule(&mut rule, &mut || false)?;
         Ok(self.seen(answer, [&rule.store; 2], rule.types.zip(rule.values)))

@@ -30,7 +30,9 @@ pub(crate) fn unusable(py: Python<'_>, error: ferrule_language::Error) -> PyErr 
         ferrule_language::Error::File(_, error) => error.into(),
         ferrule_language::Error::Definition(error) => mistake(py, error),
         ferrule_language::Error::Rule(error) => refusal(py, error),
-        ferrule_language::Error::Option(message) => PyValueError::new_err(message),
+        ferrule_language::Error::Option(_) | ferrule_language::Error::NoRules => {
+            PyValueError::new_err(error.to_string())
+        }
     }
 }
 
