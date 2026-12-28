@@ -333,8 +333,9 @@ What isn't here is refused by name.
   | Random testing, about 5 million runs a second | 57 | 0 |
   | Z3 alone | 62 | 47 |
 
-  Random testing finds ordinary mistakes at once, and the eight that only Ferrule found were written to
-  be rare. The gain is the proof of "same", which testing can't give.
+  Random testing finds ordinary mistakes at once. It missed nine, and eight of those were written to be
+  rare. Ferrule missed one of them as well: it gave up on a division that goes wrong for a single
+  number. The gain is the proof of "same", which testing can't give.
 
 ## 14. Left out on purpose
 

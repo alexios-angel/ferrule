@@ -19,12 +19,40 @@ Python or the command line, and was built for decompilers: does the readable cod
 code meant? The name is *ferrum* (iron, for Rust) + *rule*. It is also the ring that holds an eraser to
 its pencil.
 
+- **Every input, not many inputs.** *Same* is a proof. *Different* comes with an input that was run on
+  both sides first.
+- **Real code.** Machine code from Ghidra's p-code against C, C++, Rust, Java or JavaScript, with branches,
+  memory, calls and loops.
+- **Fast.** On 31 long programs it was [24 times as fast](#-how-fast-is-it) as the K framework's own
+  compiled code, on average. It answers most questions in milliseconds.
+- **Easy to feed.** A program is ordinary Python data: tuples, lists and dicts.
+
 | You are | Start here |
 |---|---|
+| 🎲 up for a quiz | [Guess first](#-guess-first) |
 | 🌱 new to all this | [Make a language in 20 lines](#-make-a-language-in-20-lines) |
 | 🕵️ reading code that somebody made hard to read | [Read code that hides](#%EF%B8%8F-read-code-that-hides) |
 | 🔧 writing a decompiler or an optimiser | [Use it from a decompiler](#-use-it-from-a-decompiler) |
 | 🧠 here for the insides | [How it works](#-how-it-works) |
+
+<details>
+<summary>🧭 <b>New words?</b> Decompiler, p-code, Z3, undefined behaviour and others, in plain words</summary>
+
+| Word | What it is |
+|---|---|
+| decompiler | a program that turns machine code back into something like C |
+| [Ghidra](https://ghidra.re), p-code | a free decompiler, and the simple steps into which it breaks the machine code of any processor |
+| K, a `.k` file | a notation for the meaning of a language, written as rules: *this becomes that* |
+| undefined behaviour | what C leaves open, such as a sum that is too large. Anything may happen there, so good code never gets there |
+| proof | an argument that covers every input. A test covers one |
+| symbolic execution | running a program with "any number" in place of a number |
+| [Z3](https://github.com/Z3Prover/z3) | a program that answers riddles such as "is there a number for which …?" |
+
+</details>
+
+> [!NOTE]
+> Ferrule is young. Its tests are strict, but names may still change, and it isn't on PyPI or crates.io
+> yet. [What it can't do](#-what-it-cant-do) is written down as well.
 
 ## 🐞 Spot the bug
 
@@ -64,6 +92,58 @@ True
 ```
 
 That is no test with a lot of numbers. It is a proof for all 18,446,744,073,709,551,616 pairs.
+
+## 🎲 Guess first
+
+People and compilers do these five rewrites every day. `a` and `b` are ordinary 32-bit numbers with a
+sign. Which rewrites are right for *every* number, and in which language?
+
+```python
+ideas = [
+    ("int32", "a % 8", "a & 7"),
+    ("int32", "a / 2", "a >> 1"),
+    ("int32", "-a", "~a + 1"),
+    ("bool", "a - b < 0", "a < b"),
+    ("bool", "a + 1 > a", "true"),
+]
+languages = ("c", "c-wrapv", "rust", "java")
+
+
+def function(tree, kind, body):
+    return tree.parse(f"{kind} f(int32 a, int32 b) {{ return {body}; }}")
+
+
+print(" " * 19 + "".join(f"{language:>11}" for language in languages))
+for kind, before, after in ideas:
+    print(f"{before:9} -> {after:6}", end="")
+    for language in languages:
+        tree = Definition.builtin("tree", language=language)
+        answer = equivalent(function(tree, kind, before), function(tree, kind, after))
+        print(f"{type(answer).__name__:>11}", end="")
+    print()
+```
+
+<details>
+<summary><b>The answers</b></summary>
+
+```text
+                             c    c-wrapv       rust       java
+a % 8     -> a & 7   Different  Different  Different  Different
+a / 2     -> a >> 1  Different  Different  Different  Different
+-a        -> ~a + 1       Same       Same       Same       Same
+a - b < 0 -> a < b        Same  Different       Same  Different
+a + 1 > a -> true         Same  Different       Same  Different
+```
+
+- **`%` and `/`** round towards zero, and the versions with bits round down. Try -1.
+- **`-a`** is the same as turning every bit around and adding one, in every language.
+- **`a - b < 0`** is how many a Java comparator is written, and it is wrong when the difference doesn't
+  fit. C leaves such a difference undefined, and Rust stops the program. So there, `a < b` changes nothing
+  that worked before.
+- **`a + 1 > a`** can be false in Java: add one to the largest number. gcc 13 turns it into `true` at
+  `-O2`, just as it does the rewrite above it. With `-fwrapv`, which is `c-wrapv` here, it does neither.
+
+</details>
 
 ## 🚀 Try it
 
@@ -283,6 +363,20 @@ and others.
 
 [keq]: https://publish.illinois.edu/allvm-project/files/2022/01/KASAMPALIS-DISSERTATION-2021.pdf
 [alive2]: https://www-old.cs.utah.edu/~regehr/alive2-pldi21.pdf
+
+### Can't I just test it?
+
+You should. Testing finds ordinary mistakes at once. But it can never say *same*, and a mistake that needs
+one certain input gets past it. For 118 pairs of small functions, with 2 seconds for each pair:
+
+| | Wrong pairs found, of 66 | Right pairs proved, of 52 |
+|---|---:|---:|
+| Random testing, about 5 million runs a second | 57 | 0 |
+| Z3 alone | 62 | 47 |
+| **Ferrule** | **65** | **52** |
+
+The pairs are our own. Testing missed nine, and eight of those were written to be rare. Ferrule missed one
+as well, a division that goes wrong for a single number: it gave up there.
 
 ### Why believe it?
 
