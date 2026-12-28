@@ -5,7 +5,7 @@ use ferrule_term::{Collection, Store, TermId, View};
 use num_bigint::{BigInt, BigUint};
 use proptest::prelude::*;
 use std::path::Path;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 /// The text of a definition that K wrote.
 fn recorded_text(language: &str) -> String {
@@ -19,7 +19,7 @@ fn recorded(language: &str) -> Definition {
 }
 
 fn above(definition: &Definition) -> Store {
-    Store::above(Arc::clone(&definition.store))
+    definition.new_store()
 }
 
 /// The error that a definition gives, whose module holds this text on line 3 and after it.

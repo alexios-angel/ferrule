@@ -12,7 +12,6 @@ use crate::engine::Engine;
 use ferrule_term::{Int, SortId, Store, TermId, View};
 use hashbrown::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
 
 /// The code of all stops may have this many instructions.
 const MOST_CODE: usize = 1 << 20;
@@ -45,7 +44,7 @@ pub(super) struct Known {
 impl Known {
     pub(super) fn new(engine: &Engine, int: SortId) -> Known {
         Known {
-            store: Store::above(Arc::clone(&engine.definition().store)),
+            store: engine.definition().new_store(),
             full: 0,
             spare: None,
             shapes: Shapes::new(engine, int),

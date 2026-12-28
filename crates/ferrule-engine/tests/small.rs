@@ -5,7 +5,6 @@ use ferrule_engine::{Engine, Input, Limits, Reach, Run, Stop};
 use ferrule_kore::Definition;
 use ferrule_term::{Store, TermId};
 use proptest::prelude::*;
-use std::sync::Arc;
 use std::time::Duration;
 
 const SIGNATURE: &str = r#"
@@ -157,7 +156,7 @@ fn ask(
     answer: impl Fn(&Engine, &mut Store, TermId, Limits) -> Result<TermId, Stop>,
 ) -> Result<String, String> {
     let definition = engine.definition();
-    let store = &mut Store::above(Arc::clone(&definition.store));
+    let store = &mut definition.new_store();
     let question = definition.parse_term(store, "question", question).unwrap();
     match answer(engine, store, question, limits) {
         Ok(term) => Ok(definition.print(store, term).to_string()),
@@ -308,7 +307,7 @@ fn only_what_is_still_needed_counts_as_memory() {
 #[test]
 fn the_terms_of_the_caller_outlive_a_long_run() {
     let engine = engine();
-    let store = &mut Store::above(Arc::clone(&engine.definition().store));
+    let store = &mut engine.definition().new_store();
     let states = |numbers: [i64; 3], store: &mut Store| {
         numbers.map(|number| engine.definition().parse_term(store, "", &state(number)).unwrap())
     };
@@ -326,7 +325,7 @@ fn the_caller_can_stop_it() {
     let mut asked = 0;
     let engine = engine();
     let definition = engine.definition();
-    let store = &mut Store::above(Arc::clone(&definition.store));
+    let store = &mut definition.new_store();
     let endless = definition.parse_term(store, "question", &down("-1")).unwrap();
     let answer = engine.evaluate(store, endless, Limits::default(), &mut || {
         asked += 1;
@@ -339,7 +338,7 @@ fn the_caller_can_stop_it() {
 fn a_run_ends_at_the_depth_or_when_no_rule_fits() {
     let engine = engine();
     let definition = engine.definition();
-    let store = &mut Store::above(Arc::clone(&definition.store));
+    let store = &mut definition.new_store();
     let mut state = |number| definition.parse_term(store, "state", &state(number)).unwrap();
     let (three, one, zero) = (state(3), state(1), state(0));
     let mut run =
@@ -368,7 +367,7 @@ fn run_cells(start: &str, depth: u64) -> Result<(String, u64), Stop> {
     let rule = rewrite(&cells(N, "VarT:SortInt{}"), &cells(LESS, &added), POSITIVE, "");
     let text = format!("[]\nmodule TEST\n{more}{SIGNATURE}{rule}endmodule []\n");
     let engine = Engine::new(Definition::from_kore("cells.kore", &text).unwrap()).unwrap();
-    let store = &mut Store::above(Arc::clone(&engine.definition().store));
+    let store = &mut engine.definition().new_store();
     let start = engine.definition().parse_term(store, "test", start).unwrap();
     let run = engine.run(store, start, depth, Limits::default(), &mut || false)?;
     Ok((engine.definition().print(store, run.term).to_string(), run.steps))
@@ -410,7 +409,7 @@ fn an_unknown_may_belong_to_a_sort_that_shares_something_with_its_own() {
     let text = format!("[]\nmodule TEST\n{SIGNATURE}{SORTS}{rule}endmodule []\n");
     let engine = Engine::new(Definition::from_kore("sorts.kore", &text).unwrap()).unwrap();
     let steps = |own: &str| {
-        let store = &mut Store::above(Arc::clone(&engine.definition().store));
+        let store = &mut engine.definition().new_store();
         let start = engine.definition().parse_term(store, "test", &boxed(own)).unwrap();
         engine.run(store, start, 9, Limits::default(), &mut || false).map(|run| run.steps)
     };
@@ -422,7 +421,7 @@ fn an_unknown_may_belong_to_a_sort_that_shares_something_with_its_own() {
 fn a_run_can_start_with_a_program_or_with_a_whole_configuration() {
     let engine = engine();
     let definition = engine.definition();
-    let store = &mut Store::above(Arc::clone(&definition.store));
+    let store = &mut definition.new_store();
     let two = store.small_int(2);
     let start = engine.start(store, two, Input::Text("what the program can read")).unwrap();
     let run = engine.run(store, start, u64::MAX, Limits::default(), &mut || false).unwrap();
@@ -439,7 +438,7 @@ fn a_run_can_start_with_a_program_or_with_a_whole_configuration() {
 fn a_search_finds_every_end_that_a_rule_of_the_best_priority_leads_to() {
     let engine = engine();
     let definition = engine.definition();
-    let store = &mut Store::above(Arc::clone(&definition.store));
+    let store = &mut definition.new_store();
     let mut search = |from: &str, depth, endings| {
         let from = definition.parse_term(store, "from", from).unwrap();
         let reach = Reach { depth, endings };
@@ -604,7 +603,7 @@ proptest! {
         let limits = Limits { steps: 1000, time: Duration::from_secs(5), memory: 16 << 20 };
         let definition = engine.definition();
         for question in [sum("3"), down("2"), state(3), "coin{}()".to_owned()] {
-            let store = &mut Store::above(Arc::clone(&definition.store));
+            let store = &mut definition.new_store();
             if let Ok(term) = definition.parse_term(store, "question", &question) {
                 let run = engine.run(store, term, 10, limits, &mut || false);
                 drop(run.map_err(|stop| stop.explain(definition, store).to_string()));

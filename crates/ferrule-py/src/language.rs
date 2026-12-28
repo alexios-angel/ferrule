@@ -128,7 +128,7 @@ impl Language {
 
     /// An empty store for terms of this definition.
     pub(crate) fn store(&self) -> Store {
-        Store::above(Arc::clone(&self.engine.definition().store))
+        self.engine.definition().new_store()
     }
 
     /// The constructor or function with this name, or what to say if there is none.

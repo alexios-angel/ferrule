@@ -17,7 +17,6 @@ use random::{
     similar_rules, symbol, val, write_rule,
 };
 use std::collections::HashSet;
-use std::sync::Arc;
 
 /// Some rules, and the store of a question about them.
 struct Case {
@@ -32,7 +31,7 @@ impl Case {
         let shown: String = rules.iter().map(write_rule).collect();
         let engine = Engine::new(definition(&shown));
         let engine = engine.unwrap_or_else(|refusal| panic!("{refusal}\n{shown}"));
-        let store = Store::above(Arc::clone(&engine.definition().store));
+        let store = engine.definition().new_store();
         Case { engine, store, shown }
     }
 

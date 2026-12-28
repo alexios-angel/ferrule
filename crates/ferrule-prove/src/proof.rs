@@ -15,7 +15,6 @@ use ferrule_term::{Store, TermId};
 use fit::Fit;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Instant;
 
 /// How claims are proved. The limits are for each claim.
@@ -192,7 +191,7 @@ struct Prover<'e, 'i> {
 impl<'e, 'i> Prover<'e, 'i> {
     fn new(engine: &'e Engine, options: Options, interrupted: Interrupted<'i>) -> Prover<'e, 'i> {
         let definition = engine.definition();
-        let mut store = Store::above(Arc::clone(&definition.store));
+        let mut store = definition.new_store();
         let zero = store.small_int(0);
         let [ints, booleans] = [zero, TermId::TRUE].map(|term| definition.sort_of(&store, term));
         let memory = (options.limits.memory >> 20) as u64;

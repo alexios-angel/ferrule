@@ -4,9 +4,8 @@ use ferrule_engine::{Engine, Limits};
 use ferrule_front::Compiled;
 use ferrule_kore::Definition;
 use ferrule_symbolic::{Asked, Options};
-use ferrule_term::Store;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// A definition that comes with Ferrule.
@@ -36,7 +35,7 @@ impl Language {
         let program = self.syntax.lock().unwrap().parse("program", program, None);
         let program = program.unwrap_or_else(|error| panic!("{error}"));
         let definition = self.engine.definition();
-        let mut store = Store::above(Arc::clone(&definition.store));
+        let mut store = definition.new_store();
         let program = definition.parse_term(&mut store, "program", &program).unwrap();
         let solver = std::env::var_os("FERRULE_Z3").map_or_else(|| "z3".into(), PathBuf::from);
         let limits = Limits { time: Duration::from_secs(30), ..Limits::default() };

@@ -227,7 +227,6 @@ mod tests {
     use super::*;
     use crate::definition::Rule;
     use std::path::Path;
-    use std::sync::Arc;
 
     /// The map from each of these integers to 0, in this order.
     fn map_text(keys: &[&str]) -> String {
@@ -245,7 +244,7 @@ mod tests {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/k/imp/definition.kore");
         let text = std::fs::read_to_string(file).unwrap();
         let definition = Definition::from_kore("imp", &text).unwrap();
-        let store = &mut Store::above(Arc::clone(&definition.store));
+        let store = &mut definition.new_store();
         let large = "36893488147419103232";
         let maps = [
             (vec!["10", "-7", "2"], vec!["-7", "2", "10"]),
@@ -264,7 +263,7 @@ mod tests {
             let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/k").join(language);
             let text = std::fs::read_to_string(folder.join("definition.kore")).unwrap();
             let definition = Definition::from_kore(language, &text).unwrap();
-            let store = &mut Store::above(Arc::clone(&definition.store));
+            let store = &mut definition.new_store();
             let sides = |rule: &Rule| [rule.left, rule.right, rule.requires];
             for side in definition.rules.iter().flat_map(sides) {
                 let text = definition.print(store, side).to_string();

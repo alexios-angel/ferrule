@@ -11,7 +11,6 @@ use std::fmt::Display;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Runs programs with the rules of their language
@@ -192,7 +191,7 @@ fn prepare(program: &Program) -> Result<Ready, String> {
     let limits = limits(program)?;
     let (engine, syntax) = load(&program.source)?;
     let definition = engine.definition();
-    let mut store = Store::above(Arc::clone(&definition.store));
+    let mut store = definition.new_store();
     let term = read_program(&program.program, definition, syntax.as_ref(), &mut store)?;
     let input = program.input.as_deref().map_or(Ok(String::new()), read)?;
     let start = engine.start(&mut store, term, Input::Text(&input))?;

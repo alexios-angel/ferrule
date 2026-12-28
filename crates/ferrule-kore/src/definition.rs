@@ -225,6 +225,11 @@ impl Definition {
         self.sort(a).members.iter().zip(&self.sort(b).members).any(|(a, b)| a & b != 0)
     }
 
+    /// An empty store for terms of this definition.
+    pub fn new_store(&self) -> Store {
+        Store::above(Arc::clone(&self.store))
+    }
+
     /// The first configuration for values such as `("PGM", program)`: a call of the definition's
     /// initializer, which is still to be computed. A definition without one gives nothing.
     pub fn start(&self, store: &mut Store, values: &[(&str, TermId)]) -> Option<TermId> {
@@ -242,7 +247,7 @@ impl Definition {
     /// Whether the configuration, or a rule, uses the variable with this name.
     pub fn asks_for(&self, variable: &str) -> bool {
         let Some(sort) = self.find_sort("SortKConfigVar{}") else { return false };
-        let mut store = Store::above(Arc::clone(&self.store));
+        let mut store = self.new_store();
         let before = store.len();
         store.token(sort, &format!("${variable}"));
         store.len() == before

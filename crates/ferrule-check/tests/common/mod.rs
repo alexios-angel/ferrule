@@ -8,7 +8,7 @@ use ferrule_symbolic::{GaveUp, Options};
 use ferrule_term::{Store, TermId};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 pub struct Language {
@@ -46,7 +46,7 @@ impl Language {
     }
 
     fn store(&self) -> Store {
-        Store::above(Arc::clone(&self.engine.definition().store))
+        self.engine.definition().new_store()
     }
 
     fn parse(&self, store: &mut Store, text: &str, sort: Option<&str>) -> TermId {

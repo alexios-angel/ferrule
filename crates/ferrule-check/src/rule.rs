@@ -10,7 +10,6 @@ use ferrule_engine::{Engine, Interrupted};
 use ferrule_symbolic::{GaveUp, Options, stopped};
 use ferrule_term::{Store, TermId, View};
 use std::collections::BTreeSet;
-use std::sync::Arc;
 use std::time::Instant;
 
 /// A rule that puts a piece of code in the place of another one.
@@ -73,7 +72,7 @@ fn check_case(
     interrupted: Interrupted,
 ) -> Result<Checked, GaveUp> {
     let (engine, options) = (rule.engine, rule.options);
-    let mut other = Store::above(Arc::clone(&engine.definition().store));
+    let mut other = engine.definition().new_store();
     let mut roots = [after];
     other.import(&rule.store, &mut roots);
     let mut pair = Pair {

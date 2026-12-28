@@ -10,12 +10,11 @@ use crate::value::{Input, Values};
 use ferrule_engine::{Engine, Limits};
 use ferrule_front::Compiled;
 use ferrule_kore::Definition;
-use ferrule_term::{Store, TermId};
+use ferrule_term::TermId;
 use num_bigint::BigUint;
 use proptest::prelude::*;
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
 
 struct Language {
     syntax: Compiled,
@@ -27,7 +26,7 @@ impl Language {
         let kore = self.syntax.parse("program", text, None);
         let kore = kore.unwrap_or_else(|error| panic!("{error}\n{text}"));
         let definition = self.engine.definition();
-        let mut store = Store::above(Arc::clone(&definition.store));
+        let mut store = definition.new_store();
         let program = definition.parse_term(&mut store, "program", &kore).unwrap();
         (Side { engine: &self.engine, store }, program)
     }

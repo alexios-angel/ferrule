@@ -9,7 +9,7 @@ use ferrule_term::{Store, SymbolId, TermId};
 use proptest::collection::vec;
 use proptest::prelude::*;
 use std::collections::HashSet;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 const SIGNATURE: &str = r#"
   sort SortTop{} []
@@ -349,7 +349,7 @@ impl Builder<'_> {
 
 /// A rule as K would write it.
 pub fn write_rule(rule: &RandomRule) -> String {
-    let store = &mut Store::above(Arc::clone(&BLANK.store));
+    let store = &mut BLANK.new_store();
     let left = Builder { store, allowed: None }.side(&rule.left);
     let mut allowed = HashSet::new();
     variables(store, left, &mut allowed);

@@ -3,8 +3,6 @@
 //! ```
 //! use ferrule_engine::{Engine, Limits};
 //! use ferrule_kore::Definition;
-//! use ferrule_term::Store;
-//! use std::sync::Arc;
 //!
 //! // A lamp that is on goes off. Then no rule fits any more.
 //! let lamp = r"[]
@@ -16,7 +14,7 @@
 //!         \and{Lamp{}}(on{}(), \top{Lamp{}}()), \and{Lamp{}}(off{}(), \top{Lamp{}}())) []
 //!     endmodule []";
 //! let engine = Engine::new(Definition::from_kore("lamp.kore", lamp)?)?;
-//! let mut store = Store::above(Arc::clone(&engine.definition().store));
+//! let mut store = engine.definition().new_store();
 //! let on = engine.definition().parse_term(&mut store, "start", "on{}()")?;
 //!
 //! let run = engine.run(&mut store, on, u64::MAX, Limits::default(), &mut || false).unwrap();

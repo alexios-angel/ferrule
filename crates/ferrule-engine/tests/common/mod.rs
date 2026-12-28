@@ -5,7 +5,6 @@ use ferrule_kore::Definition;
 use ferrule_term::Store;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 /// Enough for everything here, and too little for a mistake to bring the machine down.
@@ -29,5 +28,5 @@ pub fn engine(language: &str) -> Engine {
 }
 
 pub fn store(engine: &Engine) -> Store {
-    Store::above(Arc::clone(&engine.definition().store))
+    engine.definition().new_store()
 }
