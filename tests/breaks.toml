@@ -72,6 +72,13 @@ new = 'hook: "MINT.round", args: 1, run: |call| one(call, Signed, |a| a)'
 test = "test -p ferrule-builtins"
 
 [[break]]
+why = "a square root in the large formats is rounded without a look at what is left over"
+file = "crates/ferrule-builtins/src/float.rs"
+old = "let is_exact = &root * &root == shifted;"
+new = "let is_exact = &root * &root == shifted || width > 64;"
+test = "test -p ferrule-builtins --test machine_values"
+
+[[break]]
 why = "a function inside a collection is never computed"
 file = "crates/ferrule-engine/src/compile/expression.rs"
 old = "if is_open || self.store.parts(term).iter().any(|part| open.contains(part)) {"

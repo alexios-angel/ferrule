@@ -300,6 +300,34 @@ fn large_formats_have_exact_roots() {
     }
 }
 
+/// Reads a word of `floats.txt`.
+fn read(store: &mut Store, word: &str) -> TermId {
+    if let Some((width, digits)) = word.split_once(':') {
+        let digits = BigUint::parse_bytes(digits.as_bytes(), 16).unwrap();
+        return store.bits(width.parse().unwrap(), &digits);
+    }
+    match word {
+        "true" | "false" => TermId::from_bool(word == "true"),
+        _ => store.int(&word.parse().unwrap()),
+    }
+}
+
+#[test]
+fn other_formats_follow_mpfr() {
+    let store = &mut Store::new();
+    for line in include_str!("floats.txt").lines().filter(|line| !line.starts_with('#')) {
+        let (question, wanted) = line.split_once(" = ").unwrap();
+        let mut words = question.split(' ');
+        let hook = format!("BITS.{}", words.next().unwrap());
+        let args: Vec<TermId> = words.map(|word| read(store, word)).collect();
+        let found = apply(store, &hook, &args);
+        match wanted {
+            "undefined" => assert_eq!(found, Err(Problem::Undefined), "{line}"),
+            _ => assert_eq!(found, Ok(read(store, wanted)), "{line}"),
+        }
+    }
+}
+
 #[test]
 fn different_widths_do_not_mix() {
     let store = &mut Store::new();
