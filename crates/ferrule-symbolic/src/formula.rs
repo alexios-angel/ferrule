@@ -1,8 +1,7 @@
 //! Conditions on unknown values as formulas in SMT-LIB.
 
-use crate::input::Input;
 use crate::op::Op;
-use crate::value::{Node, ValueId, Values};
+use crate::value::{Input, Node, ValueId, Values};
 use ferrule_smt::Query;
 use num_bigint::BigUint;
 use std::collections::{BTreeSet, HashMap};

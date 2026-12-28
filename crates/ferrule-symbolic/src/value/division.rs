@@ -5,8 +5,8 @@
 //! by Invariant Integers using Multiplication" (1994). Such a product gets the normal form of the
 //! division that it stands for.
 
+use super::{ValueId, Values};
 use crate::op::{Op, ones, signed};
-use crate::value::{ValueId, Values};
 use num_bigint::{BigInt, BigUint};
 
 fn power(exponent: u32) -> BigUint {

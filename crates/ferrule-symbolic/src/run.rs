@@ -1,21 +1,19 @@
 //! Starts a program on an unknown or a known input, and reads how it has ended.
-//!
-//! The definition says both in the terms of `observe.k`.
 
-use crate::explore::Side;
+use crate::gave_up::{GaveUp, stopped};
 use crate::hooks::Context;
-use crate::memory::{Frame, Memory, Place, Start};
-use crate::question::{GaveUp, Question, stopped};
+use crate::memory::{Frame, MEMORY, Memory, Place, Start};
+use crate::question::Question;
+use crate::side::{Bytes, End, Side, write_map};
 use crate::state::State;
-use crate::value::{Node, ValueId};
+use crate::value::{self, Node, ValueId, Values};
 use ferrule_engine::Input;
-use ferrule_term::{SortId, Store, SymbolId, TermId, View};
+use ferrule_term::{Store, TermId, View};
 use num_bigint::BigUint;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
-/// The names of the memory that a caller can see, and of the registers.
-pub const MEMORY: &str = "memory";
+/// The name of the registers, which are a memory as well.
 const REGISTERS: &str = "registers";
 
 /// So many calls can get an answer.
@@ -23,153 +21,6 @@ pub const MOST_CALLS: usize = 32;
 
 /// The result of a call has this many bits, of which the program takes the lowest ones.
 const WIDEST_RESULT: u32 = 128;
-
-/// Bytes by their address.
-type Bytes = BTreeMap<BigUint, u8>;
-
-/// A call that a program has made.
-#[derive(Clone, Debug)]
-pub struct Call {
-    /// An address, or something else that the definition uses for it.
-    pub target: TermId,
-    /// Machine values.
-    pub arguments: Vec<TermId>,
-    /// The memory just before the call.
-    pub memory: TermId,
-}
-
-/// How a run has ended.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum End {
-    /// Normally, with or without a value.
-    Returned(Option<ValueId>),
-    /// Nobody may rely on what happens then.
-    Undefined(String),
-    /// It isn't known what happens then.
-    Open(String),
-    /// The language doesn't allow the program.
-    Refused(String),
-}
-
-impl Side<'_> {
-    fn symbol(&self, name: &str) -> Option<SymbolId> {
-        let at = self.engine.names().iter().position(|own| own == name)?;
-        Some(SymbolId(u32::try_from(at).expect("symbols have numbers")))
-    }
-
-    fn required(&self, name: &str) -> Result<SymbolId, GaveUp> {
-        self.symbol(name).ok_or_else(|| {
-            GaveUp::because(format!("the definition has no {name:?}; observe.k says what it needs"))
-        })
-    }
-
-    fn apply(&mut self, name: &str, args: &[TermId]) -> Result<TermId, GaveUp> {
-        let symbol = self.required(name)?;
-        Ok(self.store.app(symbol, args))
-    }
-
-    fn argument_sort(&self, name: &str, index: usize) -> Result<SortId, GaveUp> {
-        let symbol = self.required(name)?;
-        let sort = self.engine.definition().symbol(symbol).args.get(index).copied();
-        sort.ok_or_else(|| GaveUp::because(format!("{name:?} isn't as in observe.k")))
-    }
-
-    fn string(&self, term: TermId) -> String {
-        match self.store.view(term) {
-            View::String(text) => text.to_owned(),
-            _ => self.print(term),
-        }
-    }
-
-    fn input(
-        &mut self,
-        arguments: &[TermId],
-        [memory, registers]: [TermId; 2],
-        answers: &[TermId],
-    ) -> Result<TermId, GaveUp> {
-        let list = self.argument_sort("input", 0)?;
-        let arguments = self.store.list(list, arguments);
-        let answers = self.store.list(list, answers);
-        self.apply("input", &[arguments, memory, answers, registers])
-    }
-
-    /// What a call gives. What it has written is a map from addresses to bytes, or a memory.
-    fn answer(
-        &mut self,
-        result: TermId,
-        written: TermId,
-        registers: TermId,
-    ) -> Result<TermId, GaveUp> {
-        self.apply("answer", &[result, written, registers])
-    }
-
-    /// Every call that a program has made: its target, its arguments, and the memory that it can see.
-    pub fn calls(&self, configuration: TermId) -> Vec<Call> {
-        let calls = self.cell(configuration, "<calls>").map(|calls| self.store.parts(calls));
-        let calls = calls.unwrap_or_default().into_iter();
-        let call = |call| match self.store.parts(call)[..] {
-            [target, arguments, memory] => {
-                Some(Call { target, arguments: self.store.parts(arguments), memory })
-            }
-            _ => None,
-        };
-        calls.filter_map(call).collect()
-    }
-
-    /// A memory with these bytes, and zeros everywhere else.
-    fn zeros(&mut self, bytes: &Bytes) -> Result<TermId, GaveUp> {
-        let sort = self.argument_sort("zeros", 0)?;
-        let map = write_map(&mut self.store, sort, bytes);
-        self.apply("zeros", &[map])
-    }
-
-    /// A configuration with something else in a cell.
-    fn with_cell(&mut self, term: TermId, name: &str, content: TermId) -> TermId {
-        let View::App { symbol, args } = self.store.view(term) else { return term };
-        let own = &self.engine.names()[symbol.0 as usize];
-        if own == name {
-            return self.store.app(symbol, &[content]);
-        }
-        if !own.starts_with('<') {
-            return term;
-        }
-        let args = args.to_vec();
-        let args: Vec<TermId> =
-            args.into_iter().map(|arg| self.with_cell(arg, name, content)).collect();
-        self.store.app(symbol, &args)
-    }
-
-    /// The first cell of this sort.
-    fn of_sort(&self, term: TermId, sort: SortId) -> Option<TermId> {
-        let View::App { symbol, args } = self.store.view(term) else { return None };
-        if self.engine.definition().symbol(symbol).result == sort {
-            return Some(term);
-        }
-        let is_cell = self.engine.names()[symbol.0 as usize].starts_with('<');
-        args.iter().filter(|_| is_cell).find_map(|&arg| self.of_sort(arg, sort))
-    }
-
-    /// The only thing in the cell `<k>`.
-    pub fn only_term(&self, term: TermId) -> Option<TermId> {
-        let parts = self.store.parts(self.cell(term, "<k>")?);
-        let &[first, rest] = &parts[..] else { return None };
-        self.store.parts(rest).is_empty().then_some(first)
-    }
-
-    /// The only thing in the cell `<k>`: its name and its arguments.
-    pub fn only_item(&self, term: TermId) -> Option<(&str, &[TermId])> {
-        let View::App { args: &[first, rest], .. } = self.store.view(self.cell(term, "<k>")?)
-        else {
-            return None;
-        };
-        match (self.store.view(first), self.store.view(rest)) {
-            (View::App { symbol, args }, View::App { args: [], .. }) => {
-                Some((&self.engine.names()[symbol.0 as usize], args))
-            }
-            _ => None,
-        }
-    }
-}
 
 impl Question<'_> {
     /// The first configuration of a program with these arguments. Its registers, its memory and
@@ -359,7 +210,7 @@ impl Question<'_> {
         index: usize,
         calls: usize,
     ) -> Result<TermId, GaveUp> {
-        let known = self.known_input(index);
+        let known = Known::of(&mut self.context.values, &mut self.inputs[index]);
         let mut arguments = Vec::new();
         while let Some(argument) = known.bits(&mut side.store, &format!("a{}", arguments.len())) {
             arguments.push(argument);
@@ -376,28 +227,6 @@ impl Question<'_> {
             answers.push(side.answer(result, written, registers)?);
         }
         side.input(&arguments, memories, &answers)
-    }
-
-    /// Everything that the programs have looked at, for one input.
-    fn known_input(&mut self, index: usize) -> Known {
-        let (values, input) = (&mut self.context.values, &mut self.inputs[index]);
-        let mut known = Known::default();
-        for value in values.all() {
-            match values.node(value).clone() {
-                Node::Input(name) => {
-                    let number = values.evaluate(value, input);
-                    known.values.insert(name, (values.width(value), number));
-                }
-                Node::Byte(name, address) => {
-                    let byte = values.evaluate(value, input);
-                    let byte = u8::try_from(byte).expect("a byte has 8 bits");
-                    let address = values.evaluate(address, input);
-                    known.bytes.entry(name).or_default().insert(address, byte);
-                }
-                _ => {}
-            }
-        }
-        known
     }
 
     /// The first configuration of a program for an input without any unknown value.
@@ -450,6 +279,27 @@ struct Known {
 }
 
 impl Known {
+    /// Everything that the programs have looked at, for one input.
+    fn of(values: &mut Values, input: &mut value::Input) -> Known {
+        let mut known = Known::default();
+        for each in values.all() {
+            match values.node(each).clone() {
+                Node::Input(name) => {
+                    let number = values.evaluate(each, input);
+                    known.values.insert(name, (values.width(each), number));
+                }
+                Node::Byte(name, address) => {
+                    let byte = values.evaluate(each, input);
+                    let byte = u8::try_from(byte).expect("a byte has 8 bits");
+                    let address = values.evaluate(address, input);
+                    known.bytes.entry(name).or_default().insert(address, byte);
+                }
+                _ => {}
+            }
+        }
+        known
+    }
+
     fn bytes(&self, name: &str) -> Bytes {
         self.bytes.get(name).cloned().unwrap_or_default()
     }
@@ -464,22 +314,4 @@ fn shorten(text: &str) -> String {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_owned(),
     }
-}
-
-/// A map from addresses to the bytes that start there.
-fn write_map(store: &mut Store, sort: SortId, bytes: &Bytes) -> TermId {
-    let mut runs: Vec<(BigUint, Vec<u8>)> = Vec::new();
-    for (address, &byte) in bytes {
-        match runs.last_mut() {
-            Some((start, run)) if &*start + run.len() == *address => run.push(byte),
-            _ => runs.push((address.clone(), vec![byte])),
-        }
-    }
-    let mut map = store.empty_map(sort);
-    for (address, run) in runs {
-        let (key, value) = (store.int(&address.into()), store.bytes(&run));
-        let View::Map(inside) = store.view(map) else { unreachable!("it was made as a map") };
-        map = store.insert_entry(inside, key, value);
-    }
-    map
 }

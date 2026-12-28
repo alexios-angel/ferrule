@@ -1,10 +1,9 @@
 //! Every simplification gives the same number as the operation itself, for every small input.
 
-use crate::input::Input;
+use crate::hooks::Rules;
 use crate::op::{Op, compute, ones};
 use crate::question::{Possible, Question};
-use crate::rules::Rules;
-use crate::value::{ValueId, Values};
+use crate::value::{Input, ValueId, Values};
 use ferrule_engine::Limits;
 use num_bigint::BigUint;
 use proptest::prelude::*;

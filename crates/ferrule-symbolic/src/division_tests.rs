@@ -1,9 +1,8 @@
 //! Every small number is tried for the rules about division, because a wrong one makes code count
 //! as equal that isn't.
 
-use crate::input::Input;
 use crate::op::{Op, ones};
-use crate::value::{ValueId, Values};
+use crate::value::{Input, ValueId, Values};
 use num_bigint::BigUint;
 
 fn given(x: u64) -> Input {

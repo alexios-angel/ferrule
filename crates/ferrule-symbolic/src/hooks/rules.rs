@@ -1,11 +1,9 @@
 //! Simplification rules of a definition, for operations on unknown values.
 //!
-//! A rule is matched with how a value was computed. Each rule that was used has to be proved before
-//! the question gets an answer, once for each kind of argument, unless its author vouches for it.
+//! A rule is matched with how a value was computed. The rules that were used are noted, because each
+//! of them has to be proved before the question gets an answer.
 
-use crate::hooks::{Context, handle};
-use crate::memory::Aliasing;
-use crate::question::{GaveUp, Possible, Question};
+use super::{Context, handle};
 use crate::value::ValueId;
 use ferrule_builtins::{Builtin, Call, Outcome, Problem};
 use ferrule_kore::{Definition, RuleKind};
@@ -24,26 +22,26 @@ const MOST_NESTED: u32 = 32;
 const MOST_WAYS: usize = 8;
 
 /// One side of a rule, or its condition.
-enum Side {
+pub(crate) enum Side {
     /// A variable or a known value.
     Leaf(TermId),
     Call(&'static Builtin, SortId, Vec<Side>),
 }
 
-struct Rule {
-    left: Side,
-    right: Side,
-    requires: Side,
+pub(crate) struct Rule {
+    pub(crate) left: Side,
+    pub(crate) right: Side,
+    pub(crate) requires: Side,
     /// The variables, by whether they have to be known.
     wanted: Vec<(TermId, bool)>,
     trusted: bool,
     /// The file and the line.
-    place: String,
+    pub(crate) place: String,
     priority: u32,
 }
 
 /// What the variables of a rule stand for.
-type Bindings = BTreeMap<TermId, TermId>;
+pub(crate) type Bindings = BTreeMap<TermId, TermId>;
 
 /// An operation and its arguments.
 type Way = (&'static str, Box<[TermId]>);
@@ -51,14 +49,14 @@ type Way = (&'static str, Box<[TermId]>);
 /// The rules, and what was done with them for one question.
 #[derive(Default)]
 pub struct Rules {
-    list: Arc<[Rule]>,
+    pub(crate) list: Arc<[Rule]>,
     /// How the unknown values were computed.
     ways: HashMap<TermId, Vec<Way>>,
     /// How many rules are being applied at the moment, one inside another.
     nested: u32,
     /// The rules that were used, with an example of what the variables stood for. The key says
     /// which of those values were known, and how wide the others are.
-    used: BTreeMap<(usize, Vec<String>), Bindings>,
+    pub(crate) used: BTreeMap<(usize, Vec<String>), Bindings>,
     trusted: BTreeSet<usize>,
 }
 
@@ -115,14 +113,16 @@ impl Rule {
 
 impl Rules {
     /// Collects the simplification rules of a definition.
-    pub fn new(definition: &Definition) -> Result<Rules, GaveUp> {
+    ///
+    /// # Errors
+    ///
+    /// The reason, if one of them says something that isn't supported.
+    pub fn new(definition: &Definition) -> Result<Rules, String> {
         let mut rules = Vec::new();
         for rule in definition.rules.iter().filter(|rule| rule.kind == RuleKind::Simplification) {
             rules.push(Rule::new(definition, rule).map_err(|why| {
                 let place = format!("{}:{}", rule.origin.file, rule.origin.line);
-                GaveUp::because(format!(
-                    "the simplification rule at {place} isn't supported: {why}"
-                ))
+                format!("the simplification rule at {place} isn't supported: {why}")
             })?);
         }
         rules.sort_by_key(|rule| rule.priority);
@@ -237,7 +237,7 @@ impl Context {
     }
 
     /// The value of a side, or of a condition. One that is decided in this run is `true` or `false`.
-    fn work_out(&mut self, store: &mut Store, side: &Side, bound: &Bindings) -> Outcome {
+    pub(crate) fn work_out(&mut self, store: &mut Store, side: &Side, bound: &Bindings) -> Outcome {
         let (builtin, sort, sides) = match side {
             Side::Leaf(leaf) => return Ok(bound.get(leaf).copied().unwrap_or(*leaf)),
             Side::Call(builtin, sort, sides) => (*builtin, *sort, sides),
@@ -254,68 +254,5 @@ impl Context {
             _ => None,
         };
         Ok(decided.map_or(result, TermId::from_bool))
-    }
-}
-
-/// Proofs.
-impl Question<'_> {
-    /// Proves every rule that was used and that nobody vouches for.
-    pub fn prove_rules(&mut self, store: &mut Store) -> Result<(), GaveUp> {
-        // Without the rules, so that none is used to prove itself.
-        let rules = std::mem::take(&mut self.context.rules);
-        for (&(index, _), bound) in &rules.used {
-            let rule = &rules.list[index];
-            let bound = self.any_like(store, bound);
-            self.prove(store, rule, &bound).map_err(|why| GaveUp {
-                reason: format!(
-                    "the simplification rule at {} was used: {}",
-                    rule.place, why.reason
-                ),
-                ..why
-            })?;
-        }
-        self.context.rules = rules;
-        Ok(())
-    }
-
-    /// The same bindings with a new unknown value in the place of each one that isn't known.
-    fn any_like(&mut self, store: &mut Store, bound: &Bindings) -> Bindings {
-        let mut like = Bindings::new();
-        for (&name, &term) in bound {
-            let new = match (handle(store, term), store.view(term)) {
-                (Some((letter, value)), View::Unknown { sort, .. }) => {
-                    let values = &mut self.context.values;
-                    let width = values.width(ValueId(value));
-                    let value = values.input(&format!("rule{}", like.len()), width);
-                    match letter {
-                        'b' => self.context.bool_term(store, sort, value),
-                        'i' => self.context.int_term(store, sort, value),
-                        _ => self.context.bits_term(store, sort, value),
-                    }
-                }
-                _ => term,
-            };
-            like.insert(name, new);
-        }
-        like
-    }
-
-    fn prove(&mut self, store: &mut Store, rule: &Rule, bound: &Bindings) -> Result<(), GaveUp> {
-        self.context.aliasing = Aliasing::default();
-        let undefined = |_| GaveUp::because("one of its sides may have no value");
-        let requires = self.context.work_out(store, &rule.requires, bound).map_err(undefined)?;
-        let requires = self.context.value(store, requires).map_err(undefined)?;
-        let mut state = crate::state::State::new(TermId::TRUE, Vec::new());
-        state.assume(&mut self.context.values, requires);
-        self.context.aliasing.facts = state.facts;
-        let left = self.context.work_out(store, &rule.left, bound).map_err(undefined)?;
-        let right = self.context.work_out(store, &rule.right, bound).map_err(undefined)?;
-        let same = self.context.same(store, left, right).map_err(undefined)?;
-        let differ = self.context.values.not(same);
-        match self.possible(&[requires, differ], &[]) {
-            Possible::No => Ok(()),
-            Possible::Yes(_) => Err(GaveUp::because("its two sides aren't always equal")),
-            Possible::Maybe(why) => Err(why),
-        }
     }
 }

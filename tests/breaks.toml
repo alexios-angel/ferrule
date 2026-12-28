@@ -208,21 +208,21 @@ test = "test -p ferrule-symbolic --test questions"
 
 [[break]]
 why = "two unknown addresses are taken to be different"
-file = "crates/ferrule-symbolic/src/memory.rs"
+file = "crates/ferrule-symbolic/src/memory/aliasing.rs"
 old = "None => return Err(Obstacle::Depends(apart)),"
 new = "None => return Ok(None),"
 test = "test -p ferrule-symbolic --test questions"
 
 [[break]]
 why = "two runs become one, and what is only known in the first counts for both"
-file = "crates/ferrule-symbolic/src/explore.rs"
+file = "crates/ferrule-symbolic/src/explore/merge.rs"
 old = "        state.facts.retain(|fact, holds| b.facts.get(fact) == Some(holds));\n"
 new = ""
 test = "test -p ferrule-symbolic --lib program_tests"
 
 [[break]]
 why = "a jump to one of its targets forgets when it goes there"
-file = "crates/ferrule-symbolic/src/explore.rs"
+file = "crates/ferrule-symbolic/src/explore/split.rs"
 old = "        case.assume(&mut self.context.values, same);\n"
 new = "        let _ = same;\n"
 test = "test -p ferrule-symbolic --test questions"
@@ -243,7 +243,7 @@ test = "test -p ferrule-symbolic --test questions"
 
 [[break]]
 why = "a division by an unknown number that can be 0 goes on"
-file = "crates/ferrule-symbolic/src/hooks.rs"
+file = "crates/ferrule-symbolic/src/hooks/operations.rs"
 old = "        self.require(call, has_result)\n    }\n\n    fn shift"
 new = "        let _ = (call, has_result);\n        Ok(())\n    }\n\n    fn shift"
 test = "test -p ferrule-symbolic --test questions"
@@ -257,42 +257,42 @@ test = "test -p ferrule-symbolic --lib tests::z3"
 
 [[break]]
 why = "a remainder gets the wrong sign in its normal form"
-file = "crates/ferrule-symbolic/src/value.rs"
+file = "crates/ferrule-symbolic/src/value/arithmetic.rs"
 old = "rest.add_all(&whole, &ones(width));"
 new = "rest.add_all(&whole, &BigUint::from(1u32));"
 test = "test -p ferrule-symbolic --lib tests::simplified"
 
 [[break]]
 why = "every float with a full exponent is a NaN"
-file = "crates/ferrule-symbolic/src/hooks.rs"
+file = "crates/ferrule-symbolic/src/hooks/tables.rs"
 old = "            self.values.and(is_odd, is_nan)"
 new = "            let _ = is_nan;\n            is_odd"
 test = "test -p ferrule-symbolic --test questions"
 
 [[break]]
 why = "a product that is off for the largest numbers counts as a division"
-file = "crates/ferrule-symbolic/src/division.rs"
+file = "crates/ferrule-symbolic/src/value/division.rs"
 old = "(excess * ones(width) < whole).then_some(divisor)"
 new = "(excess * ones(width - 1) < whole).then_some(divisor)"
 test = "test -p ferrule-symbolic --lib division_tests"
 
 [[break]]
 why = "a product that is off for the smallest number counts as a division with signs"
-file = "crates/ferrule-symbolic/src/division.rs"
+file = "crates/ferrule-symbolic/src/value/division.rs"
 old = "&& excess << (width - 1) <= whole;"
 new = "&& excess << (width - 2) <= whole;"
 test = "test -p ferrule-symbolic --lib division_tests"
 
 [[break]]
 why = "a division loses its highest bit"
-file = "crates/ferrule-symbolic/src/division.rs"
+file = "crates/ferrule-symbolic/src/value/division.rs"
 old = "let most = bits(&(ones(width) / by));"
 new = "let most = bits(&(ones(width) / by)).max(2) - 1;"
 test = "test -p ferrule-symbolic --lib division_tests"
 
 [[break]]
 why = "a sum of numbers with signs gets a range that is too small"
-file = "crates/ferrule-symbolic/src/division.rs"
+file = "crates/ferrule-symbolic/src/value/division.rs"
 old = "            most += range.1;"
 new = "            most = most.max(range.1);"
 test = "test -p ferrule-symbolic --lib division_tests::wider"

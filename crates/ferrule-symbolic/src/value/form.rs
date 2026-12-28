@@ -5,8 +5,8 @@
 //! means `(x | y) = x + y - (x & y)`, and `~x = -1 - x`. What is left is an ordinary polynomial,
 //! computed modulo 2^n. Two values with the same polynomial are equal.
 
+use super::ValueId;
 use crate::op::ones;
-use crate::value::ValueId;
 use num_bigint::BigUint;
 use std::collections::BTreeMap;
 

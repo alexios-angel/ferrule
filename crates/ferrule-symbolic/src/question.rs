@@ -1,37 +1,25 @@
 //! What all parts of one question share: its values, its inputs, its solver and its limits.
 
-use crate::ask::Options;
 use crate::formula::formula;
-use crate::hooks::Context;
-use crate::input::Input;
-use crate::rules::Rules;
-use crate::value::ValueId;
-use ferrule_engine::{Interrupted, Limits, Stop};
+use crate::gave_up::GaveUp;
+use crate::hooks::{Context, Rules};
+use crate::value::{Input, ValueId};
+use ferrule_engine::{Interrupted, Limits};
 use ferrule_smt::{Answer, Reason, Solver};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Why a question has no answer.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct GaveUp {
-    /// The reason in words.
-    pub reason: String,
-    /// Whether it was the clock, so that another try can end in another way.
-    pub timed_out: bool,
-}
-
-impl GaveUp {
-    /// Gives up for a reason that more time wouldn't change.
-    pub fn because(reason: impl Into<String>) -> GaveUp {
-        GaveUp { reason: reason.into(), timed_out: false }
-    }
-
-    /// Gives up because the time has run out.
-    pub fn time() -> GaveUp {
-        GaveUp { reason: "the limit on time was reached".to_owned(), timed_out: true }
-    }
+/// How questions are answered.
+#[derive(Clone, Copy)]
+pub struct Options<'a> {
+    /// The Z3 to ask.
+    pub solver: &'a Path,
+    /// What a question may use.
+    pub limits: Limits,
+    /// A folder that gets a file for each question to Z3, for others to check.
+    pub save_queries: Option<&'a Path>,
 }
 
 /// Whether there is an input for which some conditions hold.
@@ -207,14 +195,4 @@ impl<'i> Question<'i> {
             Solver::new(&self.program, (self.limits.memory as u64 >> 20).max(64))
         })
     }
-}
-
-/// Why a run has no end, in words.
-pub fn stopped(
-    stop: Stop,
-    definition: &ferrule_kore::Definition,
-    store: &ferrule_term::Store,
-) -> GaveUp {
-    let timed_out = matches!(stop, Stop::Limit(ferrule_engine::Limit::Time) | Stop::Interrupted);
-    GaveUp { reason: stop.explain(definition, store).to_string(), timed_out }
 }

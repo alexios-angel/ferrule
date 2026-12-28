@@ -1,30 +1,18 @@
 //! Questions about one program, for every input.
 
-use crate::explore::Side;
-use crate::hooks::handle;
-use crate::memory::Chunk;
-use crate::question::{GaveUp, Possible, Question};
-use crate::rules::Rules;
-use crate::run::{Call, End, MEMORY, MOST_CALLS};
+use crate::gave_up::GaveUp;
+use crate::hooks::{Rules, handle};
+use crate::memory::{Chunk, MEMORY};
+use crate::question::{Options, Possible, Question};
+use crate::run::MOST_CALLS;
 use crate::show::Printer;
+use crate::side::{Call, End, Side};
 use crate::state::State;
 use crate::value::ValueId;
-use ferrule_engine::{Engine, Interrupted, Limits};
+use ferrule_engine::{Engine, Interrupted};
 use ferrule_term::{Store, TermId};
 use num_bigint::BigUint;
 use std::collections::BTreeMap;
-use std::path::Path;
-
-/// How questions are answered.
-#[derive(Clone, Copy)]
-pub struct Options<'a> {
-    /// The Z3 to ask.
-    pub solver: &'a Path,
-    /// What a question may use.
-    pub limits: Limits,
-    /// A folder that gets a file for each question to Z3, for others to check.
-    pub save_queries: Option<&'a Path>,
-}
 
 /// A program whose input isn't known.
 pub struct Asked<'a> {
@@ -70,7 +58,7 @@ impl Asked<'_> {
         ask: impl FnOnce(&mut Question, &mut Side, TermId) -> Result<T, GaveUp>,
     ) -> Result<T, GaveUp> {
         self.trusted.clear();
-        let rules = Rules::new(self.engine.definition())?;
+        let rules = Rules::new(self.engine.definition()).map_err(GaveUp::because)?;
         let mut question = Question::new(&self.options, rules, interrupted);
         let mut side = Side { engine: self.engine, store: std::mem::take(&mut self.store) };
         let answer = ask(&mut question, &mut side, self.program);

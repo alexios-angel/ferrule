@@ -1,8 +1,8 @@
 //! Makes one configuration out of several that differ only in their values.
 
-use crate::explore::Side;
 use crate::hooks::{Context, handle};
 use crate::memory::Memory;
+use crate::side::Side;
 use crate::value::{ValueId, Values};
 use ferrule_term::{SortId, Store, TermId, View};
 use std::collections::HashMap;

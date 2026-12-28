@@ -1,15 +1,12 @@
 //! Random programs with an unknown input. For every concrete input, exactly one of the ways that
 //! were found applies, and it gives what the program gives when it runs on that input.
 
-use crate::ask::Options;
-use crate::explore::Side;
-use crate::input::Input;
+use crate::hooks::Rules;
 use crate::memory::Memory;
-use crate::question::Question;
-use crate::rules::Rules;
-use crate::run::End;
+use crate::question::{Options, Question};
+use crate::side::{End, Side};
 use crate::state::State;
-use crate::value::Values;
+use crate::value::{Input, Values};
 use ferrule_engine::{Engine, Limits};
 use ferrule_front::Compiled;
 use ferrule_kore::Definition;

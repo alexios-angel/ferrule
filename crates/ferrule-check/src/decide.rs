@@ -117,8 +117,8 @@ pub(crate) struct Check<'q, 'i, 'a> {
 pub fn equivalent(pair: &mut Pair, interrupted: Interrupted) -> Result<Verdict, GaveUp> {
     let mut question = Question::new(&pair.options, Rules::default(), interrupted);
     let Pair { original, proposed, facts, matching, .. } = pair;
-    let rules =
-        [Rules::new(original.engine.definition())?, Rules::new(proposed.engine.definition())?];
+    let rules = |program: &Program| Rules::new(program.engine.definition()).map_err(GaveUp::because);
+    let rules = [rules(original)?, rules(proposed)?];
     let take = |program: &mut Program<'_>| std::mem::take(&mut program.store);
     let sides = [
         Side { engine: original.engine, store: take(original) },

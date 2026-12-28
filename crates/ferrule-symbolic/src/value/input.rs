@@ -1,7 +1,7 @@
 //! Concrete inputs: what a value is for one of them.
 
+use super::{Node, ValueId, Values};
 use crate::op::ones;
-use crate::value::{Node, ValueId, Values};
 use num_bigint::BigUint;
 use std::collections::HashMap;
 use std::sync::Arc;
