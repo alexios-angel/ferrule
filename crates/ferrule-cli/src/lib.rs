@@ -2,8 +2,8 @@
 
 use clap::{Args, Parser, Subcommand};
 use ferrule_engine::{Engine, Input, Limits, Reach, SearchError, Stop};
-use ferrule_front::{Compiled, compile};
-use ferrule_kore::{Definition, Rule};
+use ferrule_kore::Rule;
+use ferrule_language::Language;
 use ferrule_prove::{Answer, GaveUp, prove};
 use ferrule_term::{Store, TermId};
 use std::ffi::OsString;
@@ -123,25 +123,15 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> u8 {
 
 /// A program that is ready to run.
 struct Ready {
-    engine: Engine,
-    /// The syntax of the language, if the definition was a .k file.
-    syntax: Option<Compiled>,
+    language: Language,
     store: Store,
     start: TermId,
     limits: Limits,
 }
 
 impl Ready {
-    /// A configuration in the syntax of the language, or as KORE if nothing is known about that.
     fn show(&self, term: TermId) -> String {
-        show(self.engine.definition(), self.syntax.as_ref(), &self.store, term) + "\n"
-    }
-}
-
-fn show(definition: &Definition, syntax: Option<&Compiled>, store: &Store, term: TermId) -> String {
-    match syntax {
-        Some(syntax) => syntax.show(definition, store, term),
-        None => definition.print(store, term).to_string(),
+        self.language.show(&self.store, term) + "\n"
     }
 }
 
@@ -153,32 +143,18 @@ fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-/// Loads the definition, and its syntax if it is a `.k` file.
-fn load(source: &Source) -> Result<(Engine, Option<Compiled>), String> {
-    let file = source.definition.to_string_lossy();
-    let text = read(&source.definition)?;
-    let is_k = source.definition.extension().is_some_and(|extension| extension == "k");
-    let syntax = is_k.then(|| compile(&file, &text, source.main.as_deref()));
-    let syntax = syntax.transpose().map_err(display)?;
-    let kore = syntax.as_ref().map_or(&text[..], Compiled::kore);
-    let definition = Definition::from_kore(&file, kore).map_err(display)?;
-    Ok((Engine::new(definition).map_err(display)?, syntax))
+fn load(source: &Source) -> Result<Language, String> {
+    Language::load(&source.definition, source.main.as_deref()).map_err(display)
 }
 
 /// Reads the program with the syntax of the language, or as KORE.
-fn read_program(
-    path: &Path,
-    definition: &Definition,
-    syntax: Option<&Compiled>,
-    store: &mut Store,
-) -> Result<TermId, String> {
-    let file = path.to_string_lossy();
-    let mut text = read(path)?;
-    let is_kore = path.extension().is_some_and(|extension| extension == "kore");
-    if let Some(syntax) = syntax.filter(|_| !is_kore) {
-        text = syntax.parse(&file, &text, None).map_err(display)?;
-    }
-    definition.parse_term(store, &file, &text).map_err(display)
+fn read_program(path: &Path, language: &Language, store: &mut Store) -> Result<TermId, String> {
+    let (file, text) = (path.to_string_lossy(), read(path)?);
+    let term = match path.extension().is_some_and(|extension| extension == "kore") {
+        true => language.engine.definition().parse_term(store, &file, &text),
+        false => language.parse(store, &file, &text, None),
+    };
+    term.map_err(display)
 }
 
 fn limits(program: &Program) -> Result<Limits, String> {
@@ -189,21 +165,20 @@ fn limits(program: &Program) -> Result<Limits, String> {
 
 fn prepare(program: &Program) -> Result<Ready, String> {
     let limits = limits(program)?;
-    let (engine, syntax) = load(&program.source)?;
-    let definition = engine.definition();
-    let mut store = definition.new_store();
-    let term = read_program(&program.program, definition, syntax.as_ref(), &mut store)?;
+    let language = load(&program.source)?;
+    let mut store = language.engine.definition().new_store();
+    let term = read_program(&program.program, &language, &mut store)?;
     let input = program.input.as_deref().map_or(Ok(String::new()), read)?;
-    let start = engine.start(&mut store, term, Input::Text(&input))?;
-    Ok(Ready { engine, syntax, store, start, limits })
+    let start = language.engine.start(&mut store, term, Input::Text(&input))?;
+    Ok(Ready { language, store, start, limits })
 }
 
 fn run_program(program: &Program, statistics: bool) -> Result<String, String> {
     let mut ready = prepare(program)?;
     let began = Instant::now();
-    let Ready { engine, store, start, limits, .. } = &mut ready;
-    let run = engine.run(store, *start, program.depth, *limits, &mut || false);
-    let run = run.map_err(|stop| explain(engine, store, stop))?;
+    let Ready { language, store, start, limits } = &mut ready;
+    let run = language.engine.run(store, *start, program.depth, *limits, &mut || false);
+    let run = run.map_err(|stop| explain(&language.engine, store, stop))?;
     let took = began.elapsed();
     if statistics {
         eprintln!("{} steps in {:.3} s", run.steps, took.as_secs_f64());
@@ -213,11 +188,11 @@ fn run_program(program: &Program, statistics: bool) -> Result<String, String> {
 
 fn search(program: &Program, endings: usize) -> Result<String, String> {
     let mut ready = prepare(program)?;
-    let Ready { engine, store, start, limits, .. } = &mut ready;
+    let Ready { language, store, start, limits } = &mut ready;
     let reach = Reach { depth: program.depth, endings };
-    let ends = engine.search(store, *start, reach, *limits, &mut || false);
+    let ends = language.engine.search(store, *start, reach, *limits, &mut || false);
     let ends = ends.map_err(|error| match error {
-        SearchError::Stop(stop) => explain(engine, store, stop),
+        SearchError::Stop(stop) => explain(&language.engine, store, stop),
         SearchError::Refusal(refusal) => refusal.to_string(),
     })?;
     Ok(ends.into_iter().map(|end| ready.show(end)).collect())
@@ -233,16 +208,15 @@ impl Claims {
 /// Gives one line for each claim, and what was in the way of a proof. There is an answer only if
 /// everything is proved.
 fn prove_claims(asked: &Claims) -> Result<String, String> {
-    let (engine, syntax) = load(&asked.source)?;
-    let definition = engine.definition();
-    if definition.claims.is_empty() {
+    let language = load(&asked.source)?;
+    let claims = &language.engine.definition().claims;
+    if claims.is_empty() {
         return Err(format!("{}: there is no claim to prove", asked.source.definition.display()));
     }
     let options = ferrule_prove::Options { solver: &asked.z3, limits: asked.limits()? };
-    let (store, proofs) = prove(&engine, options, &mut || false);
-    let show = |term| show(definition, syntax.as_ref(), &store, term);
-    let text: String =
-        proofs.iter().map(|proof| describe(&definition.claims, proof, &show)).collect();
+    let (store, proofs) = prove(&language.engine, options, &mut || false);
+    let show = |term| language.show(&store, term);
+    let text: String = proofs.iter().map(|proof| describe(claims, proof, &show)).collect();
     let is_proved = proofs.iter().all(|proof| !matches!(proof.answer, Answer::GaveUp(_)));
     if is_proved { Ok(text) } else { Err(text.trim_end().to_owned()) }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "ferrule-language"
+description = "A language that is ready to use: loaded from a file, compiled, and with its parser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferrule-engine.workspace = true
+ferrule-front.workspace = true
+ferrule-kore.workspace = true
+ferrule-term.workspace = true
+
+[dev-dependencies]
+ferrule-builtins.workspace = true
+num-bigint.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

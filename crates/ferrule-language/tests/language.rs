@@ -1,0 +1,70 @@
+//! Loads languages in every way there is, and shares one between threads.
+
+use ferrule_engine::{Input, Limits};
+use ferrule_language::{Error, Language, Target};
+use std::path::{Path, PathBuf};
+use std::thread;
+
+fn imp(file: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/k/imp").join(file)
+}
+
+/// How a program ends.
+fn run(language: &Language, program: &str) -> String {
+    let engine = &language.engine;
+    let mut store = engine.definition().new_store();
+    let program = language.parse(&mut store, "program", program, None).unwrap();
+    let start = engine.start(&mut store, program, Input::Text("")).unwrap();
+    let run = engine.run(&mut store, start, u64::MAX, Limits::default(), &mut || false).unwrap();
+    language.show(&store, run.term)
+}
+
+#[test]
+fn threads_share_a_language() {
+    let language = Language::load(&imp("imp.k"), None).unwrap();
+    let program =
+        |n: u32| format!("int n, sum; n = {n}; while (!(n <= 0)) {{ sum = sum + n; n = n + -1; }}");
+    let ends = || (100..130).map(|n| run(&language, &program(n))).collect::<Vec<_>>();
+    let alone = ends();
+    assert!(alone[0].contains("sum |-> 5050"), "{}", alone[0]);
+    thread::scope(|scope| {
+        let threads: Vec<_> = (0..4).map(|_| scope.spawn(ends)).collect();
+        threads.into_iter().for_each(|thread| assert_eq!(thread.join().unwrap(), alone));
+    });
+}
+
+/// What is said about a language that can't be loaded.
+fn problem(language: Result<Language, Error>) -> String {
+    language.err().expect("something is wrong here").to_string()
+}
+
+#[test]
+fn a_problem_says_where_it_is() {
+    let missing = imp("missing.k");
+    let said = problem(Language::load(&missing, None));
+    assert!(said.starts_with(&format!("{}: ", missing.display())), "{said}");
+    let said = problem(Language::from_k(
+        "a.k",
+        "module A\n  syntax S ::= \"s\" [colour]\nendmodule",
+        None,
+    ));
+    assert!(said.starts_with("a.k:2:"), "{said}");
+    let said = problem(Language::from_kore("a.kore", "[]\nmodule A\n  sort\nendmodule []"));
+    assert!(said.starts_with("a.kore:"), "{said}");
+}
+
+#[test]
+fn a_definition_that_comes_with_ferrule_has_only_its_own_options() {
+    let tree = |target| problem(Language::builtin("tree", &target));
+    assert!(tree(Target::default()).contains("needs a language"));
+    let basic = Target { language: Some("basic"), ..Target::default() };
+    assert_eq!(
+        tree(basic),
+        "language=\"basic\" should be one of c, c-wrapv, cpp, rust, java, javascript"
+    );
+    let divides = Target { language: Some("c"), division: Some("traps"), ..Target::default() };
+    assert!(tree(divides).contains("division= is for p-code"));
+    let pointer = Target { pointer_size: 3, ..Target::default() };
+    assert!(problem(Language::builtin("pcode", &pointer)).contains("2, 4 or 8"));
+    assert!(problem(Language::builtin("basic", &Target::default())).contains("\"basic\""));
+}

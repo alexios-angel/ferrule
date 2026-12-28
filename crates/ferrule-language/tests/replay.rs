@@ -5,11 +5,10 @@
 #[allow(dead_code)]
 mod common;
 
-use common::{LIMITS, folder, read, store};
+use common::{LIMITS, folder};
 use ferrule_builtins::{Call, Outcome, Problem};
-use ferrule_engine::{Engine, Input, Limit, Limits, Partial, Pause, Run, Stop, Unknowns};
-use ferrule_front::Compiled;
-use ferrule_kore::Definition;
+use ferrule_engine::{Input, Limit, Limits, Partial, Pause, Run, Stop, Unknowns};
+use ferrule_language::Language;
 use ferrule_term::{Store, TermId};
 use proptest::prelude::*;
 use std::fmt::Write;
@@ -28,37 +27,30 @@ impl Unknowns for Nothing {
     }
 }
 
-struct Language {
-    compiled: Compiled,
-    engine: Engine,
-}
+struct Tested(Language);
 
-impl Language {
-    fn new(path: &Path) -> Language {
-        let compiled = ferrule_front::compile(&path.to_string_lossy(), &read(path), None).unwrap();
-        let definition = Definition::from_kore("compiled.kore", compiled.kore()).unwrap();
-        let engine = Engine::new(definition).unwrap_or_else(|refusal| panic!("{refusal}"));
-        Language { compiled, engine }
+impl Tested {
+    fn new(path: &Path) -> Tested {
+        Tested(Language::load(path, None).unwrap_or_else(|error| panic!("{error}")))
     }
 
     /// The first configuration of a program.
     fn start(&self, store: &mut Store, program: &str) -> TermId {
-        let term = self.compiled.parse("program", program, None);
+        let term = self.0.parse(store, "program", program, None);
         let term = term.unwrap_or_else(|error| panic!("{error}\n{program}"));
-        let term = self.engine.definition().parse_term(store, "program", &term).unwrap();
-        let start = self.engine.start(store, term, Input::Text("")).unwrap();
-        self.engine.evaluate(store, start, LIMITS, &mut || false).unwrap()
+        let start = self.0.engine.start(store, term, Input::Text("")).unwrap();
+        self.0.engine.evaluate(store, start, LIMITS, &mut || false).unwrap()
     }
 
     fn run(&self, store: &mut Store, start: TermId, depth: u64, steps: u64) -> Result<Run, Stop> {
-        self.engine.run(store, start, depth, Limits { steps, ..LIMITS }, &mut || false)
+        self.0.engine.run(store, start, depth, Limits { steps, ..LIMITS }, &mut || false)
     }
 
     /// Runs a program up to some depth in both ways.
     fn check(&self, program: &str, depth: u64) {
-        let store = &mut store(&self.engine);
+        let store = &mut self.0.engine.definition().new_store();
         let start = self.start(store, program);
-        let plain = self.engine.explore(store, start, depth, LIMITS, &mut || false, &mut Nothing);
+        let plain = self.0.engine.explore(store, start, depth, LIMITS, &mut || false, &mut Nothing);
         match plain {
             // Some numbers get too long.
             Err(stop) => {
@@ -77,7 +69,7 @@ impl Language {
     fn compare(&self, store: &mut Store, start: TermId, depth: u64, plain: &Partial) {
         // The last step may have looked at more rules than those that it has applied.
         let run = self.run(store, start, depth, plain.applied + 1).unwrap();
-        let shown = |term| self.engine.definition().print(store, term).to_string();
+        let shown = |term| self.0.engine.definition().print(store, term).to_string();
         assert!(run.term == plain.term, "{}\n{}", shown(run.term), shown(plain.term));
         assert_eq!((run.steps, run.finished), (plain.steps, plain.pause == Pause::Finished));
         if plain.steps == depth {
@@ -336,7 +328,7 @@ impl Imp {
 
 /// Checks a language with random programs. `PROPTEST_CASES` can ask for more of them.
 fn check(definition: &Path, program: impl Fn(u64) -> String) {
-    let language = Language::new(definition);
+    let language = Tested::new(definition);
     let cases = std::env::var("PROPTEST_CASES").ok().and_then(|cases| cases.parse().ok());
     proptest!(ProptestConfig::with_cases(cases.unwrap_or(64)), |(seed: u64, depth in 1000u64..60_000)| {
         language.check(&program(seed), depth);
@@ -345,11 +337,11 @@ fn check(definition: &Path, program: impl Fn(u64) -> String) {
 
 /// Runs a SIMPLE program to its end, and checks that it prints this number.
 fn check_output(program: &str, wanted: i64) {
-    let simple = Language::new(&folder("simple").join("simple-untyped.k"));
-    let store = &mut store(&simple.engine);
+    let simple = Tested::new(&folder("simple").join("simple-untyped.k"));
+    let store = &mut simple.0.engine.definition().new_store();
     let start = simple.start(store, program);
     let run = simple.run(store, start, u64::MAX, u64::MAX).unwrap();
-    let end = simple.engine.definition().print(store, run.term).to_string();
+    let end = simple.0.engine.definition().print(store, run.term).to_string();
     let output = end.split("Lbl'-LT-'output'-GT-'").nth(1).unwrap();
     assert!(run.finished && output.contains(&format!("(\"{wanted}\")")), "{wanted}: {output}");
 }

@@ -390,8 +390,8 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "ferrule-engine",
- "ferrule-front",
  "ferrule-kore",
+ "ferrule-language",
  "ferrule-prove",
  "ferrule-term",
 ]
@@ -415,13 +415,10 @@ name = "ferrule-front"
 version = "0.1.0"
 dependencies = [
  "chumsky",
- "ferrule-builtins",
- "ferrule-engine",
  "ferrule-kore",
  "ferrule-term",
  "hashbrown 0.17.2",
  "logos",
- "num-bigint",
  "proptest",
  "regex-automata",
  "stacker",
@@ -433,6 +430,19 @@ version = "0.1.0"
 dependencies = [
  "ferrule-term",
  "logos",
+ "num-bigint",
+ "proptest",
+]
+
+[[package]]
+name = "ferrule-language"
+version = "0.1.0"
+dependencies = [
+ "ferrule-builtins",
+ "ferrule-engine",
+ "ferrule-front",
+ "ferrule-kore",
+ "ferrule-term",
  "num-bigint",
  "proptest",
 ]

@@ -1,0 +1,145 @@
+//! A language that is ready to use: its rules are compiled, and it reads and prints programs.
+//!
+//! ```
+//! use ferrule_engine::{Input, Limits};
+//! use ferrule_language::Language;
+//!
+//! let sums = r#"
+//!     module SUMS
+//!       imports INT
+//!       syntax Exp ::= Int | Exp "+" Exp [left, strict]
+//!       syntax KResult ::= Int
+//!       configuration <k> $PGM:Exp </k>
+//!       rule A:Int + B:Int => A +Int B
+//!     endmodule
+//! "#;
+//! let language = Language::from_k("sums.k", sums, None)?;
+//!
+//! // Terms are in a store, and every question can have its own.
+//! let mut store = language.engine.definition().new_store();
+//! let program = language.parse(&mut store, "program", "1 + 2 + 3", None)?;
+//! let start = language.engine.start(&mut store, program, Input::Text(""))?;
+//! let run = language.engine.run(&mut store, start, u64::MAX, Limits::default(), &mut || false);
+//! let end = run.expect("nothing is unknown here").term;
+//! assert!(language.show(&store, end).contains("<k> 6 </k>"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod builtin;
+
+pub use builtin::{Target, builtin};
+
+use ferrule_engine::{Engine, Refusal};
+use ferrule_front::{Compiled, compile};
+use ferrule_kore::Definition;
+use ferrule_term::{Store, TermId};
+use std::fmt::{self, Display, Formatter};
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+
+/// A language that is ready to use. Threads can share it.
+pub struct Language {
+    /// Runs programs.
+    pub engine: Engine,
+    /// How programs are written. KORE doesn't say that.
+    pub syntax: Option<Compiled>,
+}
+
+/// Why a language can't be loaded.
+#[derive(Debug)]
+pub enum Error {
+    /// This file can't be read.
+    File(PathBuf, io::Error),
+    /// Something in the definition is wrong, or not supported.
+    Definition(ferrule_kore::Error),
+    /// The engine can't compile a rule.
+    Rule(Refusal),
+    /// No definition that comes with Ferrule has such a name or such an option.
+    Option(String),
+}
+
+impl Language {
+    /// Loads a `.k` file, or the KORE that K compiles one to if the file isn't called `.k`. The main
+    /// module of a `.k` file has the name of the file in capitals, unless it is given.
+    pub fn load(path: &Path, main: Option<&str>) -> Result<Language, Error> {
+        let text = fs::read_to_string(path).map_err(|error| Error::File(path.into(), error))?;
+        let file = path.to_string_lossy();
+        match path.extension().is_some_and(|extension| extension == "k") {
+            true => Language::from_k(&file, &text, main),
+            false => Language::from_kore(&file, &text),
+        }
+    }
+
+    /// Loads `"pcode"` or `"tree"`, the definitions that come with Ferrule.
+    pub fn builtin(name: &str, target: &Target) -> Result<Language, Error> {
+        Language::new(builtin(name, target)?)
+    }
+
+    /// Loads the text of a `.k` file. `file` is what errors call it, and the files that it requires
+    /// are looked for beside that.
+    pub fn from_k(file: &str, text: &str, main: Option<&str>) -> Result<Language, Error> {
+        Language::new(compile(file, text, main)?)
+    }
+
+    /// Loads KORE. `file` is what errors call it.
+    pub fn from_kore(file: &str, text: &str) -> Result<Language, Error> {
+        let engine = Engine::new(Definition::from_kore(file, text)?)?;
+        Ok(Language { engine, syntax: None })
+    }
+
+    /// Makes a language of a `.k` file that was read already.
+    pub fn new(syntax: Compiled) -> Result<Language, Error> {
+        let language = Language::from_kore(&syntax.files()[0].0, syntax.kore())?;
+        Ok(Language { syntax: Some(syntax), ..language })
+    }
+
+    /// Reads a program, or a term of the sort that is given. `file` is what errors call the text. It
+    /// has to be KORE if nothing is known about the syntax.
+    pub fn parse(
+        &self,
+        store: &mut Store,
+        file: &str,
+        text: &str,
+        sort: Option<&str>,
+    ) -> Result<TermId, ferrule_kore::Error> {
+        let definition = self.engine.definition();
+        match &self.syntax {
+            Some(syntax) => definition.parse_term(store, file, &syntax.parse(file, text, sort)?),
+            None => definition.parse_term(store, file, text),
+        }
+    }
+
+    /// A term as text that [`Language::parse`] can read.
+    pub fn show(&self, store: &Store, term: TermId) -> String {
+        let definition = self.engine.definition();
+        match &self.syntax {
+            Some(syntax) => syntax.show(definition, store, term),
+            None => definition.print(store, term).to_string(),
+        }
+    }
+}
+
+impl From<ferrule_kore::Error> for Error {
+    fn from(error: ferrule_kore::Error) -> Error {
+        Error::Definition(error)
+    }
+}
+
+impl From<Refusal> for Error {
+    fn from(refusal: Refusal) -> Error {
+        Error::Rule(refusal)
+    }
+}
+
+impl Display for Error {
+    fn fmt(&self, out: &mut Formatter) -> fmt::Result {
+        match self {
+            Error::File(path, error) => write!(out, "{}: {error}", path.display()),
+            Error::Definition(error) => error.fmt(out),
+            Error::Rule(refusal) => refusal.fmt(out),
+            Error::Option(message) => out.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for Error {}

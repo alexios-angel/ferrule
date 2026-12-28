@@ -140,6 +140,7 @@ A crate may use only crates above it in this table: those that it names, and tho
 | `ferrule-kore` | a definition as data; parsing and printing KORE | term |
 | `ferrule-engine` | compiling and running rules | builtins, kore |
 | `ferrule-front` | `.k` files, turned into the same data | kore |
+| `ferrule-language` | a language that is ready to use, from a file or from those in `definitions/` | engine, front |
 | `ferrule-smt` | SMT-LIB text and the Z3 process | builtins |
 | `ferrule-symbolic` | unknown inputs, merging, normal forms, the deobfuscation questions | engine, smt |
 | `ferrule-check` | equivalence, rewrite rules, loops | symbolic |
@@ -148,7 +149,8 @@ A crate may use only crates above it in this table: those that it names, and tho
 | `ferrule-py` | the Python package, with the same command in it | all |
 
 p-code and the tree are `.k` files in `definitions/`, with the language table beside them. No crate
-contains anything about C or p-code. Both import one small module, `observe.k`, which names what the
+knows a rule of C or p-code: `ferrule-language` only packs these files, and fills in the byte order and
+the like that a caller asks for. Both import one small module, `observe.k`, which names what the
 checker looks for: a call, a loop head, a return and an undefined operation. A new language works
 with `equivalent` once it uses that module.
 

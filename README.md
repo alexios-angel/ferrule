@@ -450,6 +450,7 @@ The crates, each of which uses only those above it:
 | `ferrule-kore` | reads and prints KORE, the text that K compiles to |
 | `ferrule-front` | reads `.k` files and programs, and turns them into the same definition as KORE |
 | `ferrule-engine` | compiles rules to decision trees and runs them |
+| `ferrule-language` | makes a language ready to use: loads it, compiles it, and reads and prints programs |
 | `ferrule-smt` | talks to Z3 |
 | `ferrule-symbolic` | runs programs with unknown inputs, and answers questions about them |
 | `ferrule-prove` | proves the claims of a definition |
@@ -457,7 +458,7 @@ The crates, each of which uses only those above it:
 | `ferrule-cli` | the `ferrule` command |
 | `ferrule-py` | the Python package |
 
-None of them knows anything about p-code or C. Those are in `definitions`:
+None of them knows a rule of p-code or C. Those are in `definitions`:
 
 | File | What it holds |
 |---|---|

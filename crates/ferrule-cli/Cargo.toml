@@ -14,8 +14,8 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 ferrule-engine.workspace = true
-ferrule-front.workspace = true
 ferrule-kore.workspace = true
+ferrule-language.workspace = true
 ferrule-prove.workspace = true
 ferrule-term.workspace = true
 

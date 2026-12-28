@@ -17,9 +17,6 @@ regex-automata.workspace = true
 stacker.workspace = true
 
 [dev-dependencies]
-num-bigint.workspace = true
-ferrule-builtins.workspace = true
-ferrule-engine.workspace = true
 proptest.workspace = true
 
 [lints]
