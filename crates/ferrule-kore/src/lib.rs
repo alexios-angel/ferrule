@@ -33,7 +33,7 @@ pub mod syntax;
 mod to_kore;
 
 pub use definition::{
-    CollectionSymbols, Definition, Origin, Role, Rule, RuleKind, Sort, SortKind, Symbol,
+    CollectionSymbols, Definition, Origin, Role, Rule, RuleKind, Sort, SortKind, Symbol, Writer,
 };
 pub use error::Error;
 pub use lexer::unquote;

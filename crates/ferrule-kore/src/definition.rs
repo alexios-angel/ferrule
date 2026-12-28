@@ -20,10 +20,15 @@ pub struct Definition {
     pub initializer: Option<SymbolId>,
     /// The one symbol with [`Role::Both`].
     pub both: SymbolId,
+    /// Writes a term as its author would. KORE doesn't say how.
+    pub writer: Option<Writer>,
     pub(crate) sort_names: HashMap<String, SortId>,
     pub(crate) symbol_names: HashMap<String, SymbolId>,
     pub(crate) values: ValueSorts,
 }
+
+/// Writes a term of a definition for people to read.
+pub type Writer = Box<dyn Fn(&Definition, &Store, TermId) -> String + Send + Sync>;
 
 /// The sorts of the values that don't carry their own.
 #[derive(Default)]
@@ -189,6 +194,14 @@ pub struct Origin {
 }
 
 impl Definition {
+    /// A term for people to read: as its author would write it, or as KORE if that isn't known.
+    pub fn show(&self, store: &Store, term: TermId) -> String {
+        match &self.writer {
+            Some(write) => write(self, store, term),
+            None => self.print(store, term).to_string(),
+        }
+    }
+
     /// The sort with this number.
     pub fn sort(&self, sort: SortId) -> &Sort {
         &self.sorts[sort.0 as usize]

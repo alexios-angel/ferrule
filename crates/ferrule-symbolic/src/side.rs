@@ -46,9 +46,9 @@ pub enum End {
 }
 
 impl Side<'_> {
-    /// A term as text.
-    pub fn print(&self, term: TermId) -> String {
-        self.engine.definition().print(&self.store, term).to_string()
+    /// A term for people to read.
+    pub fn show(&self, term: TermId) -> String {
+        self.engine.definition().show(&self.store, term)
     }
 
     /// The content of the first cell with this name, such as `<k>`.
@@ -124,7 +124,7 @@ impl Side<'_> {
     pub(crate) fn string(&self, term: TermId) -> String {
         match self.store.view(term) {
             View::String(text) => text.to_owned(),
-            _ => self.print(term),
+            _ => self.show(term),
         }
     }
 

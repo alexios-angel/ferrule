@@ -113,14 +113,14 @@ struct Explained<'d> {
 
 impl Display for Explained<'_> {
     fn fmt(&self, out: &mut Formatter) -> fmt::Result {
-        let print = |term| self.definition.print(self.store, term);
+        let show = |term| self.definition.show(self.store, term);
         match self.stop {
             Stop::Limit(Limit::Steps) => out.write_str("the limit on steps was reached"),
             Stop::Limit(Limit::Time) => out.write_str("the limit on time was reached"),
             Stop::Limit(Limit::Memory) => out.write_str("the limit on memory was reached"),
             Stop::Interrupted => out.write_str("it was interrupted"),
-            Stop::Undefined(term) => write!(out, "this has no value: {}", print(term)),
-            Stop::Unknown(term) => write!(out, "this isn't known: {}", print(term)),
+            Stop::Undefined(term) => write!(out, "this has no value: {}", show(term)),
+            Stop::Unknown(term) => write!(out, "this isn't known: {}", show(term)),
             Stop::Unsupported(symbol) => {
                 write!(out, "{} isn't supported", name(self.definition, symbol))?;
                 match &self.definition.symbol(symbol).hook {

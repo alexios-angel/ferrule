@@ -45,6 +45,7 @@ impl<'f, 'a> Loader<'f, 'a> {
             claims: Vec::new(),
             initializer: None,
             both: SymbolId(0),
+            writer: None,
             sort_names: HashMap::new(),
             symbol_names: HashMap::new(),
             values: ValueSorts::default(),

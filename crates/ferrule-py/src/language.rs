@@ -127,7 +127,7 @@ impl Language {
 
     /// How programs are written, unless the definition came as KORE.
     pub(crate) fn syntax(&self) -> Option<&Compiled> {
-        self.ready.syntax.as_ref()
+        self.ready.syntax.as_deref()
     }
 
     /// The sort of whole programs, which KORE doesn't say.

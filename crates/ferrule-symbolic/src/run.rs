@@ -93,7 +93,7 @@ impl Question<'_> {
         state: &State,
         name: TermId,
     ) -> Result<ValueId, GaveUp> {
-        let unknown = |side: &Side| GaveUp::because(format!("{} has no value", side.print(name)));
+        let unknown = |side: &Side| GaveUp::because(format!("{} has no value", side.show(name)));
         let cell = side.argument_sort("valueOf", 1)?;
         let cell = side.of_sort(state.term, cell).ok_or_else(|| unknown(side))?;
         let term = side.apply("valueOf", &[name, cell])?;
@@ -199,7 +199,7 @@ impl Question<'_> {
             _ if side.calls(term).is_ok_and(|calls| calls.len() == MOST_CALLS) => {
                 End::Open(format!("there are more than {MOST_CALLS} calls"))
             }
-            Some(cell) => End::Open(format!("no rule fits this: {}", shorten(&side.print(cell)))),
+            Some(cell) => End::Open(format!("no rule fits this: {}", shorten(&side.show(cell)))),
             None => End::Open("the configuration has no cell <k>".to_owned()),
         }
     }

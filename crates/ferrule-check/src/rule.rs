@@ -118,7 +118,7 @@ fn cases(rule: &mut Rule, interrupted: Interrupted) -> Result<Vec<[TermId; 3]>, 
     let cases = engine.evaluate(store, *term, options.limits, interrupted);
     let cases = cases.map_err(|stop| stopped(stop, engine.definition(), store))?;
     if !matches!(store.view(cases), View::List { .. }) {
-        let reason = engine.definition().print(store, cases).to_string();
+        let reason = engine.definition().show(store, cases);
         return Err(GaveUp::because(format!("this rule isn't supported: {reason}")));
     }
     let case = |case| <[TermId; 3]>::try_from(store.parts(case)).ok();

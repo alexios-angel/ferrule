@@ -258,7 +258,7 @@ impl Question<'_> {
     fn call(&mut self, side: &Side, call: &Call) -> String {
         let mut print = |term| match self.context.value(&side.store, term) {
             Ok(value) => Printer::new(&mut self.context.values).print(value),
-            Err(_) => side.print(term),
+            Err(_) => side.show(term),
         };
         let target = print(call.target);
         let arguments: Vec<String> = call.arguments.iter().map(|&term| print(term)).collect();

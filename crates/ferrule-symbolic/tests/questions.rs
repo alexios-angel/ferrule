@@ -105,6 +105,20 @@ fn a_jump_goes_to_each_of_its_targets() {
     assert_eq!(ends(&cases), expected);
 }
 
+/// Nobody can look at each place where it could go on.
+#[test]
+fn a_jump_to_anywhere_is_named_in_the_reason() {
+    let function = "function(0, 0 |-> instruction(
+            ListItem(INT_ADD(unique(0, 8), register(56, 8), const(8, 8)))
+            ListItem(BRANCHIND(unique(0, 8))), 8),
+        interface(ListItem(register(56, 8)), register(0, 4), register(32, 8), stack(0, 8), 8, .List),
+        .Map)";
+    let why = PCODE.values(function).unwrap_err().reason;
+    let expected = "something takes more than 64 values, which decide how this goes on: \
+        (uint65)(a0 + 8):Int in_keys(0 |-> instruction(ListItem(INT_ADD(unique(0, 8), ";
+    assert!(why.starts_with(expected), "{why}");
+}
+
 #[test]
 fn branches_come_together_again() {
     let mut body = String::from("uint32 x = 0; ");

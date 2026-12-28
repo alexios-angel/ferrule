@@ -119,7 +119,8 @@ fn observe_call(question: &mut Question, side: &Side, call: &Call) -> Result<See
             Ok(value) => Target::Address(value),
             Err(_) => return Err(GaveUp::because("the target of a call isn't known")),
         },
-        _ => Target::Name(side.print(call.target)),
+        // What people read could be the same for two targets.
+        _ => Target::Name(side.engine.definition().print(&side.store, call.target).to_string()),
     };
     let arguments = call.arguments.iter().map(|&argument| {
         let value = context.value(&side.store, argument);

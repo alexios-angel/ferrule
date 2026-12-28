@@ -181,7 +181,7 @@ fn what_isnt_supported_is_named() {
     assert!(answers[0].contains("STATE"), "{answers:?}");
     let answers =
         small("rule a => f(1 <<Int 3) rule f(N) => f(N <<Int 1) claim <k> f(N:Int) => b </k>");
-    assert!(answers[0].contains("-LT--LT-"), "{answers:?}");
+    assert!(answers[0].contains("N:Int <<Int 1"), "{answers:?}");
 }
 
 /// An expression about the numbers `N` and `S`.

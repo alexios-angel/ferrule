@@ -35,6 +35,7 @@ use ferrule_kore::{Definition, readable_sort};
 use ferrule_term::{Store, TermId};
 use std::fmt::{self, Display, Formatter};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::{fs, io};
 
 /// A language that is ready to use. Threads can share it.
@@ -42,7 +43,7 @@ pub struct Language {
     /// Runs programs.
     pub engine: Engine,
     /// How programs are written. KORE doesn't say that.
-    pub syntax: Option<Compiled>,
+    pub syntax: Option<Arc<Compiled>>,
 }
 
 /// Why a language can't be loaded.
@@ -91,8 +92,13 @@ impl Language {
 
     /// Makes a language of a `.k` file that was read already.
     pub fn new(syntax: Compiled) -> Result<Language, Error> {
-        let language = Language::from_kore(&syntax.files()[0].0, syntax.kore())?;
-        Ok(Language { syntax: Some(syntax), ..language })
+        let mut definition = Definition::from_kore(&syntax.files()[0].0, syntax.kore())?;
+        let syntax = Arc::new(syntax);
+        let shared = Arc::clone(&syntax);
+        // Every message about a term is then written in its language as well.
+        definition.writer =
+            Some(Box::new(move |definition, store, term| shared.show(definition, store, term)));
+        Ok(Language { engine: Engine::new(definition)?, syntax: Some(syntax) })
     }
 
     /// Reads a program, or a term of the sort that is given. `file` is what errors call the text. It
@@ -126,11 +132,7 @@ impl Language {
 
     /// A term as text that [`Language::parse`] can read.
     pub fn show(&self, store: &Store, term: TermId) -> String {
-        let definition = self.engine.definition();
-        match &self.syntax {
-            Some(syntax) => syntax.show(definition, store, term),
-            None => definition.print(store, term).to_string(),
-        }
+        self.engine.definition().show(store, term)
     }
 }
 

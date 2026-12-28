@@ -4,6 +4,7 @@ use crate::gave_up::GaveUp;
 use crate::hooks::{Context, handle};
 use crate::memory::Place;
 use crate::question::{Possible, Question};
+use crate::show::Printer;
 use crate::side::Side;
 use crate::state::State;
 use crate::value::ValueId;
@@ -30,11 +31,11 @@ impl Question<'_> {
         }
         let unknown = find_unknown(&side.store, on);
         let Some(value) = unknown else {
-            return Err(GaveUp::because(format!("this isn't known: {}", side.print(on))));
+            return Err(GaveUp::because(format!("this isn't known: {}", self.show(side, on))));
         };
-        let found = self.numbers(&state, value, MOST_VALUES).map_err(|why| GaveUp {
-            reason: format!("{}, which decide how this goes on: {}", why.reason, side.print(on)),
-            ..why
+        let found = self.numbers(&state, value, MOST_VALUES).map_err(|why| {
+            let on = self.show(side, on);
+            GaveUp { reason: format!("{}, which decide how this goes on: {on}", why.reason), ..why }
         })?;
         let mut states = Vec::new();
         for number in found {
@@ -42,11 +43,25 @@ impl Question<'_> {
             self.assume_number(side, &mut case, value, number)?;
             if case.term == state.term {
                 // The next step would depend on the same value, again and again.
-                return Err(GaveUp::because(format!("this isn't known: {}", side.print(on))));
+                return Err(GaveUp::because(format!("this isn't known: {}", self.show(side, on))));
             }
             states.push(case);
         }
         Ok(states)
+    }
+
+    /// A term for people to read, with formulas for the values in it.
+    fn show(&mut self, side: &mut Side, term: TermId) -> String {
+        let mut printer = Printer::new(&mut self.context.values);
+        let mut formula =
+            |store: &mut Store, part: TermId| match (handle(store, part), store.view(part)) {
+                (Some(('v' | 'b' | 'i', value)), View::Unknown { sort, .. }) => {
+                    store.unknown(sort, &printer.print(ValueId(value)), 0)
+                }
+                _ => part,
+            };
+        let term = side.store.replace_unknowns(term, &mut formula).unwrap_or(term);
+        side.show(term)
     }
 
     /// Goes on with a value being this number, for which there is an input.

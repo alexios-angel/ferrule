@@ -65,6 +65,21 @@ fn a_definition_can_require_what_comes_with_ferrule() {
     assert!(said.starts_with("nowhere/own.k:1:1: nowhere/missing.k: "), "{said}");
 }
 
+#[test]
+fn a_message_has_the_syntax_of_the_language() {
+    let text = "module HALF
+        imports INT
+        syntax Exp ::= Int | \"half\" \"of\" Exp [function]
+        rule half of N:Int => N /Int 2 requires N %Int 2 ==Int 0
+    endmodule";
+    let language = Language::from_k("half.k", text, None).unwrap();
+    let definition = language.engine.definition();
+    let store = &mut definition.new_store();
+    let odd = language.parse(store, "question", "half of 7", Some("Exp")).unwrap();
+    let stop = language.engine.evaluate(store, odd, Limits::default(), &mut || false).unwrap_err();
+    assert_eq!(stop.explain(definition, store).to_string(), "this has no value: half of 7");
+}
+
 /// What is said about a language that can't be loaded.
 fn problem(language: Result<Language, Error>) -> String {
     language.err().expect("something is wrong here").to_string()
