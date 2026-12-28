@@ -2,12 +2,11 @@
 
 mod common;
 
-use common::Language;
+use common::Tree;
 use ferrule_check::Facts;
 
 fn tree(original: &str, proposed: &str) -> common::Answer {
-    let c = Language::load("tree.k", "c");
-    let answer = c.compare(original, &c, proposed, Facts::default(), &[]);
+    let answer = Tree::load("c").compare(original, proposed, Facts::default(), &[]);
     println!("{answer:?}");
     answer
 }

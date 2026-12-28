@@ -1,8 +1,8 @@
 //! Claims that hold are proved, and claims that don't never are.
 
-use ferrule_engine::{Engine, Limits};
-use ferrule_front::compile_with;
+use ferrule_engine::Limits;
 use ferrule_kore::Definition;
+use ferrule_language::Language;
 use ferrule_prove::{Answer, Options, prove};
 use proptest::prelude::*;
 use proptest::{collection, sample};
@@ -14,15 +14,16 @@ fn tests() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests")
 }
 
-/// The answers about every claim in a text, with the names of the trusted claims in brackets.
+/// The answers about every claim in a text, with the names of the trusted claims in brackets. The
+/// text can require `imp.k`.
 fn answers(text: &str, main: &str) -> Vec<String> {
-    let read = |name: &str| fs::read_to_string(tests().join("k/imp").join(name));
-    let compiled = compile_with("test.k", text, Some(main), read).unwrap();
-    let engine = Engine::new(Definition::from_kore("test.k", compiled.kore()).unwrap()).unwrap();
+    let file = tests().join("k/imp/test.k");
+    let language = Language::from_k(&file.to_string_lossy(), text, Some(main)).unwrap();
     let limits = Limits { steps: 100_000, time: Duration::from_secs(60), memory: 256 << 20 };
     let options = Options { limits, ..Options::default() };
-    let (_, proofs) = prove(&engine, options, &mut || false);
-    proofs.into_iter().map(|proof| shown(proof.answer, engine.definition())).collect()
+    let (_, proofs) = prove(&language.engine, options, &mut || false);
+    let definition = language.engine.definition();
+    proofs.into_iter().map(|proof| shown(proof.answer, definition)).collect()
 }
 
 fn shown(answer: Answer, definition: &Definition) -> String {

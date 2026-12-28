@@ -17,7 +17,7 @@ num-bigint.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
-ferrule-front.workspace = true
+ferrule-language.workspace = true
 proptest.workspace = true
 
 [[bench]]

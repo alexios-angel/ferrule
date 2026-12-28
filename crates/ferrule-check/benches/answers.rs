@@ -3,7 +3,7 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
-use common::{Answer, Language};
+use common::{Answer, Tree};
 use criterion::{Criterion, criterion_group, criterion_main};
 use ferrule_check::Facts;
 
@@ -66,10 +66,10 @@ fn is_same(answer: Answer) -> bool {
 }
 
 fn answers(criterion: &mut Criterion) {
-    let tree = Language::load("tree.k", "c");
+    let tree = Tree::load("c");
     let mut group = criterion.benchmark_group("answer");
     for &(name, original, proposed, same) in PROGRAMS {
-        let ask = || is_same(tree.compare(original, &tree, proposed, Facts::default(), &[[1, 1]]));
+        let ask = || is_same(tree.compare(original, proposed, Facts::default(), &[[1, 1]]));
         assert_eq!(ask(), same, "{name}");
         group.bench_function(name, |bencher| bencher.iter(ask));
     }

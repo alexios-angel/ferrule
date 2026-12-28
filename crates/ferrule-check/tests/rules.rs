@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::Language;
+use common::Tree;
 
 /// Language, code before, code after, conditions.
 type Rule = (&'static str, &'static str, &'static str, &'static str);
@@ -64,7 +64,7 @@ const WRONG: &[(Rule, &str)] = &[
 fn right_rules_are_accepted() {
     let mut wrong = Vec::new();
     for &(language, before, after, requires) in RIGHT {
-        let answer = Language::load("tree.k", language).rule(before, after, requires);
+        let answer = Tree::load(language).rule(before, after, requires);
         if !matches!(answer, Ok(None)) {
             wrong.push(format!("{language}: {before} -> {after}: {answer:?}"));
         }
@@ -76,7 +76,7 @@ fn right_rules_are_accepted() {
 fn wrong_rules_are_refused_with_an_input() {
     let mut wrong = Vec::new();
     for &((language, before, after, requires), what) in WRONG {
-        let answer = Language::load("tree.k", language).rule(before, after, requires);
+        let answer = Tree::load(language).rule(before, after, requires);
         match &answer {
             Ok(Some(seen)) if seen.what.contains(what) => {
                 println!("{before} -> {after}\n  {seen:?}")
@@ -91,7 +91,7 @@ fn wrong_rules_are_refused_with_an_input() {
 /// something.
 #[test]
 fn a_rule_that_is_not_settled_is_not_right() {
-    let answer = Language::load("tree.k", "c").rule("A:int32 + B:int32", "B:int32 + A:int32", "");
+    let answer = Tree::load("c").rule("A:int32 + B:int32", "B:int32 + A:int32", "");
     println!("{answer:?}");
     assert!(answer.unwrap_err().reason.contains("isn't specified"));
 }

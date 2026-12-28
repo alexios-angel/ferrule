@@ -15,8 +15,7 @@ num-bigint.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
-ferrule-front.workspace = true
-ferrule-kore.workspace = true
+ferrule-language.workspace = true
 
 [[bench]]
 name = "answers"

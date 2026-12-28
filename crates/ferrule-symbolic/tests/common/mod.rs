@@ -1,18 +1,12 @@
 //! Asks questions about programs that are given as text.
 
-use ferrule_engine::{Engine, Limits};
-use ferrule_front::Compiled;
-use ferrule_kore::Definition;
+use ferrule_engine::Limits;
 use ferrule_symbolic::{Asked, Options};
 use std::path::Path;
-use std::sync::Mutex;
 use std::time::Duration;
 
 /// A definition that comes with Ferrule.
-pub struct Language {
-    syntax: Mutex<Compiled>,
-    engine: Engine,
-}
+pub struct Language(ferrule_language::Language);
 
 impl Language {
     pub fn load(name: &str) -> Language {
@@ -24,21 +18,17 @@ impl Language {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../definitions").join(name);
         let mut text = std::fs::read_to_string(&file).unwrap();
         text.insert_str(text.rfind("endmodule").unwrap(), rules);
-        let syntax = ferrule_front::compile(&file.to_string_lossy(), &text, None);
-        let syntax = syntax.unwrap_or_else(|error| panic!("{error}"));
-        let definition = Definition::from_kore("compiled.kore", syntax.kore()).unwrap();
-        let engine = Engine::new(definition).unwrap_or_else(|refusal| panic!("{refusal}"));
-        Language { syntax: Mutex::new(syntax), engine }
+        let language = ferrule_language::Language::from_k(&file.to_string_lossy(), &text, None);
+        Language(language.unwrap_or_else(|error| panic!("{error}")))
     }
 
     pub fn ask<T>(&self, program: &str, question: impl FnOnce(&mut Asked) -> T) -> T {
-        let program = self.syntax.lock().unwrap().parse("program", program, None);
+        let engine = &self.0.engine;
+        let mut store = engine.definition().new_store();
+        let program = self.0.parse(&mut store, "program", program, None);
         let program = program.unwrap_or_else(|error| panic!("{error}"));
-        let definition = self.engine.definition();
-        let mut store = definition.new_store();
-        let program = definition.parse_term(&mut store, "program", &program).unwrap();
         let limits = Limits { time: Duration::from_secs(30), ..Limits::default() };
         let options = Options { limits, ..Options::default() };
-        question(&mut Asked::new(&self.engine, store, program, options))
+        question(&mut Asked::new(engine, store, program, options))
     }
 }

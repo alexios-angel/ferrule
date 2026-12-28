@@ -7,39 +7,23 @@ use crate::question::{Options, Question};
 use crate::side::{End, Side};
 use crate::state::State;
 use crate::value::{Input, Values};
-use ferrule_engine::Engine;
-use ferrule_front::Compiled;
-use ferrule_kore::Definition;
+use ferrule_language::{Language, Target};
 use ferrule_term::TermId;
 use num_bigint::BigUint;
 use proptest::prelude::*;
 use std::collections::BTreeMap;
-use std::path::Path;
 
-struct Language {
-    syntax: Compiled,
-    engine: Engine,
+fn load(name: &str, language: Option<&str>) -> Language {
+    let target = Target { language, ..Target::default() };
+    Language::builtin(name, &target).unwrap_or_else(|error| panic!("{error}"))
 }
 
-impl Language {
-    fn program(&self, text: &str) -> (Side<'_>, TermId) {
-        let kore = self.syntax.parse("program", text, None);
-        let kore = kore.unwrap_or_else(|error| panic!("{error}\n{text}"));
-        let definition = self.engine.definition();
-        let mut store = definition.new_store();
-        let program = definition.parse_term(&mut store, "program", &kore).unwrap();
-        (Side { engine: &self.engine, store }, program)
-    }
-}
-
-fn load(name: &str) -> Language {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../definitions").join(name);
-    let text = std::fs::read_to_string(&file).unwrap();
-    let syntax = ferrule_front::compile(&file.to_string_lossy(), &text, None);
-    let syntax = syntax.unwrap_or_else(|error| panic!("{error}"));
-    let definition = Definition::from_kore("compiled.kore", syntax.kore()).unwrap();
-    let engine = Engine::new(definition).unwrap_or_else(|refusal| panic!("{refusal}"));
-    Language { syntax, engine }
+fn read<'l>(language: &'l Language, text: &str) -> (Side<'l>, TermId) {
+    let engine = &language.engine;
+    let mut store = engine.definition().new_store();
+    let program = language.parse(&mut store, "program", text, None);
+    let program = program.unwrap_or_else(|error| panic!("{error}\n{text}"));
+    (Side { engine, store }, program)
 }
 
 /// Bytes by their address, first those of the registers and then those of the memory.
@@ -86,7 +70,7 @@ fn bytes(values: &mut Values, memory: &Memory, input: &mut Input) -> BTreeMap<Bi
 }
 
 fn check(language: &Language, program: &str, inputs: Vec<Input>) -> Result<(), TestCaseError> {
-    let (mut side, program) = language.program(program);
+    let (mut side, program) = read(language, program);
     let mut interrupted = || false;
     let mut question = Question::new(&Options::default(), Rules::default(), &mut interrupted);
     let start = question.begin(&mut side, program).unwrap();
@@ -273,11 +257,10 @@ fn registers() -> impl Strategy<Value = Input> {
 
 /// Runs programs of one language. Loading its definition takes longer than a hundred of them.
 fn compare(
-    file: &str,
+    language: &Language,
     program: impl Strategy<Value = String>,
     input: impl Strategy<Value = Input>,
 ) {
-    let language = load(file);
     // `PROPTEST_CASES` can ask for more.
     let cases = std::env::var("PROPTEST_CASES").ok().and_then(|cases| cases.parse().ok());
     let cases = cases.unwrap_or(100);
@@ -285,25 +268,25 @@ fn compare(
     let config = ProptestConfig { cases, max_global_rejects, ..ProptestConfig::default() };
     let mut runner = proptest::test_runner::TestRunner::new(config);
     let given = (program, prop::collection::vec(input, 8));
-    let result = runner.run(&given, |(program, inputs)| check(&language, &program, inputs));
+    let result = runner.run(&given, |(program, inputs)| check(language, &program, inputs));
     result.unwrap_or_else(|error| panic!("{error}"));
 }
 
 #[test]
 fn trees_with_unknown_inputs_agree_with_concrete_ones() {
-    compare("tree.k", program(), input());
+    compare(&load("tree", Some("c")), program(), input());
 }
 
 #[test]
 fn pcode_with_unknown_inputs_agrees_with_concrete_ones() {
-    compare("pcode.k", block(), registers());
+    compare(&load("pcode", None), block(), registers());
 }
 
 /// Whatever Z3 has said, an answer is only given if the program really does that.
 #[test]
 fn an_input_that_gives_something_else_is_refused() {
-    let language = load("tree.k");
-    let (mut side, program) = language.program("uint32 f(uint32 a) { return a & 0; }");
+    let language = load("tree", Some("c"));
+    let (mut side, program) = read(&language, "uint32 f(uint32 a) { return a & 0; }");
     let mut interrupted = || false;
     let mut question = Question::new(&Options::default(), Rules::default(), &mut interrupted);
     question.begin(&mut side, program).unwrap();

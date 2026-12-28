@@ -1,23 +1,16 @@
 //! How long it takes to prove claims: `cargo bench -p ferrule-prove`.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use ferrule_engine::Engine;
-use ferrule_front::compile_with;
-use ferrule_kore::Definition;
+use ferrule_language::Language;
 use ferrule_prove::{Answer, Options, prove};
-use std::fs;
 use std::path::Path;
 
 fn claims(criterion: &mut Criterion) {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/proofs");
-    let read = |name: &str| fs::read_to_string(folder.join(name));
-    let text = read("imp-loops.k").unwrap();
-    let compiled = compile_with("imp-loops.k", &text, None, read).unwrap();
-    let engine = Engine::new(Definition::from_kore("imp-loops.k", compiled.kore()).unwrap());
-    let engine = engine.unwrap();
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/proofs/imp-loops.k");
+    let language = Language::load(&file, None).unwrap();
     criterion.bench_function("four claims about IMP", |bencher| {
         bencher.iter(|| {
-            let (_, proofs) = prove(&engine, Options::default(), &mut || false);
+            let (_, proofs) = prove(&language.engine, Options::default(), &mut || false);
             assert!(proofs.iter().all(|proof| matches!(proof.answer, Answer::Proved { .. })));
         });
     });
