@@ -2,10 +2,10 @@
 
 use super::Stopover;
 use super::facts::Facts;
-use super::record::{Called, Check, Operand, Operation, Origin, Question};
-use super::young::{Word, Young, integer_word, to_integer, to_word};
+use super::record::{Called, Check, Constant, Operand, Operation, Origin, Question};
+use super::young::{Word, Young, constant, integer_word, to_integer, to_word};
 use ferrule_builtins::{Call, Outcome};
-use ferrule_term::{Int, SortId, Store, SymbolId, TermId, View};
+use ferrule_term::{SortId, Store, SymbolId, TermId};
 use hashbrown::{HashMap, HashSet};
 
 type Register = u32;
@@ -64,14 +64,10 @@ enum Instruction {
         symbol: SymbolId,
         otherwise: Pc,
     },
-    /// Whether a term is a small integer.
-    IsInteger {
+    /// Whether a term is a constant of this kind.
+    Is {
         term: Register,
-        otherwise: Pc,
-    },
-    /// Whether a term is an integer that isn't small.
-    IsWide {
-        term: Register,
+        kind: Constant,
         otherwise: Pc,
     },
     /// Puts an argument of a term into a register.
@@ -372,13 +368,8 @@ impl Program {
             Instruction::Symbol { term, symbol, otherwise } => {
                 return (young.symbol(store, word(term)) != Some(symbol)).then_some(otherwise);
             }
-            Instruction::IsInteger { term, otherwise } => {
-                return to_integer(store, word(term)).is_none().then_some(otherwise);
-            }
-            Instruction::IsWide { term, otherwise } => {
-                let term = young.grow(store, word(term));
-                let is_wide = matches!(store.view(term), View::Int(Int::Big(_)));
-                return (!is_wide).then_some(otherwise);
+            Instruction::Is { term, kind, otherwise } => {
+                return (constant(store, word(term)) != Some(kind)).then_some(otherwise);
             }
             Instruction::Has { map, key, to, otherwise } => {
                 match young.get(store, word(map), word(key)) {
@@ -552,8 +543,7 @@ impl Program {
                 | Instruction::Less { otherwise, .. }
                 | Instruction::Symbol { otherwise, .. }
                 | Instruction::Has { otherwise, .. }
-                | Instruction::IsInteger { otherwise, .. }
-                | Instruction::IsWide { otherwise, .. }
+                | Instruction::Is { otherwise, .. }
                 | Instruction::Call { otherwise, .. }
                 | Instruction::Compute { otherwise, .. },
             ) => *otherwise = end,
@@ -585,13 +575,12 @@ impl Program {
                 }
                 Instruction::Has { map: map_at, key: key_at, to, otherwise: NEW }
             }
-            Question::Wide(term) => Instruction::IsWide { term: place(term), otherwise: NEW },
+            Question::Is(term, kind) => Instruction::Is { term: place(term), kind, otherwise: NEW },
             Question::Fits(value) => {
                 let Operand::Value(value) = value else { unreachable!("it is computed") };
                 // Computing it answers the question.
                 return self.compute(stop, origins, value, done);
             }
-            Question::Integer(term) => Instruction::IsInteger { term: place(term), otherwise: NEW },
         };
         self.code.push(instruction);
     }

@@ -7,6 +7,7 @@
 //! has to know whether it is the same as another one.
 
 use super::collections::{collection, item, size};
+use super::record::Constant;
 use ferrule_term::{Collection, Int, SortId, Store, SymbolId, TermId, View};
 use hashbrown::HashMap;
 
@@ -93,6 +94,16 @@ pub(super) fn to_integer(store: &Store, word: Word) -> Option<i64> {
             View::Int(Int::Small(value)) => Some(value),
             _ => None,
         },
+        _ => None,
+    }
+}
+
+/// What kind of constant a word for a term stands for. The young terms are none.
+#[inline]
+pub(super) fn constant(store: &Store, word: Word) -> Option<Constant> {
+    match meaning(word) {
+        Meaning::Integer(_) => Some(Constant::Integer),
+        Meaning::Old(term) => Constant::of(store, term),
         _ => None,
     }
 }

@@ -1,7 +1,8 @@
-//! What two configurations have in common when they differ only in their integers, and in parts
-//! that nobody has looked at.
+//! What two configurations have in common when they differ only in their integers and strings, and in
+//! parts that nobody has looked at.
 
 use crate::engine::Engine;
+use ferrule_kore::SortKind;
 use ferrule_term::{Collection, Int, SortId, Store, SymbolId, TermId, View};
 use hashbrown::{HashMap, HashSet};
 use std::rc::Rc;
@@ -30,6 +31,8 @@ pub(super) struct Shapes {
     sequence: Option<(SymbolId, SortId)>,
     /// The text of the program that runs. It never changes, so it has no holes.
     text: Rc<HashSet<TermId>>,
+    /// The sorts of strings and bytes, if there are any.
+    sorts: [Option<SortId>; 2],
     closed: HashMap<TermId, TermId>,
     open: HashMap<TermId, TermId>,
 }
@@ -41,8 +44,10 @@ impl Shapes {
             let symbol = SymbolId(u32::try_from(symbol).expect("symbols have numbers"));
             (symbol, engine.definition().symbol(symbol).args[1])
         });
-        let text = Rc::default();
-        Shapes { int, sequence, text, closed: HashMap::new(), open: HashMap::new() }
+        let sorts = [SortKind::String, SortKind::Bytes];
+        let sorts = sorts.map(|kind| engine.definition().sort_with(kind));
+        let (closed, open) = (HashMap::new(), HashMap::new());
+        Shapes { int, sequence, text: Rc::default(), sorts, closed, open }
     }
 
     /// Says what the text of the program is.
@@ -60,7 +65,7 @@ impl Shapes {
         store.unknown(sort, "hole", 0)
     }
 
-    /// The term with a hole for each integer that is small, and for each part that isn't known.
+    /// The term with a hole for each integer, string and so on, and for each part that isn't known.
     /// None if there is something unknown where no hole can be.
     pub(super) fn closed(&mut self, store: &mut Store, term: TermId) -> Option<TermId> {
         if let Some(&done) = self.closed.get(&term) {
@@ -72,6 +77,8 @@ impl Shapes {
             View::Int(Int::Big(_)) => store.unknown(self.int, WIDE, 0),
             View::Unknown { .. } if is_wide(store, term) => store.unknown(self.int, WIDE, 0),
             View::Unknown { sort, .. } | View::List { sort, .. } => Shapes::hole(store, sort),
+            View::String(_) => self.sorts[0].map_or(term, |sort| Shapes::hole(store, sort)),
+            View::Bytes(_) => self.sorts[1].map_or(term, |sort| Shapes::hole(store, sort)),
             View::Map(map) if self.is_memory(store, map) => Shapes::hole(store, map.sort),
             _ => {
                 let own = &mut |store: &mut Store, part| self.closed(store, part);

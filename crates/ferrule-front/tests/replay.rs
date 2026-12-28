@@ -176,12 +176,14 @@ impl Writer {
                 writeln!(self.text, "var {name} = {value} % 65537;").unwrap();
                 self.variables.push(name);
             }
-            8 => {
-                if self.pick(6) == 0 {
+            8 => match self.pick(6) {
+                0 => {
                     let value = self.expression(1);
                     writeln!(self.text, "print({value}, \"!\");").unwrap();
                 }
-            }
+                1 | 2 => self.change_text(),
+                _ => {}
+            },
             9 | 10 => {
                 let condition = self.condition();
                 write!(self.text, "if ({condition}) ").unwrap();
@@ -201,6 +203,14 @@ impl Writer {
                 self.variables.pop();
             }
         }
+    }
+
+    /// Makes the text in `t` longer until it has a certain length, and starts again then.
+    fn change_text(&mut self) {
+        let variable = self.variable();
+        let shorter = format!("{{ {variable} = {variable} + 1; t = \"\"; }}");
+        let longer = "{ t = t + \"ab\"; }";
+        writeln!(self.text, "if (t == \"ababab\") {shorter} else {longer}").unwrap();
     }
 
     fn repeat(&mut self, depth: u32) {
@@ -224,7 +234,8 @@ fn program(seed: u64, function_word: &'static str) -> String {
         Writer { seed: seed | 1, text: String::new(), variables, counters: 0, function: 0 };
     let functions = writer.pick(3);
     for function in 0..functions {
-        writeln!(writer.text, "{function_word} f{function}(a, x) {{\nvar b = 1, c = 2;").unwrap();
+        writeln!(writer.text, "{function_word} f{function}(a, x) {{\nvar b = 1, c = 2, t = \"\";")
+            .unwrap();
         writer.variables = ["a", "b", "c"].map(str::to_owned).to_vec();
         if writer.pick(2) == 0 {
             writeln!(writer.text, "a = a % 6; if (a > 1) {{ b = f{function}(a - 1, x); }}")
@@ -239,12 +250,12 @@ fn program(seed: u64, function_word: &'static str) -> String {
     let main = if function_word == "method" { "Main" } else { "main" };
     writeln!(writer.text, "{function_word} {main}() {{").unwrap();
     // Nobody checks how long the array is. So x[5] is another name for a, x[6] for b, and x[7] for c.
-    writer.text.push_str("var x[5], a = 1, b = 2, c = 3;\n");
+    writer.text.push_str("var x[5], a = 1, b = 2, c = 3, t = \"\";\n");
     writer.text.push_str("for (var i = 0; i < 5; ++i) { x[i] = i * i; }\n");
     writer.variables = ["a", "b", "c"].map(str::to_owned).to_vec();
     writer.text.push_str("var n = 0;\nwhile (n < 400) ");
     writer.block(2, "n = n + 1;\n");
-    writer.text.push_str("print(a, b, c, x[0], x[4]);\n}\n");
+    writer.text.push_str("print(a, b, c, x[0], x[4], t);\n}\n");
     writer.text
 }
 

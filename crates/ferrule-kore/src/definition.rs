@@ -209,6 +209,12 @@ impl Definition {
         self.symbol_names.get(name).copied()
     }
 
+    /// The first sort with values of this kind.
+    pub fn sort_with(&self, kind: SortKind) -> Option<SortId> {
+        let found = self.sorts.iter().position(|sort| sort.kind == kind)?;
+        Some(SortId(u32::try_from(found).expect("sorts have numbers")))
+    }
+
     /// Whether every term of the sort `small` also belongs to `large`.
     pub fn is_subsort(&self, small: SortId, large: SortId) -> bool {
         is_member(&self.sort(large).members, small)

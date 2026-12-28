@@ -91,6 +91,29 @@ impl Operation {
     }
 }
 
+/// What kind of constant a term is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum Constant {
+    /// An integer that is small enough to compute with.
+    Integer,
+    /// An integer that is too large for that.
+    Wide,
+    Text,
+    Bytes,
+}
+
+impl Constant {
+    pub(super) fn of(store: &Store, term: TermId) -> Option<Constant> {
+        Some(match store.view(term) {
+            View::Int(Int::Small(_)) => Constant::Integer,
+            View::Int(Int::Big(_)) => Constant::Wide,
+            View::String(_) => Constant::Text,
+            View::Bytes(_) => Constant::Bytes,
+            _ => return None,
+        })
+    }
+}
+
 /// Something that the run depended on. The same steps follow only if it has the same answer again.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Check {
@@ -108,10 +131,8 @@ pub(super) enum Question {
     Symbol(Operand, SymbolId),
     /// Whether a map has a key.
     Has(Operand, Operand),
-    /// Whether a term is an integer that is small enough.
-    Integer(Operand),
-    /// Whether a term is an integer that is too large for that.
-    Wide(Operand),
+    /// Whether a term is a constant of this kind.
+    Is(Operand, Constant),
     /// Whether a computed value has a result, which is small enough.
     Fits(Operand),
 }
@@ -130,10 +151,7 @@ impl Question {
             | Question::Less(a, b)
             | Question::Same(a, b)
             | Question::Has(a, b) => (a, Some(b)),
-            Question::Symbol(a, _)
-            | Question::Integer(a)
-            | Question::Wide(a)
-            | Question::Fits(a) => (a, None),
+            Question::Symbol(a, _) | Question::Is(a, _) | Question::Fits(a) => (a, None),
         };
         std::iter::once(a).chain(b)
     }
@@ -325,24 +343,26 @@ impl<'r> Recording<'r> {
 
     fn answer(&self, store: &Store, question: Question) -> bool {
         let term = |operand| match self.now(operand) {
-            Now::Term(term) => Some(store.view(term)),
+            Now::Term(term) => Some(term),
             Now::Integer(_) | Now::Nothing => None,
         };
+        let view = |operand| term(operand).map(|term| store.view(term));
         match question {
             Question::Equal(a, b) | Question::Same(a, b) => self.now(a) == self.now(b),
             Question::Less(a, b) => match (self.now(a), self.now(b)) {
                 (Now::Integer(a), Now::Integer(b)) => a < b,
                 _ => unreachable!("only integers are compared like this"),
             },
-            Question::Has(map, key) => match (term(map), self.now(key)) {
+            Question::Has(map, key) => match (view(map), self.now(key)) {
                 (Some(View::Map(map)), Now::Term(key)) => store.get(map, key).is_some(),
                 _ => unreachable!("only maps have keys"),
             },
             Question::Symbol(a, wanted) => {
-                matches!(term(a), Some(View::App { symbol, .. }) if symbol == wanted)
+                matches!(view(a), Some(View::App { symbol, .. }) if symbol == wanted)
             }
-            Question::Integer(a) => matches!(term(a), Some(View::Int(Int::Small(_)))),
-            Question::Wide(a) => matches!(term(a), Some(View::Int(Int::Big(_)))),
+            Question::Is(a, kind) => {
+                term(a).and_then(|term| Constant::of(store, term)) == Some(kind)
+            }
             Question::Fits(value) => self.now(value) != Now::Nothing,
         }
     }
@@ -508,7 +528,12 @@ impl<'r> Recording<'r> {
         let mut is_new = false;
         for unknown in unknowns {
             let value = Recording::single(store, unknown)?;
-            let form = self.look_inside(store, value)?;
+            let mut form = self.look_inside(store, value)?;
+            if form == unknown {
+                // The kind of a constant doesn't say enough.
+                form = self.now_term(store, value);
+                self.note(store, Question::Same(value, Operand::KnownTerm(form)), true);
+            }
             is_new |= self.forms.insert(value, form) != Some(form);
         }
         is_new.then(|| self.resolve(store, configuration))
@@ -533,7 +558,8 @@ impl<'r> Recording<'r> {
         self.checks.iter().filter(is_other).count()
     }
 
-    /// What a value is. Its arguments, if it has any, stay unknown.
+    /// What a value is. Its arguments, if it has any, stay unknown. For a constant, that is a value of
+    /// the sort that it has.
     pub(super) fn look_inside(&mut self, store: &mut Store, value: Operand) -> Option<TermId> {
         let term = match self.now(value) {
             Now::Integer(now) => {
@@ -543,15 +569,13 @@ impl<'r> Recording<'r> {
             Now::Term(term) => term,
             Now::Nothing => return None,
         };
-        if let View::Int(Int::Small(_)) = store.view(term) {
-            self.note(store, Question::Integer(value), true);
-            let integer = self.value(store, Origin::Integer([value]));
-            return Some(Recording::term(store, self.int, integer, false));
-        }
-        if let View::Int(Int::Big(_)) = store.view(term) {
-            self.note(store, Question::Wide(value), true);
-            let Operand::Value(value) = value else { return Some(term) };
-            return Some(Recording::term(store, self.int, value, true));
+        if let (Some(kind), Operand::Value(mut number)) = (Constant::of(store, term), value) {
+            self.note(store, Question::Is(value, kind), true);
+            if kind == Constant::Integer {
+                number = self.value(store, Origin::Integer([value]));
+            }
+            let sort = self.sort_of(store, term);
+            return Some(self.unread(store, sort, number));
         }
         let is_text = self.text.contains(&term) && self.others(value) < MOST_TEXTS;
         let symbol = match store.view(term) {

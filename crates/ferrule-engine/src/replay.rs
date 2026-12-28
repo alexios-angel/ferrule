@@ -1,4 +1,4 @@
-//! Goes through steps again that differ from earlier ones only in their integers.
+//! Goes through steps again that differ from earlier ones only in their integers and strings.
 //!
 //! A loop applies the same rules in every round, to configurations that have the same shape. So the
 //! steps of one round are recorded: they are done once more with integers that aren't known. What
@@ -35,6 +35,7 @@ use crate::unknowns::{Partial, Pause};
 pub(crate) use code::Left;
 use code::{Exit, Path, Program};
 use collections::collection;
+use ferrule_kore::SortKind;
 use ferrule_term::{Int, SortId, Store, TermId, View};
 use hashbrown::{HashMap, HashSet};
 use record::{Now, Operand, Origin, Recording};
@@ -367,12 +368,7 @@ impl Known {
 impl<'a> Replay<'a> {
     /// None if the definition has no integers.
     pub(crate) fn new(engine: &'a Engine, first: TermId) -> Option<Replay<'a>> {
-        let mut store = Store::above(Arc::clone(&engine.definition().store));
-        let zero = store.small_int(0);
-        if !engine.definition().has_sort_for(&store, zero) {
-            return None;
-        }
-        let int = engine.definition().sort_of(&store, zero);
+        let int = engine.definition().sort_with(SortKind::Int)?;
         let known = Known::new(engine, int);
         Some(Replay {
             engine,

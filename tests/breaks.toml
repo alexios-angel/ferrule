@@ -618,3 +618,17 @@ file = "crates/ferrule-engine/src/replay/collections.rs"
 old = "        self.is_true(store, Question::Equal(size, Operand::Known(i64::try_from(own.len()).ok()?)));\n"
 new = "        let _ = size;\n"
 test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "a replayed round takes every constant for the kind that it needs"
+file = "crates/ferrule-engine/src/replay/code.rs"
+old = "return (constant(store, word(term)) != Some(kind)).then_some(otherwise);"
+new = "let _ = kind; return constant(store, word(term)).is_none().then_some(otherwise);"
+test = "test -p ferrule-front --test replay"
+
+[[break]]
+why = "a recording doesn't say that it depends on what a text is"
+file = "crates/ferrule-engine/src/replay/record.rs"
+old = "                self.note(store, Question::Same(value, Operand::KnownTerm(form)), true);\n            }\n            is_new"
+new = "            }\n            is_new"
+test = "test -p ferrule-front --test replay"
