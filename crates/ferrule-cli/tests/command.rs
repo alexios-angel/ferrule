@@ -71,6 +71,35 @@ fn it_proves_claims() {
     assert!(errors.contains("there is no claim to prove"), "{errors}");
 }
 
+/// Asks about a function that is written in C's tree.
+fn ask(question: &str, function: &str, options: &[&str]) -> (String, String, Option<i32>) {
+    let program = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{question}.tree"));
+    std::fs::write(&program, function).unwrap();
+    let tree = recorded("../../definitions/tree.k");
+    output(ferrule().arg(question).args([tree, program]).args(options))
+}
+
+#[test]
+fn it_answers_questions_about_every_input() {
+    let said = |answer: &str| (answer.to_owned(), String::new(), Some(0));
+    let hidden = "uint32 f(uint32 a, uint32 b) { return (a ^ b) + 2 * (a & b); }";
+    assert_eq!(ask("summarize", hidden, &[]), said("always: returned(a0 + a1)\n"));
+    let writes = "extern 4096 void g(int32); void f(int32* p) { g(1); *p = 5; }";
+    let (answer, _, _) = ask("summarize", writes, &[]);
+    assert!(answer.contains("\n  calls 0x1000(1)\n  memory[a0, 4] = 5\n"), "{answer}");
+    let junk = "uint32 f(uint32 a) { return a * (a + 1) % 2 == 0; }";
+    assert_eq!(ask("always", junk, &[]), said("true for every input\n"));
+    let (answer, errors, code) = ask("always", "uint32 f(uint32 a) { return a; }", &[]);
+    assert!(answer.starts_with("false for input("), "{answer}{errors}");
+    assert_eq!(code, Some(0));
+    let (answer, errors, _) = ask("values", "uint32 f(uint32 a) { return a & 2; }", &[]);
+    let starts: Vec<&str> = answer.lines().map(|line| &line[..12]).collect();
+    assert_eq!(starts, ["0 for input(", "2 for input("], "{answer}{errors}");
+    let many = ask("values", "uint32 f(uint32 a) { return a; }", &["--at-most", "3"]);
+    assert_eq!((many.0.as_str(), many.2), ("", Some(1)));
+    assert!(many.1.starts_with("gave up: "), "{}", many.1);
+}
+
 #[test]
 fn it_says_why_there_is_no_answer() {
     let (answer, reason, code) = imp("run", "sum.imp", &["--steps", "10"]);

@@ -484,6 +484,19 @@ others. `crates/ferrule-kore/src/attributes.rs` has the same for KORE: one that 
 into `WITHOUT_EFFECT`, and one that has a meaning into `USED`. All others are refused by name, with
 file and line.
 
+### Add a question
+
+What a program does for every input is asked in four places:
+
+1. A method of `Asked` in `crates/ferrule-symbolic/src/ask.rs` works out the answer. It says
+   `Err(GaveUp)` whenever it isn't sure, and it runs the program on every input that it reports.
+2. A method of `Definition` in `crates/ferrule-py/src/definition.rs` asks it from Python, with `ask`,
+   which also remembers the answer.
+3. `uv run maturin generate-stubs --out python` then writes `python/ferrule/_native.pyi` for editors.
+4. `Question` in `crates/ferrule-cli/src/questions.rs` is what the command can be asked.
+
+`always` is a short one to start from. The classes for answers are in `python/ferrule/_answers.py`.
+
 ### Add a language
 
 Write it as a `.k` file and load it with `Definition.from_k`, or give the file to the command. K's

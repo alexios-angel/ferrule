@@ -1,11 +1,14 @@
 //! The `ferrule` command. It is a library because the Python package has the same command.
 
+mod questions;
+
 use clap::{Args, Parser, Subcommand};
 use ferrule_engine::{Engine, Input, Limits, Reach, SearchError, Stop};
 use ferrule_kore::Rule;
 use ferrule_language::Language;
 use ferrule_prove::{Answer, GaveUp, prove};
 use ferrule_term::{Store, TermId};
+use questions::Question;
 use std::ffi::OsString;
 use std::fmt::Display;
 use std::fs;
@@ -39,6 +42,8 @@ enum Command {
         #[arg(long, value_name = "COUNT", default_value_t = usize::MAX, hide_default_value = true)]
         endings: usize,
     },
+    #[command(flatten)]
+    Question(Question),
     /// Try to prove every claim of a definition
     Prove(Claims),
 }
@@ -47,10 +52,17 @@ enum Command {
 struct Claims {
     #[command(flatten)]
     source: Source,
+    #[command(flatten)]
+    effort: Effort,
+}
+
+/// How much work one question or one claim may be.
+#[derive(Args)]
+struct Effort {
     /// The Z3 to run
     #[arg(long, value_name = "PROGRAM", env = "FERRULE_Z3", default_value = "z3")]
     z3: PathBuf,
-    /// Give up on a claim after this many seconds
+    /// Give up on a question or a claim after this many seconds
     #[arg(long, value_name = "SECONDS", default_value_t = 60.0)]
     seconds: f64,
     /// Give up when the terms, or Z3, need more than this many MiB
@@ -104,6 +116,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> u8 {
     let result = match options.command {
         Command::Run { program, statistics } => run_program(&program, statistics),
         Command::Search { program, endings } => search(&program, endings),
+        Command::Question(question) => question.answer(),
         Command::Prove(claims) => prove_claims(&claims),
     };
     // Whoever reads the output may have seen enough, as `head` does, and that is no error.
@@ -198,7 +211,7 @@ fn search(program: &Program, endings: usize) -> Result<String, String> {
     Ok(ends.into_iter().map(|end| ready.show(end)).collect())
 }
 
-impl Claims {
+impl Effort {
     fn limits(&self) -> Result<Limits, String> {
         let time = Duration::try_from_secs_f64(self.seconds).map_err(display)?;
         Ok(Limits { steps: u64::MAX, time, memory: self.memory.saturating_mul(1 << 20) })
@@ -213,7 +226,8 @@ fn prove_claims(asked: &Claims) -> Result<String, String> {
     if claims.is_empty() {
         return Err(format!("{}: there is no claim to prove", asked.source.definition.display()));
     }
-    let options = ferrule_prove::Options { solver: asked.z3.clone(), limits: asked.limits()? };
+    let (solver, limits) = (asked.effort.z3.clone(), asked.effort.limits()?);
+    let options = ferrule_prove::Options { solver, limits };
     let (store, proofs) = prove(&language.engine, options, &mut || false);
     let show = |term| language.show(&store, term);
     let text: String = proofs.iter().map(|proof| describe(claims, proof, &show)).collect();

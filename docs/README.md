@@ -346,4 +346,5 @@ function and K's one-path claims are refused by name.
 ```sh
 ferrule run --statistics tests/k/imp/imp.k tests/k/imp/programs/sum.imp
 ferrule prove tests/proofs/imp-loops.k
+ferrule summarize definitions/tree.k examples/hidden.tree
 ```

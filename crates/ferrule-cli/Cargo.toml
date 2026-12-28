@@ -17,6 +17,7 @@ ferrule-engine.workspace = true
 ferrule-kore.workspace = true
 ferrule-language.workspace = true
 ferrule-prove.workspace = true
+ferrule-symbolic.workspace = true
 ferrule-term.workspace = true
 
 [lints]

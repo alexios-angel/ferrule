@@ -392,6 +392,7 @@ dependencies = [
  "ferrule-kore",
  "ferrule-language",
  "ferrule-prove",
+ "ferrule-symbolic",
  "ferrule-term",
 ]
 
