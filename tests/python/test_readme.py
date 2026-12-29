@@ -1,5 +1,6 @@
 """What the READMEs show is what happens."""
 
+import os
 import re
 import shlex
 import subprocess
@@ -39,10 +40,14 @@ def test_the_examples_print_what_it_says(
 def test_the_commands_print_what_it_says() -> None:
     ferrule = Path(sys.executable).with_name("ferrule")
     shown = [text for kind, text in blocks("README.md") if kind == "console"]
+    # Z3 comes with the package, and nobody has to put it on the path.
+    environment = {**os.environ, "PATH": ""}
     for text in shown:
         command, expected = text.split("\n", 1)
         arguments = shlex.split(command.removeprefix("$ uv run ferrule "))
-        done = subprocess.run([ferrule, *arguments], cwd=ROOT, capture_output=True, text=True)
+        done = subprocess.run(
+            [ferrule, *arguments], cwd=ROOT, env=environment, capture_output=True, text=True
+        )
         assert done.stdout == expected
     assert len(shown) == 3
 
