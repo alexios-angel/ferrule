@@ -52,7 +52,8 @@ its pencil.
 
 > [!NOTE]
 > Ferrule is young. Its tests are strict, but names may still change, and it isn't on PyPI or crates.io
-> yet. [What it can't do](#-what-it-cant-do) is written down as well.
+> yet, only on the [releases page](https://github.com/alexios-angel/ferrule/releases).
+> [What it can't do](#-what-it-cant-do) is written down as well.
 
 ## 🐞 Spot the bug
 
@@ -147,8 +148,21 @@ a + 1 > a -> true         Same  Different       Same  Different
 
 ## 🚀 Try it
 
-You need [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/). The first run compiles
-everything, which takes some minutes. Z3 comes along by itself.
+The [releases page](https://github.com/alexios-angel/ferrule/releases) has packages for Linux and Windows.
+Nothing has to be compiled for them:
+
+- **Python.** Take the `.whl` file for your system and run `pip install` with its name. That brings the
+  library, the `ferrule` command and Z3. `cp312-abi3` is right for every ordinary Python from 3.12 on. The
+  other two are for a Python without the global interpreter lock: `cp314t` for 3.14 and `abi3t` from 3.15 on.
+- **Only the command.** Unpack `ferrule-…` for your system. It runs programs by itself. For questions and
+  proofs it needs [Z3](https://github.com/Z3Prover/z3/releases) on the path, or its place in `FERRULE_Z3`.
+
+They are made for 64-bit Linux from Ubuntu 22.04 or Debian 12 on (on ARM from Ubuntu 24.04 or Debian 13 on),
+and for Windows on x86-64. Windows may warn you, because the packages aren't signed. There are none for macOS
+yet, so build it yourself there.
+
+To build it yourself, you need [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/). The first run
+compiles everything, which takes some minutes, and Z3 comes along by itself:
 
 ```sh
 git clone https://github.com/alexios-angel/ferrule
@@ -578,6 +592,10 @@ cargo bench -p ferrule-symbolic   # questions about every input
 cargo bench -p ferrule-check      # comparisons and rules
 cargo bench -p ferrule-prove      # claims
 ```
+
+To make a release, raise the version in `Cargo.toml` and push a tag such as `v0.1.0`. Then
+`.github/workflows/release.yml` builds and tries the packages for each platform. The text of the tag
+becomes the text of the release.
 
 `tests/k/speed.py` compares Ferrule's speed with the real K's. It needs podman.
 
