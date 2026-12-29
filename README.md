@@ -472,7 +472,10 @@ None of them knows a rule of p-code or C. Those are in `definitions`:
 | File | What it holds |
 |---|---|
 | `pcode.k` | p-code, from Ghidra's reference |
-| `tree.k` | the syntax tree for C, C++, Rust, Java and JavaScript |
+| `tree.k` | the syntax tree for C, C++, Rust, Java and JavaScript, and its rewrite rules, on top of: |
+| `tree-syntax.k` | what a program looks like |
+| `tree-values.k` | what conversions and operators give |
+| `tree-programs.k` | how statements, expressions and calls run |
 | `languages.k` | one table of what differs between them |
 | `observe.k` | what p-code and the tree share: the input, the calls, and how a program can end |
 | `target.k` | the byte order, the size of a pointer and the language, which `builtin` fills in |
@@ -545,8 +548,8 @@ the words of `definitions/observe.k` what a program gets and how it ends.
 To add one like C, C++ or Rust to the tree, give each row of `definitions/languages.k` one more column. Put
 it last, because `tests/breaks.toml` quotes the start of some rows. `row` above the table and the rules for
 `column` below it need one more place as well, and the new rule there has the name for `language=`. What a
-word such as `"masked"` does is where `tree.k` asks `says(…)` for its row. Only JavaScript has rules of its
-own there, because all its numbers are floats.
+word such as `"masked"` does is where `tree-values.k` or `tree-programs.k` asks `says(…)` for its row. Only
+JavaScript has rules of its own there, because all its numbers are floats.
 
 Nothing else needs the name, but `crates/ferrule-language/tests/language.rs` quotes the list of them. What is
 special about the language belongs in `test_what_differs` in `tests/python/test_definitions.py`, and a rewrite

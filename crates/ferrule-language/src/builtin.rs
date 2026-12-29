@@ -10,10 +10,13 @@ const LANGUAGES: &str = include_str!("../../../definitions/languages.k");
 const TARGET: &str = include_str!("../../../definitions/target.k");
 
 /// Every file, by the name with which others require it.
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 8] = [
     ("observe.k", include_str!("../../../definitions/observe.k")),
     ("pcode.k", include_str!("../../../definitions/pcode.k")),
     ("tree.k", include_str!("../../../definitions/tree.k")),
+    ("tree-programs.k", include_str!("../../../definitions/tree-programs.k")),
+    ("tree-syntax.k", include_str!("../../../definitions/tree-syntax.k")),
+    ("tree-values.k", include_str!("../../../definitions/tree-values.k")),
     ("languages.k", LANGUAGES),
     ("target.k", TARGET),
 ];

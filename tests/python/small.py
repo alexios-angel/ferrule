@@ -54,11 +54,11 @@ GROUPS = [ARITHMETIC, SHIFTS, COMPARISONS, LOGIC]
 def small_tree() -> Definition:
     """The tree for C, with these small numbers."""
     files = {file.name: file.read_text() for file in FOLDER.glob("*.k")}
-    text = files.pop("tree.k")
     for old, new in SMALLER:
-        assert text.count(old) == 1, old
-        text = text.replace(old, new)
-    return Definition.from_k_text(text, "tree.k", files=files)
+        (name,) = [name for name, text in files.items() if old in text]
+        assert files[name].count(old) == 1, old
+        files[name] = files[name].replace(old, new)
+    return Definition.from_k_text(files.pop("tree.k"), "tree.k", files=files)
 
 
 class Undefined(Exception):
