@@ -1,0 +1,181 @@
+diff --git a/crates/ferrule-check/tests/rules.rs b/crates/ferrule-check/tests/rules.rs
+index fca1803..0fd1beb 100644
+--- a/crates/ferrule-check/tests/rules.rs
++++ b/crates/ferrule-check/tests/rules.rs
+@@ -9,6 +9,7 @@ type Rule = (&'static str, &'static str, &'static str, &'static str);
+ 
+ const RIGHT: &[Rule] = &[
+     ("java", "A:int32 * 2", "A:int32 << 1", ""),
++    ("opencl", "A:int32 << 1", "A:int32 << 33", ""),
+     ("c", "A:uint32 * 8", "A:uint32 << 3", ""),
+     ("c", "A:uint32 % 16", "A:uint32 & 15", ""),
+     (
+diff --git a/crates/ferrule-language/tests/language.rs b/crates/ferrule-language/tests/language.rs
+index 8184463..a1d64c8 100644
+--- a/crates/ferrule-language/tests/language.rs
++++ b/crates/ferrule-language/tests/language.rs
+@@ -107,7 +107,7 @@ fn a_definition_that_comes_with_ferrule_has_only_its_own_options() {
+     let basic = Target { language: Some("basic"), ..Target::default() };
+     assert_eq!(
+         tree(basic),
+-        "language=\"basic\" should be one of c, c-wrapv, cpp, rust, java, javascript"
++        "language=\"basic\" should be one of c, c-wrapv, cpp, rust, java, javascript, opencl"
+     );
+     let divides = Target { language: Some("c"), division: Some("traps"), ..Target::default() };
+     assert!(tree(divides).contains("division= is for p-code"));
+diff --git a/definitions/languages.k b/definitions/languages.k
+index 8ea285a..f1573a9 100644
+--- a/definitions/languages.k
++++ b/definitions/languages.k
+@@ -1,15 +1,17 @@
+ // What differs between the languages of the tree. The sources are the C17 and C++20 standards, the
+-// Rust reference, the Java 21 language specification and ECMAScript 2024.
++// Rust reference, the Java 21 language specification, ECMAScript 2024 and the OpenCL C 3.0
++// specification.
+ //
+ // `c-wrapv` is C as gcc compiles it with -fwrapv: signed numbers wrap. If a question never comes up in a
+ // language, its answer is empty.
++// `opencl` is OpenCL C: every shift has a result, and the rest is as in C.
+ 
+ requires "target.k"
+ 
+ module LANGUAGES
+   imports TARGET
+ 
+-  syntax Row ::= "row" "(" String "," String "," String "," String "," String "," String ")"
++  syntax Row ::= "row" "(" String "," String "," String "," String "," String "," String "," String ")"
+   syntax Row ::= "table" "(" Question ")" [function]
+   syntax Question ::= "signedOverflow" | "unsignedOverflow" | "oversizedShift" | "leftShiftOfSign"
+                     | "smallestByMinusOne" | "floatTooLarge" | "narrowOperands" | "comparisonGives"
+@@ -17,47 +19,48 @@ module LANGUAGES
+                     | "unsignedShift" | "wrappingOperators" | "unsignedTypes" | "booleanToNumber"
+                     | "booleansInOrder" | "negativeUnsigned" | "notInverts"
+ 
+-  //                                     c            c-wrapv      cpp          rust         java         javascript
+-  rule table(signedOverflow)     => row("undefined", "wraps",     "undefined", "undefined", "wraps",     "")
+-  rule table(unsignedOverflow)   => row("wraps",     "wraps",     "wraps",     "undefined", "wraps",     "")
++  //                                     c            c-wrapv      cpp          rust         java         javascript   opencl
++  rule table(signedOverflow)     => row("undefined", "wraps",     "undefined", "undefined", "wraps",     "",          "undefined")
++  rule table(unsignedOverflow)   => row("wraps",     "wraps",     "wraps",     "undefined", "wraps",     "",          "wraps")
+   // By as many bits as the number has, or by more.
+-  rule table(oversizedShift)     => row("undefined", "undefined", "undefined", "undefined", "masked",    "masked")
++  rule table(oversizedShift)     => row("undefined", "undefined", "undefined", "undefined", "masked",    "masked",    "masked")
+   // To the left, if the number is negative or its sign changes.
+-  rule table(leftShiftOfSign)    => row("undefined", "wraps",     "wraps",     "wraps",     "wraps",     "wraps")
+-  rule table(smallestByMinusOne) => row("undefined", "undefined", "undefined", "undefined", "wraps",     "")
++  rule table(leftShiftOfSign)    => row("undefined", "wraps",     "wraps",     "wraps",     "wraps",     "wraps",     "wraps")
++  rule table(smallestByMinusOne) => row("undefined", "undefined", "undefined", "undefined", "wraps",     "",          "undefined")
+   // A conversion to an integer that can't hold the number. Java takes the nearest int first, and then
+   // its lowest bits for a narrower type.
+-  rule table(floatTooLarge)      => row("undefined", "undefined", "undefined", "nearest",   "nearest int", "")
++  rule table(floatTooLarge)      => row("undefined", "undefined", "undefined", "nearest",   "nearest int", "",        "undefined")
+   // Numbers of 8 and 16 bits, and operands of two types. JavaScript has one type for all of them.
+-  rule table(narrowOperands)     => row("to int",    "to int",    "to int",    "refused",   "to int",    "number")
+-  rule table(comparisonGives)    => row("int",       "int",       "bool",      "bool",      "bool",      "bool")
+-  rule table(implicitConversion) => row("any",       "any",       "any",       "none",      "wider",     "")
+-  rule table(orderOfOperands)    => row("any",       "any",       "any",       "left",      "left",      "left")
++  rule table(narrowOperands)     => row("to int",    "to int",    "to int",    "refused",   "to int",    "number",    "to int")
++  rule table(comparisonGives)    => row("int",       "int",       "bool",      "bool",      "bool",      "bool",      "int")
++  rule table(implicitConversion) => row("any",       "any",       "any",       "none",      "wider",     "",          "any")
++  rule table(orderOfOperands)    => row("any",       "any",       "any",       "left",      "left",      "left",      "any")
+   // Which side comes first.
+-  rule table(orderOfAssignment)  => row("any",       "any",       "right",     "right",     "left",      "left")
+-  rule table(pointers)           => row("yes",       "yes",       "yes",       "yes",       "no",        "no")
++  rule table(orderOfAssignment)  => row("any",       "any",       "right",     "right",     "left",      "left",      "any")
++  rule table(pointers)           => row("yes",       "yes",       "yes",       "yes",       "no",        "no",        "yes")
+   // `>>>`
+-  rule table(unsignedShift)      => row("no",        "no",        "no",        "no",        "yes",       "yes")
++  rule table(unsignedShift)      => row("no",        "no",        "no",        "no",        "yes",       "yes",       "no")
+   // `+%`, `-%` and `*%`, which stand for `wrapping_add` and the others.
+-  rule table(wrappingOperators)  => row("no",        "no",        "no",        "yes",       "no",        "no")
++  rule table(wrappingOperators)  => row("no",        "no",        "no",        "yes",       "no",        "no",        "no")
+   // Java's only one is `char`, which has 16 bits.
+-  rule table(unsignedTypes)      => row("all",       "all",       "all",       "all",       "char",      "all")
++  rule table(unsignedTypes)      => row("all",       "all",       "all",       "all",       "char",      "all",       "all")
+   // By a cast, if by nothing else.
+-  rule table(booleanToNumber)    => row("yes",       "yes",       "yes",       "yes",       "no",        "yes")
++  rule table(booleanToNumber)    => row("yes",       "yes",       "yes",       "yes",       "no",        "yes",       "yes")
+   // Whether one can be less than another.
+-  rule table(booleansInOrder)    => row("yes",       "yes",       "yes",       "yes",       "no",        "yes")
++  rule table(booleansInOrder)    => row("yes",       "yes",       "yes",       "yes",       "no",        "yes",       "yes")
+   // `-` in front of an unsigned number.
+-  rule table(negativeUnsigned)   => row("yes",       "yes",       "yes",       "no",        "yes",       "yes")
++  rule table(negativeUnsigned)   => row("yes",       "yes",       "yes",       "no",        "yes",       "yes",       "yes")
+   // `!` in front of a number turns its bits around, as `~` does elsewhere.
+-  rule table(notInverts)         => row("no",        "no",        "no",        "yes",       "no",        "no")
++  rule table(notInverts)         => row("no",        "no",        "no",        "yes",       "no",        "no",        "no")
+ 
+   syntax String ::= "says" "(" Question ")" [function]
+                   | "column" "(" String "," Row ")" [function]
+   rule says(Q) => column(language, table(Q))
+-  rule column("c",          row(S, _, _, _, _, _)) => S
+-  rule column("c-wrapv",    row(_, S, _, _, _, _)) => S
+-  rule column("cpp",        row(_, _, S, _, _, _)) => S
+-  rule column("rust",       row(_, _, _, S, _, _)) => S
+-  rule column("java",       row(_, _, _, _, S, _)) => S
+-  rule column("javascript", row(_, _, _, _, _, S)) => S
++  rule column("c",          row(S, _, _, _, _, _, _)) => S
++  rule column("c-wrapv",    row(_, S, _, _, _, _, _)) => S
++  rule column("cpp",        row(_, _, S, _, _, _, _)) => S
++  rule column("rust",       row(_, _, _, S, _, _, _)) => S
++  rule column("java",       row(_, _, _, _, S, _, _)) => S
++  rule column("javascript", row(_, _, _, _, _, S, _)) => S
++  rule column("opencl",     row(_, _, _, _, _, _, S)) => S
+ endmodule
+diff --git a/tests/python/test_compilers.py b/tests/python/test_compilers.py
+index 4b49312..c40ff7a 100644
+--- a/tests/python/test_compilers.py
++++ b/tests/python/test_compilers.py
+@@ -9,7 +9,7 @@ from functools import cache
+ import pytest
+ 
+ import x86
+-from cases import FLOATS, FOLDER, TYPES, Case, recorded
++from cases import FLOATS, FOLDER, SHIFTS, TYPES, Case, recorded
+ from ferrule import Definition, Term
+ from formulas import FORMULAS, FormulaCase, formula_cases
+ from functions import ANSWERS, BUFFER, CONTENTS, EXTERNS, functions, size
+@@ -87,6 +87,19 @@ def test_operators_and_conversions_of_the_tree(language: str) -> None:
+     assert not wrong, f"{len(wrong)}: {wrong[:5]}"
+ 
+ 
++def test_opencl_is_c_except_for_its_shifts() -> None:
++    tree = load_tree("opencl")
++    wrong = []
++    for case, bits, kind, wanted in results("c"):
++        given = tree.evaluate(tree.term(operation(case, bits)))
++        # A shift has a result even where it has none in C.
++        if wanted == "!" and case.name in SHIFTS:
++            assert given.name == "val"
++        elif not is_right(kind, wanted, given):
++            wrong.append((case, bits, wanted, str(given)))
++    assert not wrong, f"{len(wrong)}: {wrong[:5]}"
++
++
+ REGISTER = ("register", 200, 8)
+ 
+ 
+diff --git a/tests/python/test_definitions.py b/tests/python/test_definitions.py
+index 5fec5e3..205861a 100644
+--- a/tests/python/test_definitions.py
++++ b/tests/python/test_definitions.py
+@@ -52,7 +52,7 @@ DIFFERENCES = [
+ def test_only_some_languages_order_their_operands(
+     text: str, arguments: list[tuple[int, int]], in_c: str, elsewhere: str
+ ) -> None:
+-    for language in ("c", "c-wrapv", "cpp"):
++    for language in ("c", "c-wrapv", "cpp", "opencl"):
+         assert run_tree(language, text, *arguments) == in_c
+     for language in ("rust", "java", "javascript"):
+         assert run_tree(language, text, *arguments) == elsewhere
+@@ -159,6 +159,10 @@ def test_the_side_of_an_assignment_that_comes_first() -> None:
+             "returned(2147483647p32)",
+         ),
+         ("javascript", "int32 f(int32 a) { return (int8) a; }", [(1, 32)], "a conversion that"),
++        # Every shift has a result, by the lowest 5 or 6 bits of the distance.
++        ("opencl", "int32 f(int32 a) { return a << 33; }", [(2**31 + 5, 32)], "returned(10p32)"),
++        ("opencl", "int32 f(int32 a) { return a >> -1; }", [(-6, 32)], "returned(4294967295p32)"),
++        ("opencl", "int64 f(int64 a) { return a << 97; }", [(3, 64)], "returned(25769803776p64)"),
+     ],
+ )
+ def test_what_differs(language: str, text: str, arguments: list[tuple[int, int]], end: str) -> None:
