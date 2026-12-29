@@ -1,0 +1,82 @@
+diff --git a/crates/ferrule-builtins/src/bits.rs b/crates/ferrule-builtins/src/bits.rs
+index a18d400..98ad511 100644
+--- a/crates/ferrule-builtins/src/bits.rs
++++ b/crates/ferrule-builtins/src/bits.rs
+@@ -5,7 +5,7 @@ use crate::Builtin;
+ use crate::call::{Call, Outcome, Problem};
+ use crate::mint::Reading::{self, Signed, Unsigned};
+ use crate::mint::{compare, nonzero, one, read, two};
+-use num_bigint::{BigInt, BigUint};
++use num_bigint::{BigInt, BigUint, Sign};
+ use std::cmp::Ordering;
+ 
+ pub(crate) const TABLE: &[Builtin] = &[
+@@ -70,6 +70,7 @@ pub(crate) const TABLE: &[Builtin] = &[
+     Builtin { hook: "BITS.shl", args: 2, run: |call| shift(call, Unsigned, |a, by| a << by) },
+     Builtin { hook: "BITS.lshr", args: 2, run: |call| shift(call, Unsigned, |a, by| a >> by) },
+     Builtin { hook: "BITS.ashr", args: 2, run: |call| shift(call, Signed, |a, by| a >> by) },
++    Builtin { hook: "BITS.rotateLeft", args: 2, run: rotate_left },
+     Builtin { hook: "BITS.eq", args: 2, run: |call| test(call, Unsigned, Ordering::is_eq) },
+     Builtin { hook: "BITS.ult", args: 2, run: |call| test(call, Unsigned, Ordering::is_lt) },
+     Builtin { hook: "BITS.ule", args: 2, run: |call| test(call, Unsigned, Ordering::is_le) },
+@@ -168,6 +169,21 @@ fn shift(call: &mut Call, reading: Reading, run: fn(BigInt, u32) -> BigInt) -> O
+     Ok(call.store.wrap(width, &value))
+ }
+ 
++/// `rotateLeft(V, DISTANCE)`: the bits that leave at the upper end come back at the lower one. The
++/// distance is an integer of any size, but not a negative one.
++fn rotate_left(call: &mut Call) -> Outcome {
++    let (bits, distance) = (call.bits(0)?, call.int(1)?.to_big());
++    if distance.sign() == Sign::Minus {
++        return Err(Problem::Undefined);
++    }
++    // Whole turns change nothing, and neither does any turn if there are no bits.
++    let width = bits.width;
++    let by = u32::try_from(&*distance % width.max(1)).expect("it is at most the width");
++    let value = bits.unsigned();
++    let value = &value << by | &value >> (width - by);
++    Ok(call.store.bits(width, &value))
++}
++
+ /// `pick(CONDITION, A, B)`: `A` if the condition holds, and otherwise `B`.
+ fn pick(call: &mut Call) -> Outcome {
+     if call.bits(1)?.width != call.bits(2)?.width {
+diff --git a/crates/ferrule-builtins/tests/operations.rs b/crates/ferrule-builtins/tests/operations.rs
+index f6ad499..e54ebd5 100644
+--- a/crates/ferrule-builtins/tests/operations.rs
++++ b/crates/ferrule-builtins/tests/operations.rs
+@@ -439,6 +439,34 @@ fn a_choice_takes_one_of_two_values() {
+     assert_eq!(apply(store, "BITS.pick", &[unknown, a, b]), Err(Problem::Unknown));
+ }
+ 
++#[test]
++fn a_rotation_moves_each_bit_around_the_end() {
++    let store = &mut Store::new();
++    // Some distances don't fit into a machine word.
++    let far = 1u128 << 70;
++    let distances = || (0..20).chain(far..far + 20);
++    for (width, by) in (0..=9).flat_map(|width| distances().map(move |by| (width, by))) {
++        let distance = store.int(&by.into());
++        let negative = store.int(&(-BigInt::from(by) - 1));
++        for value in 0..1 << width {
++            let place = |old: u32| (u128::from(old) + by) % u128::from(width);
++            let moved = (0..width).map(|old| (value >> old & 1) << place(old)).sum();
++            let (number, wanted) = (bits(store, width, value), bits(store, width, moved));
++            let found = apply(store, "BITS.rotateLeft", &[number, distance]);
++            assert_eq!(found, Ok(wanted), "{value} with {width} bits by {by}");
++            let found = apply(store, "BITS.rotateLeft", &[number, negative]);
++            assert_eq!(found, Err(Problem::Undefined), "{value} with {width} bits by -{by} - 1");
++        }
++    }
++    let ends = store.bits(128, &((BigUint::from(1u32) << 127) + 1u32));
++    let (one, three, unknown) =
++        (store.small_int(1), bits(store, 128, 3), store.unknown(SORT, "x", 0));
++    assert_eq!(apply(store, "BITS.rotateLeft", &[ends, one]), Ok(three));
++    for args in [[unknown, one], [ends, unknown]] {
++        assert_eq!(apply(store, "BITS.rotateLeft", &args), Err(Problem::Unknown));
++    }
++}
++
+ #[test]
+ fn the_parts_of_a_term_come_in_order() {
+     let store = &mut Store::new();
